@@ -666,6 +666,14 @@ There is no `multirun/` root. A single run is a run with one job, `0`. Two
 programs started in the same second get separate directories. See
 [outputs.md](design/outputs.md).
 
+### An existing directory gets a number, or is an error if reserved
+
+If the directory already exists, Hydra uses it, and a second run overwrites
+the files of the first. nematocyte adds a number instead: `16-49-10-2`.
+With `options=nematocyte.Options(reserve_output_dir=True)` in
+`@nematocyte.main(...)`, the directory is reserved: it is created when the
+program starts, and an existing one is an error. See [outputs.md](design/outputs.md).
+
 ### The directory is created when it is asked for
 
 `nematocyte.output_dir()` returns it, and creates it. A run that never asks

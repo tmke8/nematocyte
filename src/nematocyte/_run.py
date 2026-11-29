@@ -1,7 +1,7 @@
 """Running a job: the config object, the function, and the output directory."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import logging
@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from ._build import build
 from ._errors import ConfigError
+from ._options import Options
 from ._schema import class_adapter
 from ._settings import LogLevel
 from ._tree import node_from_json_tree
@@ -45,6 +46,7 @@ class Entry:
     config_cls: type
     config_dir: Path
     config_name: str | None
+    options: Options = field(default_factory=Options)
 
 
 @dataclass(frozen=True)
@@ -76,16 +78,25 @@ class StartDir:
     """The directory of one start of the program, which holds a directory per job.
 
     It is created when it is first needed. If the path already exists then,
-    a number is added to the name, so that a directory is never shared.
+    a number is added to the name, so that a directory is never shared. A
+    directory that is reserved (`reserve`) gets no number: an existing one
+    is an error.
     """
 
-    def __init__(self, requested: Path, *, created: bool = False) -> None:
+    def __init__(
+        self, requested: Path, *, created: bool = False, reserve: bool = False
+    ) -> None:
         self.requested = requested.absolute()
+        self.reserve = reserve
         self._path: Path | None = self.requested if created else None
 
     def __getstate__(self) -> dict[str, Any]:
         # In another process, the directory is the one that this process made.
-        return {"requested": self.requested, "_path": self.create()}
+        return {
+            "requested": self.requested,
+            "reserve": self.reserve,
+            "_path": self.create(),
+        }
 
     def create(self) -> Path:
         if self._path is None:
@@ -95,6 +106,14 @@ class StartDir:
                 try:
                     candidate.mkdir(parents=True, exist_ok=False)
                 except FileExistsError:
+                    if self.reserve:
+                        raise ConfigError(
+                            f"The output directory {candidate} already exists, "
+                            f"so it cannot be reserved. This program sets the "
+                            f"option reserve_output_dir, so no number is added "
+                            f"to the name. Set 'nematocyte.output_dir' to "
+                            f"another directory."
+                        ) from None
                     number += 1
                     candidate = self.requested.with_name(
                         f"{self.requested.name}-{number}"

@@ -156,6 +156,26 @@ def takes_another_class(config: Opt) -> None:
 # A function that does not take `Config` is an error.
 nematocyte.main(Config, config_path="configs")(takes_another_class)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 
+# Options of the entry point: a TypedDict in which no key is required.
+base_options = nematocyte.Options()
+merged_options = base_options | nematocyte.Options(reserve_output_dir=True)
+assert_type(merged_options, nematocyte.Options)
+
+
+@nematocyte.main(Config, config_path="configs", options=merged_options)
+def main_with_options(config: Config) -> None:
+    del config
+
+
+@nematocyte.main(Config, config_path="configs", options={"reserve_output_dir": True})
+def main_with_dict_options(config: Config) -> None:
+    del config
+
+
+# An unknown option, or a value of the wrong type, is an error.
+nematocyte.Options(reserve_output_directory=True)  # type: ignore[typeddict-unknown-key]  # pyright: ignore[reportCallIssue]  # ty: ignore[unknown-typed-dict-constructor-key]
+nematocyte.Options(reserve_output_dir="yes")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+
 # -- compose ----------------------------------------------------------------------
 
 assert_type(nematocyte.compose(Config), Config)

@@ -40,6 +40,36 @@ the function inside is the objective, and in a multirun it is handed to the
 sweeper inside nematocyte, one value per job. A test that needs the values
 reads them from the function it decorates.
 
+### Options of the entry point
+
+```python
+@nematocyte.main(
+    Config,
+    config_path="configs",
+    options=nematocyte.Options(reserve_output_dir=True),
+)
+def main(config: Config) -> None: ...
+```
+
+`options` takes how the program wants nematocyte to behave, as opposed to
+the settings under the key `nematocyte`, which a user of the program sets
+in a config file or on the command line ([cli.md](cli.md)). It plays the
+part of pydantic's `ConfigDict`.
+
+- `nematocyte.Options` is a `TypedDict` in which no key is required. A key
+  that is left out takes its default, so options can be merged as dicts:
+  `base | nematocyte.Options(reserve_output_dir=True)`. A plain dict
+  literal is accepted as well.
+- The keys, and their defaults:
+
+  | Key | Default | Meaning |
+  | --- | --- | --- |
+  | `reserve_output_dir` | `False` | Whether the output directory is created when the program starts, with an error if it already exists, instead of getting a number ([outputs.md](outputs.md#or-reserved-if-the-program-asks-for-it)) |
+
+- The options are checked when the function is decorated: an unknown key,
+  or a value of the wrong type, is a `TypeError` that names the key.
+- `compose` does not take options: it has no output directory.
+
 ### Composing without the command line
 
 ```python

@@ -154,6 +154,37 @@ If `outputs/DATE/TIME` already exists when a program start wants to create
 it, a number is added: `16-49-10-2`. With one root this matters more than
 in Hydra, since a single run and a multirun can now meet as well.
 
+### Or reserved, if the program asks for it
+
+A program that sets its own directory, such as
+`nematocyte.output_dir=runs/${name}`, may want an error instead of a
+number, so that a second run with the same name does not start. It asks
+for that with an option of the entry point ([api.md](api.md#options-of-the-entry-point)):
+
+```python
+@nematocyte.main(
+    Config,
+    config_path="configs",
+    options=nematocyte.Options(reserve_output_dir=True),
+)
+def main(config: Config) -> None: ...
+```
+
+With `reserve_output_dir=True`:
+
+- The run reserves its directory: the directory of the program start is
+  created when the program starts, whether or not a job asks for it. For a
+  single run that is after its config has been checked and before the
+  function is called; a multirun creates it at the start anyway. The
+  directories of the jobs are still created when they are first asked for.
+- A directory that already exists cannot be reserved: the program stops
+  with a `ConfigError`, and no number is added. The error
+  names the directory, the setting `nematocyte.output_dir`, and the option.
+  Nothing is run.
+- It applies to the default directory as well, so two programs started in
+  the same second are an error.
+- `--help` and `--cfg` still create nothing.
+
 ### What changes for multiruns
 
 - The default of `submitit_folder` is `.submitit/%j` in the directory of the

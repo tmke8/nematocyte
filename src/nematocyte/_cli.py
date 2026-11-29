@@ -57,9 +57,12 @@ def _require_multirun(root: Node) -> None:
             )
 
 
-def _start_dir(settings: Settings, now: datetime) -> StartDir:
+def _start_dir(entry: Entry, settings: Settings, now: datetime) -> StartDir:
     requested = settings.output_dir
-    return StartDir(requested if requested is not None else default_start_dir(now))
+    return StartDir(
+        requested if requested is not None else default_start_dir(now),
+        reserve=entry.options.get("reserve_output_dir", False),
+    )
 
 
 def run_cli(
@@ -127,7 +130,13 @@ def _run(
     settings = build_settings(root)
     arguments = [a.text for a in added] + [o.text for o in overrides]
     job = Job(0, arguments, config, settings.log)
-    run_job(entry, job, _start_dir(settings, now))
+    start = _start_dir(entry, settings, now)
+    if start.reserve:
+        # The run reserves its directory before the function is called, so
+        # that an existing one stops the program before anything runs. A
+        # multirun creates its directory at the start anyway.
+        start.create()
+    run_job(entry, job, start)
     return 0
 
 
@@ -165,7 +174,7 @@ def _multirun(
         undeclared=frozenset(o.key for o in sweeps if o.undeclared),
         settings=settings,
         now=now,
-        start=_start_dir(settings, now),
+        start=_start_dir(entry, settings, now),
         program=program,
     )
     return run_multirun(run)

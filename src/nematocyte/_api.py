@@ -13,6 +13,7 @@ from ._build import build
 from ._cli import run_cli
 from ._compose import Composer
 from ._interpolation import resolve
+from ._options import Options, check_options
 from ._overrides import split_arguments
 from ._run import ENTRY_ATTRIBUTE, Entry
 from ._schema import RESERVED_KEY, config_class, validate_schema
@@ -52,6 +53,7 @@ def main[C](
     *,
     config_path: str | os.PathLike[str],
     config_name: str | None = None,
+    options: Options | None = None,
 ) -> Callable[[Callable[[C], object]], EntryPoint]:
     """Turn a function that takes the config into the entry point of a program.
 
@@ -63,16 +65,20 @@ def main[C](
             file that defines the function. It has to exist, even if it is empty.
         config_name: The primary config to use if `--config-name` is not
             given. Without it, the config comes from the root config class alone.
+        options: How the program wants nematocyte to behave, such as
+            `nematocyte.Options(reserve_output_dir=True)`. A key that is
+            left out takes its default.
 
     The return value of the function is the objective for a sweeper, and is
     ignored otherwise.
     """
 
     cls = config_class(config_cls)
+    checked = check_options(options if options is not None else {})
 
     def decorator(function: Callable[[C], object]) -> EntryPoint:
         directory = _defining_dir(function) / Path(config_path)
-        entry = Entry(function, cls, directory, config_name)
+        entry = Entry(function, cls, directory, config_name, checked)
 
         @functools.wraps(function)
         def wrapper(args: Sequence[str] | None = None) -> None:
