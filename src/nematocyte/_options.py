@@ -13,10 +13,9 @@ class Options(TypedDict, total=False):
     be merged as dicts: `base | nematocyte.Options(reserve_output_dir=True)`.
 
     Keys:
-        reserve_output_dir: Whether the directory of the program start is
-            reserved: created when the program starts, whether or not a
-            job asks for it, and an error if it already exists, instead of
-            getting a number. Default: `False`.
+        reserve_output_dir: Whether a directory of the program start that
+            already exists is an error, instead of getting a number added
+            to its name. Default: `False`.
     """
 
     reserve_output_dir: bool

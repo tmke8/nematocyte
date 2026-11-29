@@ -14,7 +14,7 @@ from ruamel.yaml import YAML
 from ._build import checked_json
 from ._compose import Composer
 from ._errors import ConfigError
-from ._interpolation import resolve
+from ._interpolation import JobInfo, job_subdir_name, resolve
 from ._overrides import (
     AddedConfig,
     ChoiceSweep,
@@ -131,6 +131,8 @@ class Multirun:
     program: str
     """The name of the script, without `.py`."""
     results: list[JobResult] = field(default_factory=list)
+    directories: dict[str, Job] = field(default_factory=dict)
+    """The jobs that were made, by the name of their directory."""
 
     def make_job(self, number: int, assignments: Sequence[tuple[KeyPath, Any]]) -> Job:
         """Compose, resolve and check the config of one job.
@@ -141,7 +143,7 @@ class Multirun:
         overrides = self.overrides_with(assignments)
         try:
             root = self.composer.compose(self.config_name, overrides, self.added)
-            resolve(root, self.now)
+            resolve(root, self.now, job=JobInfo(number, self.start.create))
             config = checked_json(root, skip=RESERVED_KEY)
         except ConfigError as exc:
             shown = " ".join(
@@ -149,12 +151,27 @@ class Multirun:
                 + [o.text for o in overrides if o.key[0] != RESERVED_KEY]
             )
             raise ConfigError(f"In job #{number} ({shown}):\n{exc}") from None
-        return Job(
+        job = Job(
             number,
             [a.text for a in self.added] + [o.text for o in overrides],
             config,
+            job_subdir_name(root, number),
             self.settings.log,
         )
+        earlier = self.directories.get(job.directory)
+        if earlier is not None:
+            settings = root.children[RESERVED_KEY]
+            source = settings.sources.get("job_subdir")
+            where = f", set in {source}," if source is not None else ""
+            raise ConfigError(
+                f"Job #{earlier.number} ({job_label(earlier)}) and job "
+                f"#{number} ({job_label(job)}) would share the directory "
+                f"{job.directory!r}: 'nematocyte.job_subdir'{where} gives them "
+                "the same name. Make the name differ between the jobs, for "
+                "example with ${nematocyte:job_num}."
+            )
+        self.directories[job.directory] = job
+        return job
 
     def overrides_with(
         self, assignments: Sequence[tuple[KeyPath, Any]]

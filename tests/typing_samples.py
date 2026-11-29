@@ -214,7 +214,10 @@ nematocyte.from_run_config(Config, {"opt": Opt()})  # type: ignore[dict-item]  #
 # -- the other functions -------------------------------------------------------------
 
 assert_type(nematocyte.to_dict(nematocyte.compose(Config)), dict[str, Any])
-assert_type(nematocyte.output_dir(), Path)
+assert_type(nematocyte.job_dir(), Path)
+# Renamed to `job_dir`; the old name is deprecated (PEP 702). ty reports it,
+# pyright with `reportDeprecated` and mypy with `--enable-error-code deprecated`.
+assert_type(nematocyte.output_dir(), Path)  # ty: ignore[deprecated]
 assert_type(nematocyte.log_level(), int)
 assert_type(nematocyte.job_num(), int)
 assert_type(nematocyte.configure_logging(), None)

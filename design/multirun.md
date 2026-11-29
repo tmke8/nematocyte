@@ -138,7 +138,8 @@ directory in it. The working directory is not changed. The details are in
 [outputs.md](outputs.md).
 
 The function reads the number of its job with `nematocyte.job_num()`
-([api.md](api.md)). It is also the name of the job's directory.
+([api.md](api.md)). It is also the name of the job's directory, unless
+`nematocyte.job_subdir` names it otherwise.
 
 ### The `basic` sweeper
 

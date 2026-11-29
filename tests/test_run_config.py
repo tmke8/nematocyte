@@ -33,7 +33,7 @@ def saved_configs(cls: Any, args: list[str]) -> list[tuple[Any, dict[str, Any]]]
     def main(config: Any) -> None:
         received.append(config)
         returned.append(nematocyte.run_config())
-        nematocyte.output_dir()
+        nematocyte.job_dir()
 
     main(args)
     paths = sorted(Path("outputs").glob("*/*/*/.nematocyte/config.json"))
@@ -52,7 +52,7 @@ def test_saved_config_gives_the_object_of_the_run(config_dir: Path) -> None:
     @nematocyte.main(Config, config_path=config_dir)
     def main(config: Config) -> None:
         received.append(config)
-        nematocyte.output_dir()
+        nematocyte.job_dir()
 
     main(["--config-name", "experiments/cmnist_cnn", "model.norm=layernorm"])
     [path] = Path("outputs").glob("*/*/0/.nematocyte/config.json")
@@ -169,7 +169,7 @@ def test_run_config_is_a_copy() -> None:
         first["model"]["num_hidden"] = 9
         seen.append(nematocyte.run_config())
         # The file is only written now, and is not changed either.
-        internal = nematocyte.output_dir() / ".nematocyte"
+        internal = nematocyte.job_dir() / ".nematocyte"
         seen.append(json.loads((internal / "config.json").read_text()))
 
     main(["seed=1"])

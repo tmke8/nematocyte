@@ -64,7 +64,7 @@ part of pydantic's `ConfigDict`.
 
   | Key | Default | Meaning |
   | --- | --- | --- |
-  | `reserve_output_dir` | `False` | Whether the output directory is created when the program starts, with an error if it already exists, instead of getting a number ([outputs.md](outputs.md#or-reserved-if-the-program-asks-for-it)) |
+  | `reserve_output_dir` | `False` | Whether an output directory that already exists is an error, instead of getting a number ([outputs.md](outputs.md#or-an-error-if-the-program-asks-for-it)) |
 
 - The options are checked when the function is decorated: an unknown key,
   or a value of the wrong type, is a `TypeError` that names the key.
@@ -163,7 +163,7 @@ has been written yet.
 - It returns a new copy on every call, which can be changed freely. Changing
   it changes neither the config of the job nor `config.json`, even if the
   file is written later.
-- Outside a run it is an error, as for `output_dir()`. `to_dict` is for a
+- Outside a run it is an error, as for `job_dir()`. `to_dict` is for a
   config outside a run, such as one from `compose`.
 
 ### Reading the config of a run back
@@ -221,15 +221,27 @@ fields; those then take the default in the class.
   that fails does the job rebuild the tree in the same way as here, for the
   error messages ([multirun.md](multirun.md)).
 
-### The output directory
+### The directory of the job
 
 ```python
-checkpoint_dir = nematocyte.output_dir() / "checkpoints"
+checkpoint_dir = nematocyte.job_dir() / "checkpoints"
 ```
 
-Returns the directory of the current job as a `Path`, and creates it if it
-does not exist yet; see [outputs.md](outputs.md). Outside a run, such as
-after `nematocyte.compose(...)`, it is an error.
+Returns the directory of the current job as a `Path`: `nematocyte.job_subdir`
+inside `nematocyte.output_dir`. The directory exists: it is created when the
+job starts; see [outputs.md](outputs.md). Outside a run, such as after
+`nematocyte.compose(...)`, it is an error. In the config the same directory
+is `${nematocyte:job_dir}`
+([interpolation.md](interpolation.md#the-nematocyte-resolver)).
+
+The function was called `output_dir()` up to version 0.4. That name is kept
+as a deprecated alias, marked with `warnings.deprecated` (PEP 702): calling
+it gives a `DeprecationWarning`, and type checkers report it. It was
+renamed because the setting `nematocyte.output_dir` is a different
+directory, the one of the program start, which holds the directories of
+the jobs. Everything about the current job is now named `job_*`:
+`job_num()` and `job_dir()`, `${nematocyte:job_num}` and
+`${nematocyte:job_dir}`.
 
 ### The number of the job
 
@@ -240,8 +252,11 @@ number = nematocyte.job_num()
 Returns the number of the current job as an `int`. The jobs of a multirun
 are numbered from 0, in the order described in
 [multirun.md](multirun.md), and a single run is job 0. The number is the
-name of the job's output directory ([outputs.md](outputs.md)). It plays the
-part of Hydra's `HydraConfig.get().job.num`. Outside a run it is an error.
+name of the job's directory, unless `nematocyte.job_subdir` names it
+otherwise ([outputs.md](outputs.md#two-settings)). It plays the part of
+Hydra's `HydraConfig.get().job.num`. Outside a run it is an error. In the
+config the same number is `${nematocyte:job_num}`
+([interpolation.md](interpolation.md#the-nematocyte-resolver)).
 
 ### Logging
 

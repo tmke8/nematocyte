@@ -225,6 +225,10 @@ of a multirun, before any job is submitted ([multirun.md](multirun.md)).
 - A field whose type pydantic cannot read is an error in the config class
   ([deserializer.md](deserializer.md#details-of-building)), and so is raised
   by the constructor of `Validator`.
+- `${nematocyte:job_num}` and `${nematocyte:job_dir}` get stand-ins, as
+  for `--cfg`: job `0`, and the directory that a run would get
+  ([interpolation.md](interpolation.md#the-nematocyte-resolver)). Nothing is
+  created. `nematocyte.job_subdir` is resolved for job `0` and checked.
 
 ## Rejected ideas
 

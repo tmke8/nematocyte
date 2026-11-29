@@ -586,10 +586,11 @@ See [cli.md](design/cli.md).
 
 ## Interpolation
 
-### `now` is the only resolver
+### `now` and `nematocyte` are the only resolvers
 
-`${a.b}` and `${now:...}` work. There are no custom resolvers, no `oc.env`
-and the other `oc.*` resolvers, and no `${hydra:...}`. See
+`${a.b}`, `${now:...}`, `${nematocyte:job_num}` and
+`${nematocyte:job_dir}` work. There are no custom resolvers, no `oc.env`
+and the other `oc.*` resolvers, and no other values of `${hydra:...}`. See
 [interpolation.md](design/interpolation.md).
 
 ### `now` has the same value in every job
@@ -666,26 +667,41 @@ There is no `multirun/` root. A single run is a run with one job, `0`. Two
 programs started in the same second get separate directories. See
 [outputs.md](design/outputs.md).
 
-### An existing directory gets a number, or is an error if reserved
+### An existing directory gets a number, or is an error if asked for
 
 If the directory already exists, Hydra uses it, and a second run overwrites
 the files of the first. nematocyte adds a number instead: `16-49-10-2`.
 With `options=nematocyte.Options(reserve_output_dir=True)` in
-`@nematocyte.main(...)`, the directory is reserved: it is created when the
-program starts, and an existing one is an error. See [outputs.md](design/outputs.md).
+`@nematocyte.main(...)`, an existing directory is an error instead. See
+[outputs.md](design/outputs.md).
 
-### The directory is created when it is asked for
+### Two settings
 
-`nematocyte.output_dir()` returns it, and creates it. A run that never asks
-leaves nothing behind. `${hydra:runtime.output_dir}` in a config file has no
-counterpart; build the path in Python. See [outputs.md](design/outputs.md).
+`nematocyte.output_dir` replaces `hydra.run.dir` and `hydra.sweep.dir`.
+`nematocyte.job_subdir` replaces `hydra.sweep.subdir`, and differs from it:
 
-### One setting
+| | Hydra | nematocyte |
+| --- | --- | --- |
+| A single run | Has no subdirectory, `hydra.sweep.subdir` is not used | Is job `0`, and its directory is named by `nematocyte.job_subdir` too |
+| `/` in the name, or a name that starts with `.` | Allowed | Error |
+| Two jobs that get the same name | Share the directory | Error |
+| The job number in the name | `${hydra.job.num}` | `${nematocyte:job_num}` |
+| The overrides of the job as a name | `${hydra.job.override_dirname}` | No counterpart; refer to the swept values, such as `lr${opt.lr}` |
 
-`nematocyte.output_dir` replaces `hydra.run.dir`, `hydra.sweep.dir` and
-`hydra.sweep.subdir`. The directory of a job is always its number. The
-working directory is never changed; `hydra.job.chdir` has no counterpart.
-See [outputs.md](design/outputs.md).
+The working directory is never changed; `hydra.job.chdir` has no
+counterpart. See [outputs.md](design/outputs.md).
+
+### Referring to the run in the config
+
+`${nematocyte:job_dir}` and `${nematocyte:job_num}` replace
+`${hydra:runtime.output_dir}` and `${hydra:job.num}`, as
+`nematocyte.job_dir()` and `nematocyte.job_num()` replace
+`HydraConfig.get().runtime.output_dir` and `HydraConfig.get().job.num`
+in Python. Hydra composes a
+config that uses them with its compose API, and the error only comes when
+the value is read. `nematocyte.compose(...)` is an error, since every value
+is resolved when the config is composed; override the value in a test. See
+[interpolation.md](design/interpolation.md#the-nematocyte-resolver).
 
 ### What is saved
 
@@ -744,7 +760,7 @@ There is no `HydraConfig.get()`. In its place:
 
 | Hydra | nematocyte |
 | --- | --- |
-| `HydraConfig.get().runtime.output_dir` | `nematocyte.output_dir()` |
+| `HydraConfig.get().runtime.output_dir` | `nematocyte.job_dir()` |
 | `HydraConfig.get().job.num` | `nematocyte.job_num()` |
 | `HydraConfig.get().verbose` | `nematocyte.log_level()` |
 

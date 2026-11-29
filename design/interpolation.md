@@ -53,6 +53,45 @@ directory, so they are already in the cache when the jobs start. A sweep with
 `wandb.group=${now:%Y-%m-%d_%H}` that runs for more than an hour ends up in
 several groups.
 
+### The `nematocyte` resolver
+
+Two values come from the run, not from the config:
+
+| Interpolation | Value | Hydra |
+| --- | --- | --- |
+| `${nematocyte:job_num}` | The number of the job, an `int`, as `nematocyte.job_num()` returns it | `${hydra:job.num}` |
+| `${nematocyte:job_dir}` | The directory of the job, as an absolute path in a string, as `nematocyte.job_dir()` returns it | `${hydra:runtime.output_dir}` |
+
+```yaml
+checkpoint_dir: ${nematocyte:job_dir}/checkpoints
+wandb:
+  name: run${nematocyte:job_num}
+```
+
+Like `${now:...}`, a value that is exactly one of them keeps its type, so
+`seed: ${nematocyte:job_num}` is an `int`. `${nematocyte:job_num}` is `0` in
+a single run. Any other name after `nematocyte:` is an error that lists the
+two.
+
+Where they can be used:
+
+| Where | Result |
+| --- | --- |
+| A value of the config, in a run | The values of the job |
+| `nematocyte.job_subdir` | `${nematocyte:job_num}` only; `${nematocyte:job_dir}` is built from it, so it is an error ([outputs.md](outputs.md#two-settings)) |
+| Any other of nematocyte's own settings, such as `nematocyte.output_dir`, also through a reference to a value that uses them | Error: those settings are the same for every job |
+| `nematocyte.compose(...)` | Error, which names the key and the file, as `nematocyte.job_dir()` is an error outside a run. The value can be overridden |
+| `--cfg`, and `validate_configs` | Stand-ins: job `0`, and the directory that the run would get, without the number that keeps a directory from being shared. Nothing is created |
+
+In Hydra a config can be composed with `${hydra:...}` in it, and the error
+only comes when the value is read. In nematocyte every value is resolved
+when the config is composed ([the approach](#approach)), so the error comes
+from `compose` itself. A test that composes such a config sets the value
+with an override.
+
+`nematocyte.job_subdir` is not resolved by `compose`: it only has a meaning in
+a run.
+
 ### Details
 
 - A reference can go into a dict value (`${opt.optimizer_kwargs.eps}`), but
@@ -79,9 +118,9 @@ be set in a config file or derived in `__post_init__`.
 
 ### Custom resolvers and environment variables
 
-`now` is the only resolver. In Hydra a program can register its own, and
-OmegaConf's `oc.env` reads an environment variable. Both may be added
-later.
+`now` and `nematocyte` are the only resolvers. In Hydra a program can
+register its own, and OmegaConf's `oc.env` reads an environment variable.
+Both may be added later.
 
 ### Relative references and nested interpolations
 

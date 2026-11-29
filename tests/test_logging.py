@@ -111,7 +111,7 @@ def test_configure_logging_writes_to_stdout_and_to_a_file(
         log = logging.getLogger("train")
         log.debug("hidden")
         log.info("epoch %d", 1)
-        directories.append(nematocyte.output_dir())
+        directories.append(nematocyte.job_dir())
 
     main([])
     captured = capsys.readouterr()
@@ -141,7 +141,7 @@ def test_configure_logging_with_the_level_of_the_setting(
     assert "progress" not in capsys.readouterr().out
 
 
-def test_configure_logging_without_a_file_leaves_no_directory(
+def test_configure_logging_without_a_file_writes_no_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     @nematocyte.main(Config, config_path=empty_config_dir())
@@ -152,7 +152,8 @@ def test_configure_logging_without_a_file_leaves_no_directory(
 
     main([])
     assert "careful" in capsys.readouterr().out
-    assert not (tmp_path / "outputs").exists()
+    (directory,) = tmp_path.glob("outputs/*/*/0")
+    assert not (directory / "run.log").exists()
 
 
 def test_configure_logging_gives_each_job_its_own_file(
@@ -164,7 +165,7 @@ def test_configure_logging_gives_each_job_its_own_file(
     def main(config: Config) -> None:
         nematocyte.configure_logging()
         logging.getLogger("train").info("seed %d", config.seed)
-        directories.append(nematocyte.output_dir())
+        directories.append(nematocyte.job_dir())
 
     main(["-m", "seed=1,2"])
     capsys.readouterr()

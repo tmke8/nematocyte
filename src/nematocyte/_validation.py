@@ -8,13 +8,14 @@ from pathlib import Path
 from typing import Any
 from typing_extensions import TypeForm
 
-from ._build import build, build_settings
+from ._build import build
 from ._compose import Composer
 from ._errors import ConfigError
 from ._files import SUFFIXES
-from ._interpolation import resolve
+from ._interpolation import JobInfo, resolve
 from ._multirun import check_params, parse_params
 from ._overrides import AddedConfig, Override, split_arguments
+from ._run import requested_start_dir, resolve_settings
 from ._schema import RESERVED_KEY, SOME, Kind, class_fields, config_class
 from ._settings import Settings
 from ._tree import Path as KeyPath
@@ -181,10 +182,14 @@ def _check_tree(
         arguments.added,
         warn=not selections,
     )
-    resolve(root, datetime.now())
-    build(root, skip=RESERVED_KEY)
+    now = datetime.now()
     # nematocyte's own settings are always built: their classes are its own.
-    settings = build_settings(root)
+    settings = resolve_settings(root, now)
+    # As for --cfg, `${nematocyte:...}` gets job 0 and a stand-in directory,
+    # which is not created.
+    stand_in = requested_start_dir(settings, now).absolute()
+    resolve(root, now, job=JobInfo(0, lambda: stand_in))
+    build(root, skip=RESERVED_KEY)
     if settings.sweeper.params is not None:
         where = relative.as_posix()
         check_params(

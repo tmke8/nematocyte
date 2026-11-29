@@ -1,18 +1,35 @@
 """Resolving `${...}` in the values of the composed tree."""
 
-from dataclasses import MISSING
+from collections.abc import Callable
+from dataclasses import MISSING, dataclass
 from datetime import datetime
+from pathlib import Path
 import re
 from typing import Any
 
 from ._errors import ConfigError
-from ._schema import Kind
+from ._schema import RESERVED_KEY, Kind
 from ._tree import Node, format_path
+from ._tree import Path as KeyPath
 
-__all__ = ["resolve"]
+__all__ = ["JobInfo", "job_subdir_name", "resolve"]
 
 _REFERENCE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
-_RESOLVERS = ("now",)
+_JOB_SUBDIR: KeyPath = (RESERVED_KEY, "job_subdir")
+_RUN_VALUES = ("job_num", "job_dir")
+
+
+@dataclass(frozen=True)
+class JobInfo:
+    """What `${nematocyte:...}` needs to know about the job.
+
+    `start` returns the directory of the program start. In a run it is the
+    directory that was created; for `--cfg` and the validator, a stand-in
+    that is not created.
+    """
+
+    number: int
+    start: Callable[[], Path]
 
 
 class _Reference:
@@ -48,14 +65,18 @@ def _split(text: str) -> list[str | _Reference]:
 
 
 class _Resolver:
-    def __init__(self, root: Node, now: datetime) -> None:
+    def __init__(self, root: Node, now: datetime, job: JobInfo | None) -> None:
         self.root = root
         self.now = now
+        self.job = job
         self.done: set[tuple[int, str]] = set()
-        self.active: list[tuple[int, str, str]] = []
+        self.active: list[tuple[int, str, str, KeyPath]] = []
 
     def resolve_all(self, node: Node) -> None:
         for name in list(node.values):
+            if self.job is None and (*node.path, name) == _JOB_SUBDIR:
+                # The name of a job's directory only has a meaning in a run.
+                continue
             self.resolved_value(node, name)
         for child in node.children.values():
             self.resolve_all(child)
@@ -65,15 +86,24 @@ class _Resolver:
         key = (id(node), name)
         if key in self.done:
             return node.values[name]
-        where = format_path((*node.path, name))
+        path = (*node.path, name)
+        where = format_path(path)
         if any(entry[:2] == key for entry in self.active):
             cycle = " -> ".join([*(entry[2] for entry in self.active), where])
             raise ConfigError(
                 f"The interpolations refer to each other in a cycle: {cycle}"
             )
-        self.active.append((*key, where))
+        is_job_subdir = path == _JOB_SUBDIR
+        self.active.append((*key, where, path))
         try:
-            node.values[name] = self._resolve(node.values[name])
+            if is_job_subdir and self.job is None:
+                raise ConfigError(
+                    f"{where!r} is the name of the directory of a job, which "
+                    "only exists in a run."
+                )
+            node.values[name] = self._resolve(node.values[name], as_text=is_job_subdir)
+            if is_job_subdir and isinstance(node.values[name], str):
+                _check_job_subdir(node.values[name])
         except ConfigError as exc:
             if len(self.active) > 1 or str(exc).startswith("Error in"):
                 raise
@@ -85,12 +115,17 @@ class _Resolver:
         self.done.add(key)
         return node.values[name]
 
-    def _resolve(self, value: Any) -> Any:
+    def _resolve(self, value: Any, *, as_text: bool = False) -> Any:
+        """Resolve the interpolations in a value.
+
+        With `as_text`, a string that is a single interpolation is formatted
+        into text as well, instead of taking the type of its target.
+        """
         if isinstance(value, str):
             if "${" not in value:
                 return value
             parts = _split(value)
-            if len(parts) == 1 and isinstance(parts[0], _Reference):
+            if len(parts) == 1 and isinstance(parts[0], _Reference) and not as_text:
                 # Exactly one interpolation: the value keeps the type of its target.
                 return self._evaluate(parts[0].body)
             return "".join(
@@ -108,12 +143,15 @@ class _Resolver:
         if ":" in body:
             name, _, argument = body.partition(":")
             name = name.strip()
-            if name != "now":
-                raise ConfigError(
-                    f"{expression}: there is no resolver called {name!r}. "
-                    f"The only resolver is 'now', as in ${{now:%Y-%m-%d}}."
-                )
-            return self.now.strftime(argument)
+            if name == "now":
+                return self.now.strftime(argument)
+            if name == RESERVED_KEY:
+                return self._run_value(argument.strip(), expression)
+            raise ConfigError(
+                f"{expression}: there is no resolver called {name!r}. The "
+                "resolvers are 'now', as in ${now:%Y-%m-%d}, and "
+                "'nematocyte', as in ${nematocyte:job_num}."
+            )
         target = body.strip()
         if target.startswith("."):
             raise ConfigError(
@@ -123,10 +161,56 @@ class _Resolver:
         if _REFERENCE.fullmatch(target) is None:
             raise ConfigError(
                 f"{expression} is not a valid interpolation. A reference is a "
-                "dotted path to a value, such as ${dm.root}, and the only "
-                "resolver is ${now:FORMAT}."
+                "dotted path to a value, such as ${dm.root}, and the "
+                "resolvers are ${now:FORMAT} and ${nematocyte:NAME}."
             )
         return self._lookup(tuple(target.split(".")), expression)
+
+    def _run_value(self, name: str, expression: str) -> Any:
+        """The value of `${nematocyte:NAME}`: the number or directory of the job."""
+        if name not in _RUN_VALUES:
+            raise ConfigError(
+                f"{expression}: nematocyte has no value called {name!r}. "
+                f"It has {' and '.join(_RUN_VALUES)}."
+            )
+        outermost = self.active[0][3] if self.active else ()
+        if outermost[:1] == (RESERVED_KEY,):
+            if outermost != _JOB_SUBDIR:
+                raise ConfigError(
+                    f"{expression} cannot be used in nematocyte's own "
+                    f"settings, such as {format_path(outermost)!r}: they are "
+                    "the same for every job. Only 'nematocyte.job_subdir' can "
+                    "use ${nematocyte:job_num}."
+                )
+            if name == "job_dir":
+                raise ConfigError(
+                    f"{expression} cannot be used in 'nematocyte.job_subdir', "
+                    "since the directory of the job is built from it."
+                )
+        if self.job is None:
+            raise ConfigError(
+                f"{expression} is a value of the run, and there is no run: "
+                "nematocyte.compose() composes a config without one. Set this "
+                "key with an override."
+            )
+        if name == "job_num":
+            return self.job.number
+        return str(self.job.start() / self._job_subdir_name())
+
+    def _job_subdir_name(self) -> str:
+        settings = self.root.children[RESERVED_KEY]
+        value = None
+        if _JOB_SUBDIR[1] in settings.values:
+            value = self.resolved_value(settings, _JOB_SUBDIR[1])
+        if value is None:
+            assert self.job is not None
+            return str(self.job.number)
+        if not isinstance(value, str):
+            raise ConfigError(
+                f"'nematocyte.job_subdir' has to be a string, not {value!r}, "
+                f"set in {settings.sources[_JOB_SUBDIR[1]]}."
+            )
+        return value
 
     def _lookup(self, path: tuple[str, ...], expression: str) -> Any:
         node = self.root
@@ -194,11 +278,39 @@ class _Resolver:
         return value
 
 
-def resolve(root: Node, now: datetime, *, only: Node | None = None) -> None:
+def _check_job_subdir(name: str) -> None:
+    """Check that `nematocyte.job_subdir` is a single name, at the same depth."""
+    if not name:
+        raise ConfigError("The name of the directory of a job is empty.")
+    if "/" in name:
+        raise ConfigError(
+            f"The name of the directory of a job, {name!r}, contains '/'. It "
+            "has to be a single name, so that every job is at the same depth."
+        )
+    if name.startswith("."):
+        raise ConfigError(
+            f"The name of the directory of a job, {name!r}, starts with '.'. "
+            "A hidden directory is not found by a glob such as "
+            "outputs/*/*/*/, and '.submitit' is taken."
+        )
+
+
+def resolve(
+    root: Node, now: datetime, *, job: JobInfo | None = None, only: Node | None = None
+) -> None:
     """Resolve every interpolation in the tree, in place.
 
     This runs after all files are merged and all overrides are applied, and
     before any value is validated. With `only`, just the values under that
     node are resolved, and the values that they refer to.
+
+    `job` is what `${nematocyte:...}` refers to. Without it, as in
+    `compose`, those are an error, and `nematocyte.job_subdir` is left as it is.
     """
-    _Resolver(root, now).resolve_all(root if only is None else only)
+    _Resolver(root, now, job).resolve_all(root if only is None else only)
+
+
+def job_subdir_name(root: Node, number: int) -> str:
+    """The name of the directory of a job, from its resolved tree."""
+    value = root.children[RESERVED_KEY].values.get(_JOB_SUBDIR[1])
+    return value if isinstance(value, str) else str(number)

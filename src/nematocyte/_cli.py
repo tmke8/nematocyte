@@ -7,14 +7,14 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from ._build import build, build_settings, checked_json
+from ._build import build, checked_json
 from ._compose import Composer
 from ._errors import ConfigError
 from ._help import format_cfg, format_help
-from ._interpolation import resolve
+from ._interpolation import JobInfo, job_subdir_name, resolve
 from ._multirun import Multirun, run_multirun
 from ._overrides import AddedConfig, Override, split_arguments
-from ._run import Entry, Job, StartDir, default_start_dir, run_job
+from ._run import Entry, Job, StartDir, requested_start_dir, resolve_settings, run_job
 from ._schema import RESERVED_KEY
 from ._settings import Settings
 from ._tree import Node
@@ -38,12 +38,6 @@ def _parser(program: str) -> argparse.ArgumentParser:
     return parser
 
 
-def _settings(root: Node, now: datetime) -> Settings:
-    """Resolve and build nematocyte's own settings, and nothing else."""
-    resolve(root, now, only=root.children[RESERVED_KEY])
-    return build_settings(root)
-
-
 def _require_multirun(root: Node) -> None:
     """A launcher or a sweeper without `--multirun` is an error."""
     settings = root.children[RESERVED_KEY]
@@ -58,9 +52,8 @@ def _require_multirun(root: Node) -> None:
 
 
 def _start_dir(entry: Entry, settings: Settings, now: datetime) -> StartDir:
-    requested = settings.output_dir
     return StartDir(
-        requested if requested is not None else default_start_dir(now),
+        requested_start_dir(settings, now),
         reserve=entry.options.get("reserve_output_dir", False),
     )
 
@@ -104,10 +97,12 @@ def _run(
         sys.stdout.write(format_cfg(composer, root, own_settings=args.cfg == "all"))
         sys.stdout.flush()
         # The tree is printed with the interpolations as written. It is then
-        # resolved and built as in a normal run, to report any error.
-        resolve(root, now)
+        # resolved and built as in a normal run, to report any error. The
+        # output directory is a stand-in, which is not created.
+        settings = resolve_settings(root, now)
+        stand_in = requested_start_dir(settings, now).absolute()
+        resolve(root, now, job=JobInfo(0, lambda: stand_in))
         build(root, skip=RESERVED_KEY)
-        build_settings(root)
         return 0
 
     if args.multirun:
@@ -125,17 +120,20 @@ def _run(
 
     root = composer.compose(config_name, overrides, added)
     _require_multirun(root)
-    resolve(root, now)
-    config = checked_json(root, skip=RESERVED_KEY)
-    settings = build_settings(root)
-    arguments = [a.text for a in added] + [o.text for o in overrides]
-    job = Job(0, arguments, config, settings.log)
+    settings = resolve_settings(root, now)
     start = _start_dir(entry, settings, now)
-    if start.reserve:
-        # The run reserves its directory before the function is called, so
-        # that an existing one stops the program before anything runs. A
-        # multirun creates its directory at the start anyway.
-        start.create()
+    # The directory is created before the config is resolved, since
+    # `${nematocyte:job_dir}` needs its name. A config with an error
+    # leaves nothing behind.
+    start.create()
+    try:
+        resolve(root, now, job=JobInfo(0, start.create))
+        config = checked_json(root, skip=RESERVED_KEY)
+    except ConfigError:
+        start.discard()
+        raise
+    arguments = [a.text for a in added] + [o.text for o in overrides]
+    job = Job(0, arguments, config, job_subdir_name(root, 0), settings.log)
     run_job(entry, job, start)
     return 0
 
@@ -162,7 +160,7 @@ def _multirun(
     # reserved key.
     own = [override for override in fixed if override.key[0] == RESERVED_KEY]
     root = composer.compose(config_name, own, added)
-    settings = _settings(root, now)
+    settings = resolve_settings(root, now)
     run = Multirun(
         entry=entry,
         wrapper=wrapper,
@@ -177,4 +175,11 @@ def _multirun(
         start=_start_dir(entry, settings, now),
         program=program,
     )
-    return run_multirun(run)
+    run.start.create()
+    try:
+        return run_multirun(run)
+    except ConfigError:
+        # The jobs that ran have written into it; one that failed to
+        # compose before any ran leaves nothing behind.
+        run.start.discard()
+        raise

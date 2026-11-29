@@ -99,6 +99,28 @@ def test_files_under_the_reserved_key(config_dir: Path) -> None:
     assert "SubmititSlurmLauncher" in found["nematocyte/launcher/bad.yaml"]
 
 
+def test_run_values_get_stand_ins(config_dir: Path, tmp_path: Path) -> None:
+    write_files(
+        config_dir,
+        {
+            "with_run_values.yaml": (
+                "nematocyte:\n  job_subdir: ${nematocyte:job_num}-${seed}\n"
+                "seed: ${nematocyte:job_num}\n"
+                "dm:\n  root: ${nematocyte:job_dir}/data\n"
+            ),
+            "bad_job_subdir.yaml": "nematocyte:\n  job_subdir: a/${seed}\n",
+            "presets/bad_setting.yaml": "nematocyte:\n  log: ${nematocyte:job_num}\n",
+        },
+    )
+    found = errors(config_dir)
+    assert sorted(found) == ["bad_job_subdir.yaml", "presets/bad_setting.yaml"]
+    assert "nematocyte.job_subdir" in found["bad_job_subdir.yaml"]
+    assert "'a/42'" in found["bad_job_subdir.yaml"]
+    assert "nematocyte.log" in found["presets/bad_setting.yaml"]
+    # Nothing is created.
+    assert not (tmp_path / "outputs").exists()
+
+
 def test_named_config_for_a_nested_field_of_another_option(config_dir: Path) -> None:
     # `norm` is a field of `cnn` only, and the default option of `model` is `fcn`.
     result = nematocyte.Validator(Config, config_dir).validate(

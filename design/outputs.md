@@ -26,7 +26,10 @@ multirun/2026-11-16/16-49-10/         a multirun
 
 The paths are settings: `hydra.run.dir` for a single run, and
 `hydra.sweep.dir` with `hydra.sweep.subdir` for a multirun. The subdirectory
-of a job is its number.
+of a job is its number: the default of `hydra.sweep.subdir` is
+`${hydra.job.num}`. The field is typed `str`, and OmegaConf converts the
+`int` that the interpolation gives into the type of the field. A single run
+has no subdirectory.
 
 ### What is in a directory
 
@@ -79,22 +82,35 @@ outputs/2026-11-16/
 ```
 
 `outputs/DATE/TIME` belongs to one start of the program, and holds one
-numbered directory per job. A single run is a start with one job, `0`.
+directory per job, named after the number of the job unless
+`nematocyte.job_subdir` names it otherwise. A single run is a start with one
+job, `0`.
 
 Every run is then at the same depth, and one glob finds the checkpoints of
 all of them: `outputs/*/*/*/checkpoints/`.
 
-### The directory is created when it is first asked for
+### The directories are always created, as in Hydra
 
-A run that never asks for its directory leaves nothing behind. In Hydra
-every run creates a directory, so `outputs/` fills up with directories that
-hold a copy of the config and an empty log.
+Every run creates its directory, whether or not the program writes into it,
+as in Hydra:
 
-For a multirun, the directory of the program start is created at the start,
-because submitit writes its files there. The directories of the jobs are
-created when they are first asked for.
+- The directory of the program start is created once nematocyte's own
+  settings are known, and before the config of a job is resolved, since
+  `${nematocyte:job_dir}` needs its name.
+- The directory of a job is created when the job starts, before the
+  function is called, and nematocyte writes its files into it. On SLURM
+  that happens on the compute node.
+- A run whose config has an error leaves nothing behind: if the directory
+  of the program start is still empty, it is removed again, with the
+  parent directories that were created for it.
+- `--help` and `--cfg` create nothing.
 
-### One setting
+An earlier version created a directory only when the program first asked for
+it, so that a run that writes nothing would leave nothing behind. That made
+every way of asking for the directory a special case, such as
+`${nematocyte:job_dir}` in the config, and was dropped.
+
+### Two settings
 
 `nematocyte.output_dir` is the directory of the program start. If it is not
 set, nematocyte fills in `outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}`, and the
@@ -107,18 +123,65 @@ like any other value, with interpolations:
 python main.py 'nematocyte.output_dir=outputs/${wandb.group}/${now:%H-%M-%S}'
 ```
 
-The directory of a job is always its number. Hydra's `hydra.sweep.subdir`
-has no counterpart.
+`nematocyte.job_subdir` is the name of the directory of a job, inside it. It
+plays the part of Hydra's `hydra.sweep.subdir`, and applies to a single run
+as well. If it is not set, it is the number of the job,
+`${nematocyte:job_num}`:
+
+```bash
+python main.py -m 'nematocyte.job_subdir=${nematocyte:job_num}-lr${opt.lr}' opt.lr=0.1,0.01
+```
+
+- It is resolved for each job, so it can refer to the values that the job
+  sweeps, and to `${nematocyte:job_num}`
+  ([interpolation.md](interpolation.md#the-nematocyte-resolver)). It
+  cannot refer to `${nematocyte:job_dir}`, which is built from it.
+- It is always a string. Its interpolations are formatted into the text
+  even when the value is a single one, so `${nematocyte:job_num}` gives
+  the name `3`, and not the number. As for any string field, a value that
+  is not a string, such as `nematocyte.job_subdir=5`, is an error.
+- It is a single name: a `/` in it is an error, so that every job stays at
+  the same depth. So is a name that is empty or starts with `.`, which
+  includes `.` and `..`: the glob above does not find a hidden directory,
+  and `.submitit` is taken.
+
+Hydra's `${hydra.job.override_dirname}`, the overrides of a job as one
+name, has no counterpart.
+
+### The names
+
+| Name | What it is |
+| --- | --- |
+| `nematocyte.output_dir` | Setting: the directory of the program start |
+| `nematocyte.job_subdir` | Setting: the name of the directory of each job, inside it |
+| `nematocyte.job_dir()`, `${nematocyte:job_dir}` | The directory of the current job, as it was created |
+| `nematocyte.job_num()`, `${nematocyte:job_num}` | The number of the current job |
+
+The settings are what is asked for; `job_dir` is where the job is, which
+can differ by the number that keeps a directory from being shared.
+Everything about the current job is named `job_*`. `nematocyte.output_dir()`
+was the name of `job_dir()` up to version 0.4, and is kept as a deprecated
+alias ([api.md](api.md#the-directory-of-the-job)).
 
 ### Finding the directory
 
 ```python
-checkpoint_dir = nematocyte.output_dir() / "checkpoints"
+checkpoint_dir = nematocyte.job_dir() / "checkpoints"
 ```
 
-`nematocyte.output_dir()` returns the directory of the current job as a
-`Path`, and creates it if it does not exist yet. Outside a run, such as
-after `nematocyte.compose(...)`, it is an error.
+`nematocyte.job_dir()` returns the directory of the current job as a
+`Path`. Outside a run, such as after `nematocyte.compose(...)`, it is an
+error.
+
+In the config, `${nematocyte:job_dir}` gives the same directory, as a
+string, in the role of Hydra's `${hydra:runtime.output_dir}`:
+
+```yaml
+checkpoint_dir: ${nematocyte:job_dir}/checkpoints
+```
+
+Where it can be used, and what it gives outside a run, is described in
+[interpolation.md](interpolation.md#the-nematocyte-resolver).
 
 The working directory is not changed, which is Hydra's default too. Relative
 paths in the config, such as `dm.root`, keep their meaning. Hydra's setting
@@ -154,7 +217,20 @@ If `outputs/DATE/TIME` already exists when a program start wants to create
 it, a number is added: `16-49-10-2`. With one root this matters more than
 in Hydra, since a single run and a multirun can now meet as well.
 
-### Or reserved, if the program asks for it
+Two jobs of one multirun cannot share a directory either. If
+`nematocyte.job_subdir` gives two jobs the same name, such as
+`lr${opt.lr}` in a sweep over `seed`, that is a `ConfigError` that names
+both jobs, the name, and the setting `nematocyte.job_subdir`; Hydra lets the
+second job write into the directory of the first.
+
+- With the `basic` sweeper every job is composed before the first one
+  runs, so the error comes before anything runs.
+- With the `optuna` sweeper the jobs of a batch are composed when Optuna
+  has proposed their values, so the error comes when a name repeats one
+  of an earlier job, possibly after other jobs have run, and stops the
+  search. A trial can repeat the values of another.
+
+### Or an error, if the program asks for it
 
 A program that sets its own directory, such as
 `nematocyte.output_dir=runs/${name}`, may want an error instead of a
@@ -170,20 +246,11 @@ for that with an option of the entry point ([api.md](api.md#options-of-the-entry
 def main(config: Config) -> None: ...
 ```
 
-With `reserve_output_dir=True`:
-
-- The run reserves its directory: the directory of the program start is
-  created when the program starts, whether or not a job asks for it. For a
-  single run that is after its config has been checked and before the
-  function is called; a multirun creates it at the start anyway. The
-  directories of the jobs are still created when they are first asked for.
-- A directory that already exists cannot be reserved: the program stops
-  with a `ConfigError`, and no number is added. The error
-  names the directory, the setting `nematocyte.output_dir`, and the option.
-  Nothing is run.
-- It applies to the default directory as well, so two programs started in
-  the same second are an error.
-- `--help` and `--cfg` still create nothing.
+With `reserve_output_dir=True`, a directory of the program start that
+already exists is a `ConfigError`, and no number is added. The error names
+the directory, the setting `nematocyte.output_dir`, and the option. Nothing
+is run. It applies to the default directory as well, so two programs
+started in the same second are an error.
 
 ### What changes for multiruns
 
@@ -191,15 +258,17 @@ With `reserve_output_dir=True`:
   multirun, as in Hydra ([multirun.md](multirun.md)).
 - The Optuna sweeper writes the best parameters to
   `optimization_results.yaml` in the directory of the multirun, as in Hydra.
-- The number of a job is the name of its directory.
 - On SLURM the directory has to be on a file system that the compute nodes
   share with the machine that submits, as in Hydra.
 
 ### Details
 
-- `nematocyte.output_dir()` returns an absolute path.
+- `nematocyte.job_dir()` and `${nematocyte:job_dir}` give an absolute
+  path.
 - The number that keeps a directory from being shared is also added to a
   directory that was set with `nematocyte.output_dir`.
+- A job that SLURM runs again, after a timeout, finds its directory and
+  uses it.
 - `config.json` is written from the resolved tree, which is what `to_dict`
   gives, plus the values of `InitVar` fields; `run_config()` returns the
   same. A date is written as its ISO string, as the config was built from
@@ -207,9 +276,18 @@ With `reserve_output_dir=True`:
 
 ## Not in the first version
 
-- **Referring to the directory in the config.** Hydra allows
-  `${hydra:runtime.output_dir}/checkpoints` as a config value. In nematocyte
-  the path is built in Python.
 - **Running a job again from its saved config.** Hydra's saved config cannot
   be used this way either, for a program that expects dataclass instances;
   see the table above.
+
+## Rejected ideas
+
+### `${nematocyte.output_dir}` instead of a resolver
+
+A reference to the setting gives what was asked for, not the directory of
+the job: `None` if the setting is not set, since the default pattern is not
+in the tree; the path without the number that keeps a directory from being
+shared, so that two runs started in the same second would write into the
+same place; and the directory of the program start, not of the job, which
+would need `nematocyte.job_subdir` as well, whose default is not in the tree
+either. `${nematocyte:job_dir}` gives the directory as it was created.

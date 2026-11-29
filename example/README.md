@@ -150,6 +150,10 @@ nematocyte.sweeper.params=null  [dict[str, any] | null] Sweeps by key, written a
 nematocyte.output_dir=null      [path | null] Directory of this start of the program,
                                 which holds one directory per job. If not set, it is
                                 'outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'.
+nematocyte.job_subdir=null      [str | null] Name of the directory of each job, inside
+                                output_dir. If not set, it is the number of the job,
+                                '${nematocyte:job_num}'. It cannot contain '/' or start
+                                with '.'.
 nematocyte.log=info             [debug|info|warn] Level of log messages, for
                                 nematocyte.configure_logging() and
                                 nematocyte.log_level().
