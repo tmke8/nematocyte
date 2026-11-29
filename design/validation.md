@@ -56,7 +56,8 @@ Nothing is run beyond building the config object.
 The kind follows from where the file is ([composition.md](composition.md)).
 
 - **A primary config** is composed as if it had been passed to
-  `--config-name`.
+  `--config-name`, or, if it matches `added_configs`, as if it had been
+  added with `+NAME` ([below](#primary-configs-that-are-meant-for-name)).
 - **A named config for a group** (`configs/dm/celeba_male_smiling.yaml`) is
   selected for its field, and its chain of `_self_` entries has to end at
   an option from the annotations.
@@ -148,6 +149,41 @@ nematocyte.validate_configs(RescoreConfig, "conf/rescore", overrides=["config_fi
   raised by the constructor. One that does not fit the schema is reported
   for every file, as each run with it would fail.
 
+### Primary configs that are meant for `+NAME`
+
+A primary config is checked in place of `config_name`, as if it had been
+passed to `--config-name`. Where every field has a default, that is the
+same as applying it on top of the defaults. But a preset such as
+`presets/debug.yaml`, which only switches logging off, is used as
+`+presets/debug` on top of an experiment, and is not complete on its own.
+Checked in place of `config_name`, it would have to supply every field
+without a default.
+
+The file does not say how it is meant to be used, so the test says it.
+`added_configs` takes globs for the paths of such files:
+
+```python
+nematocyte.validate_configs(
+    Config, config_dir, config_name="base", added_configs=["presets/*"]
+)
+```
+
+- A primary config whose path matches one of the globs is composed as
+  `--config-name CONFIG_NAME +NAME` would compose it, on top of
+  `config_name`, or of the defaults of the root dataclass without one.
+- The globs are matched against the path of the file relative to the config
+  directory, suffix included, with `pathlib.PurePath.full_match`: `*` does
+  not cross a `/`, and `**` matches any number of directories.
+  `presets/*` matches `presets/debug.yaml`; `presets/**` also matches
+  `presets/slurm/big.yaml`.
+- The added configs (`+NAME`) in `overrides` are applied after the file, as
+  everything in `overrides` is applied on top of every file that is checked.
+- The file gives the `nematocyte.DroppedValueWarning` that a run with it
+  would give.
+- A named config that matches a glob is reported as an error: only a
+  primary config can be added with `+NAME`, and where a file is decides
+  what it is.
+
 ### `__post_init__` runs, and checks the config only
 
 Validation builds the full objects by default, so every `__post_init__`
@@ -220,8 +256,9 @@ of a multirun, before any job is submitted ([multirun.md](multirun.md)).
 ### Details
 
 - `validate_configs` and `Validator` take `config_name`, for the primary
-  config that supplies the rest of the tree, and `overrides`
-  ([above](#overrides-for-what-the-command-line-always-sets)).
+  config that supplies the rest of the tree, `overrides`
+  ([above](#overrides-for-what-the-command-line-always-sets)), and
+  `added_configs` ([above](#primary-configs-that-are-meant-for-name)).
 - A field whose type pydantic cannot read is an error in the config class
   ([deserializer.md](deserializer.md#details-of-building)), and so is raised
   by the constructor of `Validator`.

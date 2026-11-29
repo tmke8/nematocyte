@@ -21,10 +21,11 @@ CONFIG_DIR = Path(__file__).parent.parent / "configs"
 
 
 # The schema of `Config` is checked once, when the validator is made; each test case
-# then checks one file.
+# then checks one file. The files in `configs/presets/` are meant to be applied on top
+# of another primary config, as in `+presets/debug`, and are checked that way.
 @pytest.fixture(scope="module")
 def validator() -> nematocyte.Validator:
-    return nematocyte.Validator(Config, CONFIG_DIR)
+    return nematocyte.Validator(Config, CONFIG_DIR, added_configs=["presets/*"])
 
 
 # One test case per config file, so that every broken file is reported separately.

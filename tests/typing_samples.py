@@ -253,6 +253,16 @@ assert_type(
     nematocyte.Validator(Config, "configs", overrides=("seed=1",)).validate("a.yaml"),
     nematocyte.ValidationResult,
 )
+assert_type(
+    nematocyte.Validator(
+        Config, "configs", config_name="x", added_configs=["presets/*"]
+    ).validate("presets/debug.yaml"),
+    nematocyte.ValidationResult,
+)
+assert_type(
+    nematocyte.validate_configs(Config, "configs", added_configs={"presets/*"}),
+    list[nematocyte.ValidationResult],
+)
 
 # -- TypedDicts --------------------------------------------------------------------
 

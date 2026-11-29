@@ -356,6 +356,101 @@ def test_added_config_in_the_overrides(tmp_path: Path) -> None:
     assert validator.validate("sub/big.yaml").ok
 
 
+def test_added_configs_are_checked_on_top_of_the_primary_config(
+    tmp_path: Path,
+) -> None:
+    directory = write_files(
+        tmp_path / "c",
+        {
+            "base.yaml": "name: test\n",
+            "presets/debug.yaml": "sub:\n  x: 1\n",
+            "presets/broken.yaml": "sub:\n  y: 1\n",
+            "other.yaml": "sub:\n  x: 2\n",
+        },
+    )
+    # As for --config-name, a preset has to supply `name` itself.
+    validator = nematocyte.Validator(NeedsName, directory, config_name="base")
+    assert not validator.validate("presets/debug.yaml").ok
+    # As for +presets/debug, it is applied on top of `base`.
+    validator = nematocyte.Validator(
+        NeedsName, directory, config_name="base", added_configs=["presets/*"]
+    )
+    assert validator.validate("presets/debug.yaml").ok
+    error = str(validator.validate("presets/broken.yaml").error)
+    assert "'y'" in error
+    assert "presets/broken" in error
+    assert "Sub" in error
+    # A primary config that matches no glob is still checked in place of `base`.
+    assert "name" in str(validator.validate("other.yaml").error)
+    results = nematocyte.validate_configs(
+        NeedsName, directory, config_name="base", added_configs=["presets/*"]
+    )
+    assert {r.path.as_posix(): r.ok for r in results} == {
+        "base.yaml": True,
+        "other.yaml": False,
+        "presets/broken.yaml": False,
+        "presets/debug.yaml": True,
+    }
+
+
+def test_added_configs_take_globs_of_paths(tmp_path: Path) -> None:
+    directory = write_files(
+        tmp_path / "c",
+        {
+            "base.yaml": "name: test\n",
+            "debug.yaml": "sub:\n  x: 1\n",
+            "presets/a/fast.yaml": "sub:\n  x: 2\n",
+        },
+    )
+    validator = nematocyte.Validator(
+        NeedsName,
+        directory,
+        config_name="base",
+        added_configs=("debug.yaml", "presets/**"),
+    )
+    assert validator.validate("debug.yaml").ok
+    assert validator.validate("presets/a/fast.yaml").ok
+
+
+def test_added_config_before_the_added_configs_of_the_overrides(
+    tmp_path: Path,
+) -> None:
+    directory = write_files(
+        tmp_path / "c",
+        {
+            "placeholder.yaml": "config_file: x\nscale: -1.0\n",
+            "presets/fast.yaml": "scale: 2.0\n",
+        },
+    )
+    validator = nematocyte.Validator(
+        NeedsFile,
+        directory,
+        overrides=["+placeholder"],
+        added_configs=["presets/*"],
+    )
+    # The overrides are on top of every file, so `placeholder` wins.
+    assert validator.validate("presets/fast.yaml").ok
+
+
+def test_drop_warning_from_an_added_config(config_dir: Path) -> None:
+    write_files(config_dir, {"presets/fcn.yaml": "_defaults_:\n  model: fcn\n"})
+    validator = nematocyte.Validator(
+        Config, config_dir, config_name="good_run", added_configs=["presets/*"]
+    )
+    # As in a run with `-cn good_run +presets/fcn`.
+    with pytest.warns(nematocyte.DroppedValueWarning, match="model.activation"):
+        assert validator.validate("presets/fcn.yaml").ok
+
+
+def test_added_configs_that_match_a_named_config(config_dir: Path) -> None:
+    validator = nematocyte.Validator(Config, config_dir, added_configs=["**/*"])
+    error = str(validator.validate("dm/celeba_small.yaml").error)
+    assert "dm/celeba_small.yaml" in error
+    assert "'**/*'" in error
+    assert "'dm'" in error
+    assert validator.validate("good_run.yaml").ok
+
+
 def test_selection_of_the_validator_wins_over_the_overrides(config_dir: Path) -> None:
     # The file is checked as a config for `model`, whatever the overrides
     # select there.

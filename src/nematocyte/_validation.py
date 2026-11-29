@@ -1,6 +1,6 @@
 """Checking every config file, without running anything."""
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 import os
@@ -35,6 +35,9 @@ class _Arguments:
     """The added configs (`+NAME`) from the validator's overrides."""
     overrides: tuple[Override, ...]
     """The other overrides of the validator, as on the command line."""
+    added_configs: tuple[str, ...]
+    """Globs for the primary configs that are checked as added configs
+    (`+NAME`) on top of `config_name`, instead of as `--config-name`."""
 
 
 @dataclass(frozen=True)
@@ -172,14 +175,17 @@ def _check_tree(
     arguments: _Arguments,
     selections: list[Override],
     relative: Path,
+    *,
+    added: AddedConfig | None = None,
 ) -> None:
     # The selections that the validator makes itself are in no file, so what
     # they drop is not warned about; a primary config is composed as in a run,
-    # with the validator's overrides as its command line.
+    # with the validator's overrides as its command line. An added config
+    # comes before the validator's own, which are on top of every file.
     root = composer.compose(
         config_name,
         [*arguments.overrides, *selections],
-        arguments.added,
+        [*([added] if added is not None else []), *arguments.added],
         warn=not selections,
     )
     now = datetime.now()
@@ -206,11 +212,27 @@ def _validate(composer: Composer, relative: Path, arguments: _Arguments) -> None
             f"{', '.join(SUFFIXES)}."
         )
     found = _classify(composer, relative)
+    glob = next(
+        (glob for glob in arguments.added_configs if relative.full_match(glob)), None
+    )
     if found is None:
         name = relative.with_suffix("").as_posix()
-        _check_tree(composer, name, arguments, [], relative)
+        if glob is None:
+            _check_tree(composer, name, arguments, [], relative)
+        else:
+            added = AddedConfig(name, f"+{name}")
+            _check_tree(
+                composer, arguments.config_name, arguments, [], relative, added=added
+            )
         return
     path, name = found
+    if glob is not None:
+        raise ConfigError(
+            f"{relative.as_posix()} matches {glob!r} of added_configs, but it "
+            f"is a named config for {'.'.join(path)!r}, not a primary config, "
+            f"so it cannot be added with +NAME. Select it with "
+            f"{'.'.join(path)}={name}, and narrow the glob."
+        )
     selections = _selections(composer, arguments, path, name)
     if len(selections) == 1:
         _check_tree(composer, arguments.config_name, arguments, selections[0], relative)
@@ -250,6 +272,11 @@ class Validator:
             `nematocyte.compose` takes them, applied on top of every file
             that is checked. For a field that every run sets on the command
             line, such as `config_file=x`.
+        added_configs: Globs, such as `presets/*`, for the paths of primary
+            configs, relative to the config directory, that are meant to be
+            applied on top with `+NAME`, like `+presets/debug`. Such a file
+            is checked on top of `config_name` instead of in its place, so
+            it does not have to supply the fields without a default.
 
     Raises:
         SchemaError: If the config class is declared in an unsupported way.
@@ -265,11 +292,14 @@ class Validator:
         *,
         config_name: str | None = None,
         overrides: Sequence[str] = (),
+        added_configs: Collection[str] = (),
     ) -> None:
         self._directory = Path(config_dir)
         self._composer = Composer(config_class(config_cls), self._directory, Settings)
         added, parsed = split_arguments(overrides)
-        self._arguments = _Arguments(config_name, tuple(added), tuple(parsed))
+        self._arguments = _Arguments(
+            config_name, tuple(added), tuple(parsed), tuple(added_configs)
+        )
 
     def validate(self, path: str | os.PathLike[str]) -> ValidationResult:
         """Check one config file.
@@ -294,6 +324,7 @@ def validate_configs(
     *,
     config_name: str | None = None,
     overrides: Sequence[str] = (),
+    added_configs: Collection[str] = (),
 ) -> list[ValidationResult]:
     """Check every config file in the config directory; one result per file.
 
@@ -304,7 +335,11 @@ def validate_configs(
     if not directory.is_dir():
         raise ConfigError(f"The config directory {directory} does not exist.")
     validator = Validator(
-        config_cls, directory, config_name=config_name, overrides=overrides
+        config_cls,
+        directory,
+        config_name=config_name,
+        overrides=overrides,
+        added_configs=added_configs,
     )
     files = sorted(
         path.relative_to(directory)
