@@ -65,6 +65,7 @@ part of pydantic's `ConfigDict`.
   | Key | Default | Meaning |
   | --- | --- | --- |
   | `existing_output_dir` | `"number"` | What happens if the directory of the program start already exists: `"number"` adds a number to its name, `"error"` stops the program ([outputs.md](outputs.md#or-an-error-if-the-program-asks-for-it)) |
+  | `flat_single_run` | `False` | With `True`, a single run has no subdirectory: its directory is that of the program start, as in Hydra ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)) |
 
 - The options are checked when the function is decorated: an unknown key,
   or a value of the wrong type or not among the allowed ones, is a
@@ -291,7 +292,9 @@ See [validation.md](validation.md).
   for every error in a configuration, `nematocyte.SchemaError` (a subclass)
   for a config class that is declared in an unsupported way,
   `nematocyte.DroppedValueWarning` for a value that a selection drops
-  ([composition.md](composition.md)),
+  ([composition.md](composition.md)), or that is ignored, as
+  `nematocyte.job_subdir` in a single run with `flat_single_run`
+  ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)),
   `nematocyte.ValidationResult` with `path`, `error` and `ok`,
   and `nematocyte.EntryPoint` for the type of the decorated function.
 - `to_dict`: a value of an unknown type is left as it is; a set is sorted if

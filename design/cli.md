@@ -519,14 +519,26 @@ nematocyte has one namespace, the tree (see
 a selection. The slash form leaves the grammar, and a selection is
 written with dots at every depth.
 
-### Four flags to start with
+### Five flags to start with
 
 | Flag | Purpose |
 | --- | --- |
 | `--help`, `-h` | Prints the groups with their options and the composed config |
+| `--run`, `-r` | Runs a single job; this is the default |
 | `--multirun`, `-m` | Runs one job per combination of swept values |
 | `--config-name`, `-cn` | Selects the primary config |
 | `--cfg`, `-c` `{job,all}` | Prints the composed config instead of running |
+
+`--run` is taken from Hydra, where `hydra.mode` in a config can make a
+multirun the default. nematocyte has no such setting, so `--run` says
+explicitly what happens anyway: one job, which a program with
+`flat_single_run` runs without a subdirectory
+([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)).
+
+- `--run` and `--multirun` together are a wrong flag, as in Hydra.
+- `--run` can be given with `--help` and `--cfg`, as `--multirun` can,
+  and they show the config of the single run. Hydra does not accept
+  `--run` or `--multirun` with `--cfg`.
 
 `--cfg` is taken from Hydra, with its required argument:
 
@@ -560,7 +572,6 @@ For reference, the flags Hydra has beyond these (`hydra/_internal/utils.py`):
 | `--resolve` | With `--cfg`: resolves interpolations before printing |
 | `--package`, `-p` | With `--cfg`: prints only one subtree |
 | `--info`, `-i` `{all,config,defaults,defaults-tree,plugins,searchpath,aliases}` | Prints debugging information about composition |
-| `--run`, `-r` | Runs a single job; this is the default |
 | `--config-path`, `-cp` | Overrides the config directory given in the entry point |
 | `--config-dir`, `-cd` | Adds a second config directory to the search path |
 | `--shell-completion`, `-sc` | Installs or removes shell tab completion |

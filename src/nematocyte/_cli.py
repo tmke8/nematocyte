@@ -6,10 +6,11 @@ from datetime import datetime
 from pathlib import Path
 import sys
 from typing import Any
+import warnings
 
 from ._build import build, checked_json
 from ._compose import Composer
-from ._errors import ConfigError
+from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
 from ._help import format_cfg, format_help
 from ._interpolation import JobInfo, job_subdir_name, resolve
 from ._multirun import Multirun, run_multirun
@@ -28,10 +29,13 @@ def _parser(program: str) -> argparse.ArgumentParser:
         add_help=False,
         allow_abbrev=False,
         usage="%(prog)s [--help] [--cfg {job,all}] [--config-name NAME] "
-        "[--multirun] [+NAME ...] [key=value ...]",
+        "[--run | --multirun] [+NAME ...] [key=value ...]",
     )
     parser.add_argument("--help", "-h", action="store_true")
-    parser.add_argument("--multirun", "-m", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    # A single run is the default; `--run` says so explicitly, as in Hydra.
+    mode.add_argument("--run", "-r", action="store_true")
+    mode.add_argument("--multirun", "-m", action="store_true")
     parser.add_argument("--config-name", "-cn", default=None)
     parser.add_argument("--cfg", "-c", choices=["job", "all"], default=None)
     parser.add_argument("overrides", nargs="*")
@@ -49,6 +53,21 @@ def _require_multirun(root: Node) -> None:
                 f"in a multirun. Add --multirun to the command; without it, "
                 f"the job would run right here."
             )
+
+
+def _warn_about_job_subdir(root: Node) -> None:
+    """In a flat single run, `nematocyte.job_subdir` is ignored, with a warning."""
+    settings = root.children[RESERVED_KEY]
+    if "job_subdir" in settings.values:
+        warnings.warn(
+            f"'{RESERVED_KEY}.job_subdir' is set in "
+            f"{settings.sources['job_subdir']}, but this program sets the "
+            f"option flat_single_run=True: a single run has no subdirectory, "
+            f"and its files are in '{RESERVED_KEY}.output_dir' itself. The "
+            f"setting is ignored; it is used with --multirun.",
+            DroppedValueWarning,
+            skip_file_prefixes=(PACKAGE_DIR,),
+        )
 
 
 def _start_dir(entry: Entry, settings: Settings, now: datetime) -> StartDir:
@@ -85,6 +104,8 @@ def _run(
 
     sweeps = [override for override in overrides if override.is_sweep]
     fixed = [override for override in overrides if not override.is_sweep]
+    # A single run of a program with this option has no subdirectory.
+    flat = not args.multirun and entry.options.get("flat_single_run", False)
 
     if args.help or args.cfg is not None:
         # With --multirun, the swept values are left out: there is one config
@@ -99,9 +120,11 @@ def _run(
         # The tree is printed with the interpolations as written. It is then
         # resolved and built as in a normal run, to report any error. The
         # output directory is a stand-in, which is not created.
+        if flat:
+            _warn_about_job_subdir(root)
         settings = resolve_settings(root, now)
         stand_in = requested_start_dir(settings, now).absolute()
-        resolve(root, now, job=JobInfo(0, lambda: stand_in))
+        resolve(root, now, job=JobInfo(0, lambda: stand_in, flat=flat))
         build(root, skip=RESERVED_KEY)
         return 0
 
@@ -120,6 +143,8 @@ def _run(
 
     root = composer.compose(config_name, overrides, added)
     _require_multirun(root)
+    if flat:
+        _warn_about_job_subdir(root)
     settings = resolve_settings(root, now)
     start = _start_dir(entry, settings, now)
     # The directory is created before the config is resolved, since
@@ -127,13 +152,14 @@ def _run(
     # leaves nothing behind.
     start.create()
     try:
-        resolve(root, now, job=JobInfo(0, start.create))
+        resolve(root, now, job=JobInfo(0, start.create, flat=flat))
         config = checked_json(root, skip=RESERVED_KEY)
     except ConfigError:
         start.discard()
         raise
     arguments = [a.text for a in added] + [o.text for o in overrides]
-    job = Job(0, arguments, config, job_subdir_name(root, 0), settings.log)
+    subdir = None if flat else job_subdir_name(root, 0)
+    job = Job(0, arguments, config, subdir, settings.log)
     run_job(entry, job, start)
     return 0
 

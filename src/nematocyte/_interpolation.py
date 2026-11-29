@@ -12,7 +12,7 @@ from ._schema import RESERVED_KEY, Kind
 from ._tree import Node, format_path
 from ._tree import Path as KeyPath
 
-__all__ = ["JobInfo", "job_subdir_name", "resolve"]
+__all__ = ["JobInfo", "job_path", "job_subdir_name", "resolve"]
 
 _REFERENCE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
 _JOB_SUBDIR: KeyPath = (RESERVED_KEY, "job_subdir")
@@ -25,11 +25,14 @@ class JobInfo:
 
     `start` returns the directory of the program start. In a run it is the
     directory that was created; for `--cfg` and the validator, a stand-in
-    that is not created.
+    that is not created. With `flat`, the directory of the job is that
+    directory itself: a single run with the option `flat_single_run`, in
+    which `nematocyte.job_subdir` is ignored and not resolved.
     """
 
     number: int
     start: Callable[[], Path]
+    flat: bool = False
 
 
 class _Reference:
@@ -74,8 +77,12 @@ class _Resolver:
 
     def resolve_all(self, node: Node) -> None:
         for name in list(node.values):
-            if self.job is None and (*node.path, name) == _JOB_SUBDIR:
-                # The name of a job's directory only has a meaning in a run.
+            if (self.job is None or self.job.flat) and (
+                *node.path,
+                name,
+            ) == _JOB_SUBDIR:
+                # The name of a job's directory only has a meaning in a run
+                # that has subdirectories.
                 continue
             self.resolved_value(node, name)
         for child in node.children.values():
@@ -195,7 +202,8 @@ class _Resolver:
             )
         if name == "job_num":
             return self.job.number
-        return str(self.job.start() / self._job_subdir_name())
+        subdir = None if self.job.flat else self._job_subdir_name()
+        return str(job_path(self.job.start(), subdir))
 
     def _job_subdir_name(self) -> str:
         settings = self.root.children[RESERVED_KEY]
@@ -308,6 +316,15 @@ def resolve(
     `compose`, those are an error, and `nematocyte.job_subdir` is left as it is.
     """
     _Resolver(root, now, job).resolve_all(root if only is None else only)
+
+
+def job_path(start: Path, subdir: str | None) -> Path:
+    """The directory of a job: `subdir` inside the directory of the program start.
+
+    Without `subdir`, in a single run with the option `flat_single_run`, it
+    is the directory of the program start itself.
+    """
+    return start if subdir is None else start / subdir
 
 
 def job_subdir_name(root: Node, number: int) -> str:

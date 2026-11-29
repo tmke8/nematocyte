@@ -1,6 +1,12 @@
 """The exceptions and warnings that nematocyte raises."""
 
-__all__ = ["ConfigError", "DroppedValueWarning", "SchemaError"]
+import os
+from pathlib import Path
+
+__all__ = ["PACKAGE_DIR", "ConfigError", "DroppedValueWarning", "SchemaError"]
+
+PACKAGE_DIR = str(Path(__file__).parent) + os.sep
+"""A warning points at the first frame outside nematocyte: the caller's code."""
 
 
 class ConfigError(Exception):
@@ -12,4 +18,9 @@ class SchemaError(ConfigError):
 
 
 class DroppedValueWarning(UserWarning):
-    """A selection dropped a value that a lower layer had set under its node."""
+    """A value that was set is dropped, so it has no effect.
+
+    A selection dropped a value that a lower layer had set under its node, or
+    `nematocyte.job_subdir` is set in a single run of a program with the
+    option `flat_single_run`.
+    """

@@ -440,6 +440,156 @@ def test_options_are_not_a_dict() -> None:
         nematocyte.main(Config, config_path=empty_config_dir(), options=options)
 
 
+# -- the option flat_single_run -------------------------------------------------
+
+
+def run_flat(
+    args: list[str], configs: Path | None = None, config_name: str | None = None
+) -> list[tuple[Path, str | None]]:
+    """Run a program with `flat_single_run`; return its job dirs and `wandb.name`."""
+    seen: list[tuple[Path, str | None]] = []
+
+    @nematocyte.main(
+        Config,
+        config_path=configs if configs is not None else empty_config_dir(),
+        config_name=config_name,
+        options=nematocyte.Options(flat_single_run=True),
+    )
+    def main(config: Config) -> None:
+        seen.append((nematocyte.job_dir(), config.wandb.name))
+
+    main(args)
+    return seen
+
+
+@pytest.mark.parametrize("flags", [[], ["--run"], ["-r"]])
+def test_flat_single_run_has_no_subdirectory(flags: list[str], tmp_path: Path) -> None:
+    seen = run_flat([*flags, "wandb.name=${nematocyte:job_dir}"])
+    start = tmp_path / "outputs" / "2026-11-16" / "16-49-10"
+    # The function and the config see the same directory.
+    assert seen == [(start, str(start))]
+    assert [path.name for path in start.iterdir()] == [".nematocyte"]
+    assert sorted(path.name for path in (start / ".nematocyte").iterdir()) == [
+        "config.json",
+        "overrides.json",
+    ]
+
+
+def test_flat_single_run_is_job_0() -> None:
+    numbers: list[int] = []
+
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(flat_single_run=True),
+    )
+    def main(config: Config) -> None:  # noqa: ARG001
+        numbers.append(nematocyte.job_num())
+
+    main([])
+    assert numbers == [0]
+
+
+def test_flat_single_run_gets_a_number(tmp_path: Path) -> None:
+    seen = run_flat([]) + run_flat([])
+    day = tmp_path / "outputs" / "2026-11-16"
+    assert [directory for directory, _ in seen] == [
+        day / "16-49-10",
+        day / "16-49-10-2",
+    ]
+
+
+def test_flat_single_run_with_an_error_leaves_nothing_behind(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        run_flat(["seed=abc"])
+    assert "seed" in capsys.readouterr().err
+    assert not (tmp_path / "outputs").exists()
+
+
+@pytest.mark.parametrize("sweep", ["seed=1", "seed=1,2"])
+def test_flat_single_run_keeps_the_subdirectories_of_a_multirun(
+    sweep: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Also a multirun with a single job.
+    seen = run_flat(["-m", sweep])
+    capsys.readouterr()
+    start = tmp_path / "outputs" / "2026-11-16" / "16-49-10"
+    assert [directory for directory, _ in seen] == [
+        start / str(number) for number in range(len(seen))
+    ]
+
+
+def test_flat_single_run_allows_job_subdir_in_a_multirun(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seen = run_flat(["-m", "nematocyte.job_subdir=s${seed}", "seed=1,2"])
+    capsys.readouterr()
+    assert [directory.name for directory, _ in seen] == ["s1", "s2"]
+
+
+@pytest.mark.parametrize("value", ["first", "null", "${nematocyte:job_num}", "a/b"])
+def test_job_subdir_in_a_flat_single_run_is_ignored_with_a_warning(
+    value: str, tmp_path: Path
+) -> None:
+    # Ignored without being resolved: also a name that would be an error.
+    override = f"nematocyte.job_subdir={value}"
+    with pytest.warns(nematocyte.DroppedValueWarning) as record:
+        seen = run_flat([override])
+    start = tmp_path / "outputs" / "2026-11-16" / "16-49-10"
+    assert [directory for directory, _ in seen] == [start]
+    [warning] = record
+    message = str(warning.message)
+    assert "nematocyte.job_subdir" in message
+    assert override in message
+    assert "flat_single_run" in message
+    assert "--multirun" in message
+    # It points at the caller, not at nematocyte.
+    assert warning.filename == __file__
+
+
+def test_job_subdir_from_a_file_in_a_flat_single_run_is_ignored(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configs = write_files(
+        tmp_path / "configs", {"run.yaml": "nematocyte:\n  job_subdir: first\n"}
+    )
+    with pytest.warns(nematocyte.DroppedValueWarning, match="run.yaml") as record:
+        seen = run_flat([], configs, "run")
+    assert "nematocyte.job_subdir" in str(record[0].message)
+    start = tmp_path / "outputs" / "2026-11-16" / "16-49-10"
+    assert [directory for directory, _ in seen] == [start]
+    # With --multirun, the same file names the directories, without a warning.
+    seen = run_flat(["-m", "seed=1"], configs, "run")
+    capsys.readouterr()
+    assert [directory.name for directory, _ in seen] == ["first"]
+
+
+def test_cfg_of_a_flat_single_run_warns_about_job_subdir(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.warns(nematocyte.DroppedValueWarning, match="flat_single_run"):
+        run_flat(["--cfg", "job", "nematocyte.job_subdir=first"])
+    # With --multirun, --cfg shows the config of the jobs, which can set it.
+    run_flat(["-m", "--cfg", "job", "nematocyte.job_subdir=first"])
+    run_flat(["--run", "--cfg", "job"])
+    capsys.readouterr()
+    assert not (tmp_path / "outputs").exists()
+
+
+def test_flat_single_run_is_off_by_default(tmp_path: Path) -> None:
+    directories: list[Path] = []
+    make_main(directories)(["flag=true"])
+    assert directories == [tmp_path / "outputs/2026-11-16/16-49-10/0"]
+
+
+def test_flat_single_run_has_to_be_a_bool() -> None:
+    options = cast("nematocyte.Options", {"flat_single_run": "yes"})
+    with pytest.raises(TypeError, match="'flat_single_run'.*bool"):
+        nematocyte.main(Config, config_path=empty_config_dir(), options=options)
+
+
 # -- nematocyte.job_subdir ------------------------------------------------------
 
 

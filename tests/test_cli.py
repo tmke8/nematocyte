@@ -203,6 +203,42 @@ def test_run(config_dir: Path) -> None:
     assert seen == [Config(seed=3, model=Cnn())]
 
 
+@pytest.mark.parametrize("flag", ["--run", "-r"])
+def test_run_flag_runs_a_single_job(config_dir: Path, flag: str) -> None:
+    seen: list[Config] = []
+    make_main(config_dir, seen)([flag, "seed=3"])
+    assert seen == [Config(seed=3)]
+
+
+def test_run_flag_with_a_sweep_is_an_error(
+    config_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        make_main(config_dir, [])(["--run", "seed=1,2"])
+    assert excinfo.value.code == 1
+    assert "--multirun" in capsys.readouterr().err
+
+
+def test_run_and_multirun_together_are_a_wrong_flag(
+    config_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[Config] = []
+    with pytest.raises(SystemExit) as excinfo:
+        make_main(config_dir, seen)(["--run", "--multirun", "seed=1,2"])
+    assert excinfo.value.code == 2
+    assert not seen
+    assert "--run" in capsys.readouterr().err
+
+
+def test_cfg_with_the_run_flag(
+    config_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[Config] = []
+    make_main(config_dir, seen)(["--run", "--cfg", "job", "seed=3"])
+    assert "seed: 3" in capsys.readouterr().out
+    assert not seen
+
+
 @pytest.mark.parametrize("flag", ["--config-name", "-cn"])
 def test_config_name(config_dir: Path, flag: str) -> None:
     seen: list[Config] = []

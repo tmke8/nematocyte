@@ -26,6 +26,7 @@ _FLAGS = [
     ("+NAME", "Apply the primary config called NAME on top."),
     ("+KEY=VALUE", "Set KEY, a key inside a dict, and keep the dict's other keys."),
     ("~KEY", "Leave out KEY, a NotRequired key of a TypedDict."),
+    ("--run, -r", "Run a single job. This is the default."),
     ("--multirun, -m", "Run one job per combination of the swept values."),
 ]
 

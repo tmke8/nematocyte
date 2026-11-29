@@ -249,7 +249,8 @@ def test_own_settings_and_flags_are_shown(config_dir: Path) -> None:
     assert "submitit_slurm " in text
     assert "nematocyte.sweeper=basic" in text
     assert "nematocyte.output_dir=null" in text
-    for flag in ("--help, -h", "--cfg, -c", "--config-name, -cn", "--multirun, -m"):
+    flags = ("--help, -h", "--cfg, -c", "--config-name, -cn", "--run, -r")
+    for flag in (*flags, "--multirun, -m"):
         assert flag in text
 
 

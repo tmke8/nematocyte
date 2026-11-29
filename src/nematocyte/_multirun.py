@@ -151,14 +151,15 @@ class Multirun:
                 + [o.text for o in overrides if o.key[0] != RESERVED_KEY]
             )
             raise ConfigError(f"In job #{number} ({shown}):\n{exc}") from None
+        name = job_subdir_name(root, number)
         job = Job(
             number,
             [a.text for a in self.added] + [o.text for o in overrides],
             config,
-            job_subdir_name(root, number),
+            name,
             self.settings.log,
         )
-        earlier = self.directories.get(job.directory)
+        earlier = self.directories.get(name)
         if earlier is not None:
             settings = root.children[RESERVED_KEY]
             source = settings.sources.get("job_subdir")
@@ -166,11 +167,11 @@ class Multirun:
             raise ConfigError(
                 f"Job #{earlier.number} ({job_label(earlier)}) and job "
                 f"#{number} ({job_label(job)}) would share the directory "
-                f"{job.directory!r}: 'nematocyte.job_subdir'{where} gives them "
+                f"{name!r}: 'nematocyte.job_subdir'{where} gives them "
                 "the same name. Make the name differ between the jobs, for "
                 "example with ${nematocyte:job_num}."
             )
-        self.directories[job.directory] = job
+        self.directories[name] = job
         return job
 
     def overrides_with(

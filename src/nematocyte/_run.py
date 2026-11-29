@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from ._build import build, build_settings
 from ._errors import ConfigError
-from ._interpolation import resolve
+from ._interpolation import job_path, resolve
 from ._options import Options
 from ._schema import RESERVED_KEY, class_adapter
 from ._settings import LogLevel, Settings
@@ -66,8 +66,12 @@ class Job:
     number: int
     overrides: list[str]
     config: str
-    directory: str
-    """The name of the job's directory, from `nematocyte.job_subdir`."""
+    directory: str | None
+    """The name of the job's directory, from `nematocyte.job_subdir`.
+
+    `None` in a single run with the option `flat_single_run`, whose
+    directory is that of the program start.
+    """
     log: LogLevel = "info"
     """The value of `nematocyte.log`, which is the same for every job."""
 
@@ -182,7 +186,7 @@ class _Context:
     job: Job
 
     def directory(self) -> Path:
-        directory = self.start.create() / self.job.directory
+        directory = job_path(self.start.create(), self.job.directory)
         internal = directory / _INTERNAL_DIR
         if not internal.is_dir():
             internal.mkdir(parents=True, exist_ok=True)
@@ -212,7 +216,8 @@ def job_dir() -> Path:
     """Return the directory of the current job.
 
     It is `nematocyte.job_subdir` inside `nematocyte.output_dir`, as an
-    absolute path. The directory is created when the job starts, and the
+    absolute path; in a single run of a program with the option
+    `flat_single_run`, it is `nematocyte.output_dir` itself. The directory is created when the job starts, and the
     config and the overrides of the job are saved in it, under
     `.nematocyte/`. In the config, `${nematocyte:job_dir}` gives the same
     directory. Outside a run, such as after `nematocyte.compose(...)`, this

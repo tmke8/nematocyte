@@ -4,14 +4,13 @@ from collections.abc import Collection, Iterator, Mapping, Sequence
 import dataclasses
 from dataclasses import MISSING, dataclass
 import difflib
-import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 import warnings
 
 from pydantic import ValidationError
 
-from ._errors import ConfigError, DroppedValueWarning
+from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
 from ._files import (
     SUFFIXES,
     ConfigFile,
@@ -55,9 +54,6 @@ __all__ = ["Composer"]
 
 # The name of the key in Hydra, which a config file may still use by mistake.
 _HYDRA_DEFAULTS_KEY = "defaults"
-
-# A warning points at the first frame outside nematocyte: the caller's code.
-_PACKAGE_DIR = str(Path(__file__).parent) + os.sep
 
 
 def _error(source: str, message: str) -> ConfigError:
@@ -183,7 +179,7 @@ class Composer:
                 warnings.warn(
                     drop.message(lost),
                     DroppedValueWarning,
-                    skip_file_prefixes=(_PACKAGE_DIR,),
+                    skip_file_prefixes=(PACKAGE_DIR,),
                 )
         return root
 

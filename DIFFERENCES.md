@@ -573,8 +573,10 @@ Not supported: `key@package`, list indices (`a[0]`), the casts `int()`,
 
 ### Fewer flags
 
-`--help`, `--multirun`, `--config-name` and `--cfg {job,all}` are the only
-flags, with Hydra's short forms. Among those that are missing:
+`--help`, `--run`, `--multirun`, `--config-name` and `--cfg {job,all}` are
+the only flags, with Hydra's short forms. Unlike in Hydra, `--run` and
+`--multirun` can be combined with `--cfg`. Among the flags that are
+missing:
 
 - `--config-path` and `--config-dir`
 - `--cfg hydra`, `--resolve` and `--package`
@@ -679,7 +681,9 @@ outputs/2026-11-16/
 ```
 
 There is no `multirun/` root. A single run is a run with one job, `0`. Two
-programs started in the same second get separate directories. See
+programs started in the same second get separate directories. With
+`options=nematocyte.Options(flat_single_run=True)` in
+`@nematocyte.main(...)`, a single run has no `0/`, as in Hydra. See
 [outputs.md](design/outputs.md).
 
 ### An existing directory gets a number, or is an error if asked for
@@ -697,7 +701,7 @@ With `options=nematocyte.Options(existing_output_dir="error")` in
 
 | | Hydra | nematocyte |
 | --- | --- | --- |
-| A single run | Has no subdirectory, `hydra.sweep.subdir` is not used | Is job `0`, and its directory is named by `nematocyte.job_subdir` too |
+| A single run | Has no subdirectory, `hydra.sweep.subdir` is not used | Is job `0`, and its directory is named by `nematocyte.job_subdir` too. With `flat_single_run`, it has no subdirectory, and `nematocyte.job_subdir` is ignored with a warning |
 | `/` in the name, or a name that starts with `.` | Allowed | Error |
 | Two jobs that get the same name | Share the directory | Error |
 | The job number in the name | `${hydra.job.num}` | `${nematocyte:job_num}` |

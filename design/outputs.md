@@ -87,7 +87,9 @@ directory per job, named after the number of the job unless
 job, `0`.
 
 Every run is then at the same depth, and one glob finds the checkpoints of
-all of them: `outputs/*/*/*/checkpoints/`.
+all of them: `outputs/*/*/*/checkpoints/`. A program can ask for Hydra's
+layout of a single run instead, without the `0/`
+([below](#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)).
 
 ### The directories are always created, as in Hydra
 
@@ -125,7 +127,9 @@ python main.py 'nematocyte.output_dir=outputs/${wandb.group}/${now:%H-%M-%S}'
 
 `nematocyte.job_subdir` is the name of the directory of a job, inside it. It
 plays the part of Hydra's `hydra.sweep.subdir`, and applies to a single run
-as well. If it is not set, it is the number of the job,
+as well, unless the program asks for a single run without a subdirectory
+([below](#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)).
+If it is not set, it is the number of the job,
 `${nematocyte:job_num}`:
 
 ```bash
@@ -259,6 +263,62 @@ the option also created the directory at the start. Once every directory
 was created at the start, only the choice between a number and an error
 was left, and the option names both. Hydra's behaviour, using the existing
 directory, could be a third value; it is not in the first version.
+
+### A single run without a subdirectory, if the program asks for it
+
+A program can ask for Hydra's layout of a single run, in which the files of
+the run are in the directory of the program start, with another option of
+the entry point:
+
+```python
+@nematocyte.main(
+    Config,
+    config_path="configs",
+    options=nematocyte.Options(flat_single_run=True),
+)
+def main(config: Config) -> None: ...
+```
+
+```text
+outputs/2026-11-16/
+    16-49-10/                         a single run
+        .nematocyte/
+        checkpoints/
+    17-02-33/                         a multirun, as before
+        .submitit/
+        0/
+        1/
+```
+
+- A single run is a start without `--multirun`, or with `--run`
+  ([cli.md](cli.md#five-flags-to-start-with)). A multirun with one job,
+  such as `-m seed=1`, keeps its `0/`, as in Hydra: with the `optuna`
+  sweeper the number of jobs is not known before they run, and the
+  directory of a multirun holds `.submitit/` next to the jobs.
+- `nematocyte.job_dir()` and `${nematocyte:job_dir}` give the directory of
+  the program start, with the number that keeps it from being shared.
+  `nematocyte.job_num()` and `${nematocyte:job_num}` give `0`, as in any
+  single run.
+- `nematocyte.job_subdir` has no meaning in such a run. If anything sets
+  it, an override or a config file, it is ignored, and not resolved, so a
+  name that would be an error in a multirun is not one here. The run gives
+  a `nematocyte.DroppedValueWarning` that names the setting, where it was
+  set, and the option ([composition.md](composition.md#a-value-that-a-selection-drops-is-warned-about)).
+  `nematocyte.job_subdir=null` counts as setting it.
+- It is a warning and not an error, unlike a launcher without
+  `--multirun` ([multirun.md](multirun.md#a-launcher-without---multirun-is-an-error)),
+  because `validate_configs` does not know the options of the entry
+  point, and so cannot report a config file that sets
+  `nematocyte.job_subdir`: as an error, such a file would only be found
+  when a single run fails. Ignoring the setting runs the job as asked,
+  only in another directory.
+- `--cfg` without `--multirun` gives the same warning, and resolves
+  `${nematocyte:job_dir}` to the directory of the program start.
+- The single runs of such a program are one level above its multiruns, so
+  one glob no longer finds both: `outputs/*/*/checkpoints/` finds the
+  single runs, `outputs/*/*/*/checkpoints/` the jobs of the multiruns.
+  This is why it is an option, and why the default, `False`, keeps the
+  `0/`.
 
 ### What changes for multiruns
 

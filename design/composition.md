@@ -303,7 +303,8 @@ every layer, the command line included. There is one warning for each
 selection that drops something, which lists everything it drops.
 
 **It is a Python warning**, of the class `nematocyte.DroppedValueWarning`, a
-subclass of `UserWarning`. It points at the caller's code, not at
+subclass of `UserWarning`, which is also given for `nematocyte.job_subdir`
+in a single run that has no subdirectory ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)). It points at the caller's code, not at
 nematocyte. On the command line, Python prints it to standard error; in a
 test, pytest lists it, and
 
