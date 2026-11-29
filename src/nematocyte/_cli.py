@@ -54,7 +54,7 @@ def _require_multirun(root: Node) -> None:
 def _start_dir(entry: Entry, settings: Settings, now: datetime) -> StartDir:
     return StartDir(
         requested_start_dir(settings, now),
-        reserve=entry.options.get("reserve_output_dir", False),
+        existing=entry.options.get("existing_output_dir", "number"),
     )
 
 

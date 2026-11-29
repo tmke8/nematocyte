@@ -1,7 +1,7 @@
 """The options of the entry point: how a program wants nematocyte to behave."""
 
 from collections.abc import Mapping
-from typing import TypedDict, cast, get_type_hints
+from typing import Literal, TypedDict, cast, get_args, get_origin, get_type_hints
 
 __all__ = ["Options", "check_options"]
 
@@ -10,15 +10,16 @@ class Options(TypedDict, total=False):
     """Options of `@nematocyte.main(...)`, in the role of pydantic's `ConfigDict`.
 
     Every key can be left out, and then takes its default, so options can
-    be merged as dicts: `base | nematocyte.Options(reserve_output_dir=True)`.
+    be merged as dicts: `base | nematocyte.Options(existing_output_dir="error")`.
 
     Keys:
-        reserve_output_dir: Whether a directory of the program start that
-            already exists is an error, instead of getting a number added
-            to its name. Default: `False`.
+        existing_output_dir: What happens if the directory of the program
+            start, `nematocyte.output_dir`, already exists: `"number"` adds
+            a number to its name, as in `16-49-10-2`; `"error"` stops the
+            program before anything runs. Default: `"number"`.
     """
 
-    reserve_output_dir: bool
+    existing_output_dir: Literal["number", "error"]
 
 
 def check_options(options: object) -> Options:
@@ -40,9 +41,20 @@ def check_options(options: object) -> Options:
                 f"Unknown option {key!r} in nematocyte.main(). "
                 f"The options are: {known}."
             )
-        if not isinstance(value, hints[key]):
+        hint = hints[key]
+        if get_origin(hint) is Literal:
+            allowed = get_args(hint)
+            if not any(
+                value == choice and type(value) is type(choice) for choice in allowed
+            ):
+                choices = ", ".join(repr(choice) for choice in allowed)
+                raise TypeError(
+                    f"The option {key!r} of nematocyte.main() has to be one "
+                    f"of {choices}, not {value!r}."
+                )
+        elif not isinstance(value, hint):
             raise TypeError(
                 f"The option {key!r} of nematocyte.main() has to be a "
-                f"{hints[key].__name__}, not {type(value).__name__}: {value!r}."
+                f"{hint.__name__}, not {type(value).__name__}: {value!r}."
             )
     return cast("Options", dict(options))

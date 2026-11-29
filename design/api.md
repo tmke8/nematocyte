@@ -46,7 +46,7 @@ reads them from the function it decorates.
 @nematocyte.main(
     Config,
     config_path="configs",
-    options=nematocyte.Options(reserve_output_dir=True),
+    options=nematocyte.Options(existing_output_dir="error"),
 )
 def main(config: Config) -> None: ...
 ```
@@ -58,16 +58,17 @@ part of pydantic's `ConfigDict`.
 
 - `nematocyte.Options` is a `TypedDict` in which no key is required. A key
   that is left out takes its default, so options can be merged as dicts:
-  `base | nematocyte.Options(reserve_output_dir=True)`. A plain dict
+  `base | nematocyte.Options(existing_output_dir="error")`. A plain dict
   literal is accepted as well.
 - The keys, and their defaults:
 
   | Key | Default | Meaning |
   | --- | --- | --- |
-  | `reserve_output_dir` | `False` | Whether an output directory that already exists is an error, instead of getting a number ([outputs.md](outputs.md#or-an-error-if-the-program-asks-for-it)) |
+  | `existing_output_dir` | `"number"` | What happens if the directory of the program start already exists: `"number"` adds a number to its name, `"error"` stops the program ([outputs.md](outputs.md#or-an-error-if-the-program-asks-for-it)) |
 
 - The options are checked when the function is decorated: an unknown key,
-  or a value of the wrong type, is a `TypeError` that names the key.
+  or a value of the wrong type or not among the allowed ones, is a
+  `TypeError` that names the key.
 - `compose` does not take options: it has no output directory.
 
 ### Composing without the command line

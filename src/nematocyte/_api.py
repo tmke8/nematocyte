@@ -66,7 +66,7 @@ def main[C](
         config_name: The primary config to use if `--config-name` is not
             given. Without it, the config comes from the root config class alone.
         options: How the program wants nematocyte to behave, such as
-            `nematocyte.Options(reserve_output_dir=True)`. A key that is
+            `nematocyte.Options(existing_output_dir="error")`. A key that is
             left out takes its default.
 
     The return value of the function is the objective for a sweeper, and is

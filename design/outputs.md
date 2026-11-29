@@ -241,16 +241,24 @@ for that with an option of the entry point ([api.md](api.md#options-of-the-entry
 @nematocyte.main(
     Config,
     config_path="configs",
-    options=nematocyte.Options(reserve_output_dir=True),
+    options=nematocyte.Options(existing_output_dir="error"),
 )
 def main(config: Config) -> None: ...
 ```
 
-With `reserve_output_dir=True`, a directory of the program start that
+With `existing_output_dir="error"`, a directory of the program start that
 already exists is a `ConfigError`, and no number is added. The error names
 the directory, the setting `nematocyte.output_dir`, and the option. Nothing
 is run. It applies to the default directory as well, so two programs
-started in the same second are an error.
+started in the same second are an error. The default, `"number"`, adds the
+number.
+
+The option was called `reserve_output_dir`, a `bool`, before it was
+released, when directories were only created when they were asked for, and
+the option also created the directory at the start. Once every directory
+was created at the start, only the choice between a number and an error
+was left, and the option names both. Hydra's behaviour, using the existing
+directory, could be a third value; it is not in the first version.
 
 ### What changes for multiruns
 

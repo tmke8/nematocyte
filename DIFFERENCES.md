@@ -686,7 +686,7 @@ programs started in the same second get separate directories. See
 
 If the directory already exists, Hydra uses it, and a second run overwrites
 the files of the first. nematocyte adds a number instead: `16-49-10-2`.
-With `options=nematocyte.Options(reserve_output_dir=True)` in
+With `options=nematocyte.Options(existing_output_dir="error")` in
 `@nematocyte.main(...)`, an existing directory is an error instead. See
 [outputs.md](design/outputs.md).
 

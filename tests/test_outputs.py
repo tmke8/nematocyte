@@ -291,7 +291,7 @@ def test_job_num_outside_a_run_is_an_error() -> None:
         nematocyte.job_num()
 
 
-# -- the option reserve_output_dir ----------------------------------------------
+# -- the option existing_output_dir ---------------------------------------------
 
 
 def make_strict_main(
@@ -300,7 +300,7 @@ def make_strict_main(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(reserve_output_dir=True),
+        options=nematocyte.Options(existing_output_dir="error"),
     )
     def main(config: Config) -> None:
         if ask:
@@ -326,7 +326,7 @@ def test_existing_directory_is_an_error_with_the_option(
     err = capsys.readouterr().err
     assert str(start) in err
     assert "nematocyte.output_dir" in err
-    assert "reserve_output_dir" in err
+    assert "existing_output_dir" in err
     assert not (start.parent / "16-49-10-2").exists()
 
 
@@ -397,17 +397,41 @@ def test_multirun_with_the_option(
 
 
 def test_unknown_option_is_an_error() -> None:
-    options = cast("nematocyte.Options", {"reserve_output_directory": True})
-    with pytest.raises(
-        TypeError, match="'reserve_output_directory'.*'reserve_output_dir'"
-    ):
+    options = cast("nematocyte.Options", {"reserve_output_dir": True})
+    with pytest.raises(TypeError, match="'reserve_output_dir'.*'existing_output_dir'"):
         nematocyte.main(Config, config_path=empty_config_dir(), options=options)
 
 
 def test_option_of_the_wrong_type_is_an_error() -> None:
-    options = cast("nematocyte.Options", {"reserve_output_dir": 1})
-    with pytest.raises(TypeError, match="'reserve_output_dir'.*bool"):
+    options = cast("nematocyte.Options", {"existing_output_dir": True})
+    with pytest.raises(TypeError, match="'existing_output_dir'.*'number', 'error'"):
         nematocyte.main(Config, config_path=empty_config_dir(), options=options)
+
+
+def test_option_with_an_unknown_value_is_an_error() -> None:
+    options = cast("nematocyte.Options", {"existing_output_dir": "reuse"})
+    with pytest.raises(TypeError, match="'existing_output_dir'.*'reuse'"):
+        nematocyte.main(Config, config_path=empty_config_dir(), options=options)
+
+
+def test_number_is_the_default_of_the_option(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    directories: list[Path] = []
+    for _ in range(2):
+
+        @nematocyte.main(
+            Config,
+            config_path=empty_config_dir(),
+            options=nematocyte.Options(existing_output_dir="number"),
+        )
+        def main(config: Config) -> None:  # noqa: ARG001
+            directories.append(nematocyte.job_dir())
+
+        main([])
+    capsys.readouterr()
+    day = tmp_path / "outputs" / "2026-11-16"
+    assert directories == [day / "16-49-10" / "0", day / "16-49-10-2" / "0"]
 
 
 def test_options_are_not_a_dict() -> None:

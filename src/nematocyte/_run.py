@@ -7,7 +7,7 @@ import json
 import logging
 from pathlib import Path
 import sys
-from typing import Any, cast
+from typing import Any, Literal, cast
 from warnings import deprecated
 
 from pydantic import ValidationError
@@ -85,15 +85,19 @@ class StartDir:
     """The directory of one start of the program, which holds a directory per job.
 
     If the path already exists when it is created, a number is added to the
-    name, so that a directory is never shared. A directory that is reserved
-    (`reserve`) gets no number: an existing one is an error.
+    name, so that a directory is never shared; with `existing="error"`, an
+    existing one is an error instead.
     """
 
     def __init__(
-        self, requested: Path, *, created: bool = False, reserve: bool = False
+        self,
+        requested: Path,
+        *,
+        created: bool = False,
+        existing: Literal["number", "error"] = "number",
     ) -> None:
         self.requested = requested.absolute()
-        self.reserve = reserve
+        self.existing = existing
         self._path: Path | None = self.requested if created else None
         self._made: list[Path] = []
         """The directories that `create` made, the deepest first."""
@@ -102,7 +106,7 @@ class StartDir:
         # In another process, the directory is the one that this process made.
         return {
             "requested": self.requested,
-            "reserve": self.reserve,
+            "existing": self.existing,
             "_path": self.create(),
             "_made": [],
         }
@@ -120,11 +124,11 @@ class StartDir:
                 try:
                     candidate.mkdir(parents=True, exist_ok=False)
                 except FileExistsError:
-                    if self.reserve:
+                    if self.existing == "error":
                         raise ConfigError(
-                            f"The output directory {candidate} already exists, "
-                            f"so it cannot be reserved. This program sets the "
-                            f"option reserve_output_dir, so no number is added "
+                            f"The output directory {candidate} already exists. "
+                            f"This program sets the option "
+                            f"existing_output_dir='error', so no number is added "
                             f"to the name. Set 'nematocyte.output_dir' to "
                             f"another directory."
                         ) from None

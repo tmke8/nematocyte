@@ -158,7 +158,7 @@ nematocyte.main(Config, config_path="configs")(takes_another_class)  # type: ign
 
 # Options of the entry point: a TypedDict in which no key is required.
 base_options = nematocyte.Options()
-merged_options = base_options | nematocyte.Options(reserve_output_dir=True)
+merged_options = base_options | nematocyte.Options(existing_output_dir="error")
 assert_type(merged_options, nematocyte.Options)
 
 
@@ -167,14 +167,16 @@ def main_with_options(config: Config) -> None:
     del config
 
 
-@nematocyte.main(Config, config_path="configs", options={"reserve_output_dir": True})
+@nematocyte.main(
+    Config, config_path="configs", options={"existing_output_dir": "number"}
+)
 def main_with_dict_options(config: Config) -> None:
     del config
 
 
 # An unknown option, or a value of the wrong type, is an error.
-nematocyte.Options(reserve_output_directory=True)  # type: ignore[typeddict-unknown-key]  # pyright: ignore[reportCallIssue]  # ty: ignore[unknown-typed-dict-constructor-key]
-nematocyte.Options(reserve_output_dir="yes")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.Options(reserve_output_dir=True)  # type: ignore[typeddict-unknown-key]  # pyright: ignore[reportCallIssue]  # ty: ignore[unknown-typed-dict-constructor-key]
+nematocyte.Options(existing_output_dir="fail")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 
 # -- compose ----------------------------------------------------------------------
 
