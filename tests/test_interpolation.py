@@ -118,6 +118,27 @@ def test_interpolated_value_is_checked_against_the_field() -> None:
     assert "integer" in str(excinfo.value)
 
 
+@pytest.mark.parametrize("value", ["${lr}", "'${lr}'"])
+def test_single_interpolation_is_not_converted_to_a_string(value: str) -> None:
+    # Unlike OmegaConf, which would give '5e-05'; quoting does not help.
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Root, overrides=[f"tag={value}"])
+    assert "tag" in str(excinfo.value)
+    assert "string" in str(excinfo.value)
+
+
+def test_single_interpolation_is_not_converted_between_numbers() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Root, overrides=["seed=${lr}"])
+    assert "seed" in str(excinfo.value)
+    assert "integer" in str(excinfo.value)
+
+
+def test_interpolation_with_text_around_it_is_a_string() -> None:
+    config = nematocyte.compose(Root, overrides=["tag=${lr}-"])
+    assert config.tag == "5e-05-"
+
+
 def test_now_resolver() -> None:
     root = compose_tree(Root, overrides=["tag=${now:%Y-%m-%d}-cnn-dropout"])
     resolve(root, datetime(2026, 11, 16, 16, 49, 10))

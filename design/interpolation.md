@@ -92,6 +92,25 @@ with an override.
 `nematocyte.job_subdir` is not resolved by `compose`: it only has a meaning in
 a run.
 
+### A single interpolation is not converted to the type of the field
+
+A value that is exactly one interpolation takes the value of its target,
+with its type. That value is then checked against the field it lands in,
+as strictly as any other value. With `lr: float` and `group: str`:
+
+| Value of `group` | Result |
+| --- | --- |
+| `lr-${lr}`, `${lr}-` | `'lr-0.001'`, `'0.001-'`: formatted into the text |
+| `${lr}` | Error: `0.001` is not a string |
+| `'${lr}'` | The same error: the quotes only make the text `${lr}` a string, and it is still a single interpolation |
+
+The same holds between other types: `n: int` with `n: ${lr}` is an error.
+In Hydra, OmegaConf converts the resolved value to the type of the field,
+so `group=${lr}` gives `'0.001'`.
+
+`nematocyte.job_subdir` is the one exception: its interpolations are always
+formatted into text ([outputs.md](outputs.md#two-settings)).
+
 ### Details
 
 - A reference can go into a dict value (`${opt.optimizer_kwargs.eps}`), but

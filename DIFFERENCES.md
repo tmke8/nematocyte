@@ -600,6 +600,21 @@ In a multirun, Hydra gives every job the same `${now:%Y-%m-%d}` and
 nematocyte computes the time once, for all jobs. See
 [interpolation.md](design/interpolation.md).
 
+### A single interpolation keeps the type of its target
+
+OmegaConf converts the value of an interpolation to the type of the field
+it lands in. nematocyte does not: a value that is exactly one interpolation
+is checked with the type of its target. With `lr: float` and `group: str`:
+
+| Value of `group` | Hydra | nematocyte |
+| --- | --- | --- |
+| `${lr}` | `'0.001'` | Error |
+| `lr-${lr}` | `'lr-0.001'` | `'lr-0.001'` |
+
+To get a string, put the interpolation into a longer text. Quoting it,
+`group='${lr}'`, does not help. See
+[interpolation.md](design/interpolation.md#a-single-interpolation-is-not-converted-to-the-type-of-the-field).
+
 ### Not supported in references
 
 - Relative references, `${.sibling}`
