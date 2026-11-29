@@ -65,7 +65,7 @@ logging.basicConfig(
     format="[%(asctime)s][%(name)s][%(levelname)s] - %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),
-        logging.FileHandler(nematocyte.output_dir() / "run.log"),
+        logging.FileHandler(nematocyte.job_dir() / "run.log"),
     ],
     force=True,
 )
@@ -74,8 +74,8 @@ logging.basicConfig(
 - The root logger gets the level, so the messages of libraries are shown at
   that level too.
 - The messages go to standard output, as in Hydra, and to `run.log` in the
-  output directory of the job ([outputs.md](outputs.md)). The file handler creates
-  the output directory. `configure_logging(file=False)` leaves the file out,
+  directory of the job ([outputs.md](outputs.md)).
+  `configure_logging(file=False)` leaves the file out,
   for example on SLURM, where submitit keeps the output of each job.
 - **`force=True` is needed for multiruns.** With the basic launcher the jobs
   run one after another in the same process ([multirun.md](multirun.md)).
@@ -88,7 +88,7 @@ A program that sets up `logging` in its own way reads the level with
 `logging.INFO` or `logging.WARNING`, for `debug`, `info` and `warn`.
 
 Both functions work only while the decorated function is running, as
-`nematocyte.output_dir()` does; outside a run they are an error. The level
+`nematocyte.job_dir()` does; outside a run they are an error. The level
 is not part of the config object that the function receives, which holds
 only the program's own config. It is passed to each job next to the config,
 also to a job on SLURM.

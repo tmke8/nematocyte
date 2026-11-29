@@ -1,4 +1,4 @@
-"""Running a job: the config object, the function, and the output directory."""
+"""Running a job: the config object, the function, and the directory of the job."""
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -7,16 +7,18 @@ import json
 import logging
 from pathlib import Path
 import sys
-from typing import Any, cast
+from typing import Any, Literal, cast
+from warnings import deprecated
 
 from pydantic import ValidationError
 
-from ._build import build
+from ._build import build, build_settings
 from ._errors import ConfigError
+from ._interpolation import resolve
 from ._options import Options
-from ._schema import class_adapter
-from ._settings import LogLevel
-from ._tree import node_from_json_tree
+from ._schema import RESERVED_KEY, class_adapter
+from ._settings import LogLevel, Settings
+from ._tree import Node, node_from_json_tree
 from ._types import JSONValue
 
 __all__ = [
@@ -26,9 +28,12 @@ __all__ = [
     "JobResult",
     "StartDir",
     "configure_logging",
+    "job_dir",
     "job_num",
     "log_level",
     "output_dir",
+    "requested_start_dir",
+    "resolve_settings",
     "run_config",
     "run_job",
 ]
@@ -61,6 +66,8 @@ class Job:
     number: int
     overrides: list[str]
     config: str
+    directory: str
+    """The name of the job's directory, from `nematocyte.job_subdir`."""
     log: LogLevel = "info"
     """The value of `nematocyte.log`, which is the same for every job."""
 
@@ -77,25 +84,31 @@ class JobResult:
 class StartDir:
     """The directory of one start of the program, which holds a directory per job.
 
-    It is created when it is first needed. If the path already exists then,
-    a number is added to the name, so that a directory is never shared. A
-    directory that is reserved (`reserve`) gets no number: an existing one
-    is an error.
+    If the path already exists when it is created, a number is added to the
+    name, so that a directory is never shared; with `existing="error"`, an
+    existing one is an error instead.
     """
 
     def __init__(
-        self, requested: Path, *, created: bool = False, reserve: bool = False
+        self,
+        requested: Path,
+        *,
+        created: bool = False,
+        existing: Literal["number", "error"] = "number",
     ) -> None:
         self.requested = requested.absolute()
-        self.reserve = reserve
+        self.existing = existing
         self._path: Path | None = self.requested if created else None
+        self._made: list[Path] = []
+        """The directories that `create` made, the deepest first."""
 
     def __getstate__(self) -> dict[str, Any]:
         # In another process, the directory is the one that this process made.
         return {
             "requested": self.requested,
-            "reserve": self.reserve,
+            "existing": self.existing,
             "_path": self.create(),
+            "_made": [],
         }
 
     def create(self) -> Path:
@@ -103,14 +116,19 @@ class StartDir:
             candidate = self.requested
             number = 1
             while True:
+                missing: list[Path] = []
+                parent = candidate.parent
+                while not parent.exists():
+                    missing.append(parent)
+                    parent = parent.parent
                 try:
                     candidate.mkdir(parents=True, exist_ok=False)
                 except FileExistsError:
-                    if self.reserve:
+                    if self.existing == "error":
                         raise ConfigError(
-                            f"The output directory {candidate} already exists, "
-                            f"so it cannot be reserved. This program sets the "
-                            f"option reserve_output_dir, so no number is added "
+                            f"The output directory {candidate} already exists. "
+                            f"This program sets the option "
+                            f"existing_output_dir='error', so no number is added "
                             f"to the name. Set 'nematocyte.output_dir' to "
                             f"another directory."
                         ) from None
@@ -121,11 +139,41 @@ class StartDir:
                 else:
                     break
             self._path = candidate
+            self._made = [candidate, *missing]
         return self._path
+
+    def discard(self) -> None:
+        """Remove the directory again if nothing was written into it.
+
+        The parent directories that `create` made go too, if they are empty.
+        For a run whose config has an error, which leaves nothing behind.
+        """
+        for directory in self._made:
+            try:
+                directory.rmdir()
+            except OSError:
+                break
+        self._made = []
 
 
 def default_start_dir(now: datetime) -> Path:
     return Path("outputs") / now.strftime("%Y-%m-%d") / now.strftime("%H-%M-%S")
+
+
+def requested_start_dir(settings: Settings, now: datetime) -> Path:
+    """The directory of the program start that the settings ask for."""
+    requested = settings.output_dir
+    return requested if requested is not None else default_start_dir(now)
+
+
+def resolve_settings(root: Node, now: datetime) -> Settings:
+    """Resolve and build nematocyte's own settings, and nothing else.
+
+    No job is known here, so `nematocyte.job_subdir` is left for the job, and
+    `${nematocyte:...}` in the other settings is an error.
+    """
+    resolve(root, now, only=root.children[RESERVED_KEY])
+    return build_settings(root)
 
 
 @dataclass
@@ -134,7 +182,7 @@ class _Context:
     job: Job
 
     def directory(self) -> Path:
-        directory = self.start.create() / str(self.job.number)
+        directory = self.start.create() / self.job.directory
         internal = directory / _INTERNAL_DIR
         if not internal.is_dir():
             internal.mkdir(parents=True, exist_ok=True)
@@ -160,12 +208,25 @@ def _context(function: str) -> _Context:
     return _current
 
 
-def output_dir() -> Path:
-    """Return the output directory of the current job, creating it if needed.
+def job_dir() -> Path:
+    """Return the directory of the current job.
 
-    When the directory is created, the config and the overrides of the job
-    are saved in it, under `.nematocyte/`. Outside a run, such as after
-    `nematocyte.compose(...)`, this is an error.
+    It is `nematocyte.job_subdir` inside `nematocyte.output_dir`, as an
+    absolute path. The directory is created when the job starts, and the
+    config and the overrides of the job are saved in it, under
+    `.nematocyte/`. In the config, `${nematocyte:job_dir}` gives the same
+    directory. Outside a run, such as after `nematocyte.compose(...)`, this
+    is an error.
+    """
+    return _context("job_dir").directory()
+
+
+@deprecated("nematocyte.output_dir() is renamed to nematocyte.job_dir().")
+def output_dir() -> Path:
+    """Return the directory of the current job; renamed to `job_dir`.
+
+    The name was confusing next to the setting `nematocyte.output_dir`,
+    which is the directory of the program start.
     """
     return _context("output_dir").directory()
 
@@ -191,8 +252,10 @@ def job_num() -> int:
     """Return the number of the current job.
 
     The jobs of a multirun are numbered from 0, and a single run is job 0.
-    The number is also the name of the job's output directory. Outside a run
-    this is an error.
+    The number is also the name of the job's directory, unless
+    `nematocyte.job_subdir` names it otherwise. In the config,
+    `${nematocyte:job_num}` gives the same number. Outside a run this is an
+    error.
     """
     return _context("job_num").job.number
 
@@ -220,8 +283,8 @@ def configure_logging(*, file: bool = True) -> None:
     """Set up `logging` for the current job, with the level of `nematocyte.log`.
 
     The root logger gets the level, and a handler that writes to standard
-    output. With `file`, a second handler writes to `run.log` in the output
-    directory of the job, which creates the directory. Any earlier setup of
+    output. With `file`, a second handler writes to `run.log` in the
+    directory of the job. Any earlier setup of
     the root logger is replaced, so that each job of a multirun gets its own.
     Outside a run this is an error.
 
@@ -263,12 +326,13 @@ def _config_object(entry: Entry, job: Job) -> object:
 
 
 def run_job(entry: Entry, job: Job, start: StartDir) -> Any:
-    """Build the config object of a job and call the function with it."""
+    """Build the config object of a job, create its directory, and call the function."""
     global _current  # noqa: PLW0603
     config = _config_object(entry, job)
     previous = _current
     _current = _Context(start, job)
     try:
+        _current.directory()
         return entry.function(config)
     finally:
         _current = previous

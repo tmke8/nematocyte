@@ -373,7 +373,7 @@ def slurm_main(config_dir: Path) -> nematocyte.EntryPoint:
     def main(config: Config) -> Any:
         if config.seed == 13:
             raise RuntimeError("unlucky")
-        return config.seed, str(nematocyte.output_dir())
+        return config.seed, str(nematocyte.job_dir())
 
     return main
 

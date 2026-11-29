@@ -12,7 +12,7 @@ import nematocyte
 from nematocyte import ConfigError
 from nematocyte._interpolation import resolve
 
-from .helpers import Config, compose_tree, write_files
+from .helpers import Config, compose_tree, empty_config_dir, write_files
 
 
 @dataclass(kw_only=True)
@@ -118,6 +118,27 @@ def test_interpolated_value_is_checked_against_the_field() -> None:
     assert "integer" in str(excinfo.value)
 
 
+@pytest.mark.parametrize("value", ["${lr}", "'${lr}'"])
+def test_single_interpolation_is_not_converted_to_a_string(value: str) -> None:
+    # Unlike OmegaConf, which would give '5e-05'; quoting does not help.
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Root, overrides=[f"tag={value}"])
+    assert "tag" in str(excinfo.value)
+    assert "string" in str(excinfo.value)
+
+
+def test_single_interpolation_is_not_converted_between_numbers() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Root, overrides=["seed=${lr}"])
+    assert "seed" in str(excinfo.value)
+    assert "integer" in str(excinfo.value)
+
+
+def test_interpolation_with_text_around_it_is_a_string() -> None:
+    config = nematocyte.compose(Root, overrides=["tag=${lr}-"])
+    assert config.tag == "5e-05-"
+
+
 def test_now_resolver() -> None:
     root = compose_tree(Root, overrides=["tag=${now:%Y-%m-%d}-cnn-dropout"])
     resolve(root, datetime(2026, 11, 16, 16, 49, 10))
@@ -175,10 +196,11 @@ def test_nested_interpolation_is_not_supported(tmp_path: Path) -> None:
     assert "primary.yaml" in str(excinfo.value)
 
 
-def test_only_the_now_resolver_exists() -> None:
+def test_only_the_now_and_nematocyte_resolvers_exist() -> None:
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(Root, overrides=["tag=${oc.env:HOME}"])
     assert "'now'" in str(excinfo.value)
+    assert "'nematocyte'" in str(excinfo.value)
 
 
 def test_interpolation_in_a_dataclass_default_is_not_resolved() -> None:
@@ -197,3 +219,148 @@ def test_reference_into_a_dict_value() -> None:
     assert config.model.hidden_dim == 64
     with pytest.raises(ConfigError, match="'nope'"):
         nematocyte.compose(Root, overrides=["extra={res:64}", "seed=${extra.nope}"])
+
+
+# -- the nematocyte resolver ----------------------------------------------------
+
+
+class FixedTime(datetime):
+    @classmethod
+    def now(cls, tz: object = None) -> FixedTime:  # noqa: ARG003
+        return cls(2026, 11, 16, 16, 49, 10)
+
+
+@pytest.fixture
+def fixed_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("nematocyte._cli.datetime", FixedTime)
+
+
+def run_values(args: list[str]) -> list[tuple[Config, Path, int]]:
+    """Run a program; return the config, directory and number of each job."""
+    seen: list[tuple[Config, Path, int]] = []
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        seen.append((config, nematocyte.job_dir(), nematocyte.job_num()))
+
+    main(args)
+    return seen
+
+
+def test_job_dir_in_the_config() -> None:
+    [(config, directory, _)] = run_values(
+        ["wandb.name=${nematocyte:job_dir}/ckpt", "dm.root=${nematocyte:job_dir}"]
+    )
+    assert config.wandb.name == f"{directory}/ckpt"
+    assert config.dm.root == directory
+    assert directory.is_absolute()
+
+
+def test_job_num_in_the_config(capsys: pytest.CaptureFixture[str]) -> None:
+    seen = run_values(["-m", "seed=${nematocyte:job_num}", "flag=true,false"])
+    capsys.readouterr()
+    # A single interpolation keeps the type of the number.
+    assert [(config.seed, number) for config, _, number in seen] == [(0, 0), (1, 1)]
+
+
+def test_job_dir_of_each_job(capsys: pytest.CaptureFixture[str]) -> None:
+    seen = run_values(
+        [
+            "-m",
+            "wandb.name=${nematocyte:job_dir}",
+            "nematocyte.job_subdir=s${seed}",
+            "seed=1,2",
+        ]
+    )
+    capsys.readouterr()
+    assert [config.wandb.name for config, _, _ in seen] == [
+        str(directory) for _, directory, _ in seen
+    ]
+    assert [directory.name for _, directory, _ in seen] == ["s1", "s2"]
+
+
+@pytest.mark.usefixtures("fixed_time")
+def test_job_dir_has_the_number_that_keeps_it_apart(tmp_path: Path) -> None:
+    run_values([])
+    [(config, directory, _)] = run_values(["wandb.name=${nematocyte:job_dir}"])
+    expected = tmp_path / "outputs/2026-11-16/16-49-10-2/0"
+    assert directory == expected
+    assert config.wandb.name == str(expected)
+
+
+def test_compose_with_a_run_value_is_an_error(tmp_path: Path) -> None:
+    configs = write_files(
+        tmp_path / "configs", {"run.yaml": "wandb:\n  name: run${nematocyte:job_num}\n"}
+    )
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Config, configs, config_name="run")
+    message = str(excinfo.value)
+    assert "wandb.name" in message
+    assert "run.yaml" in message
+    assert "nematocyte.compose()" in message
+    with pytest.raises(ConfigError, match="no run"):
+        nematocyte.compose(Config, overrides=["dm.root=${nematocyte:job_dir}"])
+    # An override replaces the value.
+    config = nematocyte.compose(
+        Config, configs, config_name="run", overrides=["wandb.name=test"]
+    )
+    assert config.wandb.name == "test"
+
+
+def test_compose_leaves_job_subdir_alone() -> None:
+    config = nematocyte.compose(
+        Config, overrides=["nematocyte.job_subdir=${nematocyte:job_num}"]
+    )
+    assert isinstance(config, Config)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["nematocyte.output_dir=runs/${nematocyte:job_num}"],
+        [
+            "nematocyte.output_dir=runs/${wandb.name}",
+            "wandb.name=${nematocyte:job_num}",
+        ],
+        ["nematocyte.log=${nematocyte:job_dir}"],
+    ],
+)
+def test_own_settings_cannot_use_run_values(
+    args: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        run_values(args)
+    err = capsys.readouterr().err
+    assert "nematocyte's own settings" in err
+    assert not (tmp_path / "outputs").exists()
+
+
+def test_unknown_run_value(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        run_values(["wandb.name=${nematocyte:job_number}"])
+    err = capsys.readouterr().err
+    assert "'job_number'" in err
+    assert "job_num" in err
+    assert "job_dir" in err
+
+
+@pytest.mark.usefixtures("fixed_time")
+def test_cfg_resolves_run_values_without_creating_anything(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run_values(
+        [
+            "--cfg",
+            "job",
+            "dm.root=${nematocyte:job_dir}",
+            "seed=${nematocyte:job_num}",
+        ]
+    )
+    out = capsys.readouterr().out
+    # The interpolations are shown as written.
+    assert "${nematocyte:job_dir}" in out
+    assert not (tmp_path / "outputs").exists()
+    # An error is still found.
+    with pytest.raises(SystemExit):
+        run_values(["--cfg", "job", "wandb.name=${nematocyte:output}"])
+    assert "'output'" in capsys.readouterr().err

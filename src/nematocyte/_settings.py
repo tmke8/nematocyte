@@ -215,6 +215,12 @@ class Settings:
         "directory per job. If not set, it is "
         "'outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'.",
     )
+    job_subdir: str | None = field(
+        default=None,
+        doc="Name of the directory of each job, inside output_dir. If not set, "
+        "it is the number of the job, '${nematocyte:job_num}'. It cannot "
+        "contain '/' or start with '.'.",
+    )
     log: LogLevel = field(
         default="info",
         doc="Level of log messages, for nematocyte.configure_logging() and "
