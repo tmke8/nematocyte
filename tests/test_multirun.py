@@ -487,6 +487,25 @@ def test_slurm_settings_from_the_command_line(
     assert (tmp_path / "sweeps" / "a" / "0").is_dir()
 
 
+def test_slurm_tasks_per_node_cannot_be_null(
+    config_dir: Path,
+    fake_slurm: type[FakeExecutor],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # An `int`, as in Hydra: submitit computes `max(1, ntasks_per_node)`.
+    del fake_slurm
+    args = [
+        "-m",
+        "seed=1",
+        "nematocyte.launcher=submitit_slurm",
+        "nematocyte.launcher.tasks_per_node=null",
+    ]
+    assert run(slurm_main(config_dir), args) == 1
+    err = capsys.readouterr().err
+    assert "nematocyte.launcher.tasks_per_node=null" in err
+    assert "SubmititSlurmLauncher.tasks_per_node (int)" in err
+
+
 def test_slurm_failures_are_reported(
     config_dir: Path,
     fake_slurm: type[FakeExecutor],

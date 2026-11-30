@@ -250,6 +250,9 @@ Hydra's dataclass is a hand-written copy of these, and nematocyte's will be
 too. `_make_sbatch_string` is private to submitit, so the copy has to be
 kept in step by hand.
 
+The types are Hydra's as well. In particular `tasks_per_node` is an `int`,
+and not `None`: submitit computes `max(1, tasks_per_node)` with it.
+
 submitit accepts a few arguments that Hydra's dataclass does not have:
 `teardown`, `mail_type`, `mail_user`, `nodelist`, `dependency`, `exclusive`
 and `wckey`. They can be given through `additional_parameters`.

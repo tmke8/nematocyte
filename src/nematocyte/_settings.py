@@ -39,7 +39,7 @@ class SubmititSlurmLauncher:
     timeout_min: int = field(default=60, doc="Time limit of a job, in minutes.")
     cpus_per_task: int | None = field(default=None, doc="Number of CPUs per task.")
     gpus_per_node: int | None = field(default=None, doc="Number of GPUs per node.")
-    tasks_per_node: int | None = field(default=1, doc="Number of tasks per node.")
+    tasks_per_node: int = field(default=1, doc="Number of tasks per node.")
     mem_gb: float | None = field(
         default=None, doc="Memory to reserve on each node, in GB."
     )
