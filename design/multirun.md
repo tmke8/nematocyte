@@ -38,6 +38,11 @@ per batch.
   submitit. Two defaults refer to Hydra's own config:
   `submitit_folder: ${hydra.sweep.dir}/.submitit/%j` and
   `name: ${hydra.job.name}`.
+- A job with several tasks (`nodes` times `tasks_per_node`) runs the same
+  job in every task. The result of the job is that of task 0
+  (`j.results()[0]`). Each task catches the exception of the task function
+  and returns it as its result, so an exception in another task is lost
+  when task 0 succeeds.
 
 ### The Optuna sweeper
 
@@ -214,6 +219,20 @@ them.
 
 Hydra's `submitit_local` launcher is left out.
 
+### A job with several tasks
+
+With `nodes` times `tasks_per_node` greater than 1, SLURM starts several
+tasks for a job, and every task runs the same job: the same config, the
+same job directory. This is how to train on several GPUs; PyTorch
+Lightning, for one, expects `tasks_per_node` to equal the number of GPUs
+per node.
+
+- The value of the job, the objective for the Optuna sweeper, is the return
+  value of task 0, as in Hydra.
+- An exception in any task is the error of the job, and the job counts as
+  failed. In Hydra an exception in a task other than 0 is lost when task 0
+  succeeds.
+
 ### The SLURM launcher has all of Hydra's settings
 
 The 28 fields keep Hydra's names, so the launcher files of `hydra-example`
@@ -230,6 +249,9 @@ three places (submitit 1.5.4):
 Hydra's dataclass is a hand-written copy of these, and nematocyte's will be
 too. `_make_sbatch_string` is private to submitit, so the copy has to be
 kept in step by hand.
+
+The types are Hydra's as well. In particular `tasks_per_node` is an `int`,
+and not `None`: submitit computes `max(1, tasks_per_node)` with it.
 
 submitit accepts a few arguments that Hydra's dataclass does not have:
 `teardown`, `mail_type`, `mail_user`, `nodelist`, `dependency`, `exclusive`

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 import logging
+import os
 from pathlib import Path
 
 import pytest
@@ -173,3 +174,31 @@ def test_configure_logging_gives_each_job_its_own_file(
     assert "seed 1" in first.read_text()
     assert "seed 2" not in first.read_text()
     assert "seed 2" in second.read_text()
+
+
+def test_further_rank_appends_to_the_same_run_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A process that PyTorch Lightning started for a further GPU runs the job
+    # of rank 0, and logs into its file (`design/outputs.md`).
+    for name in ("NEMATOCYTE_JOB_DIR", "RANK", "LOCAL_RANK", "SLURM_PROCID"):
+        monkeypatch.delenv(name, raising=False)
+    directories: list[Path] = []
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        del config
+        nematocyte.configure_logging()
+        logging.getLogger("train").info(
+            "hello from rank %s", os.environ.get("LOCAL_RANK", "0")
+        )
+        directories.append(nematocyte.job_dir())
+
+    main([])
+    monkeypatch.setenv("NEMATOCYTE_JOB_DIR", str(directories[0]))
+    monkeypatch.setenv("LOCAL_RANK", "1")
+    main([])
+    assert directories[1] == directories[0]
+    log = (directories[0] / "run.log").read_text()
+    assert "hello from rank 0" in log
+    assert "hello from rank 1" in log

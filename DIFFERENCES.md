@@ -662,6 +662,14 @@ in the meantime; in Hydra it is. The config files are read once, so a later
 batch of Optuna trials is not affected by such edits either. See
 [multirun.md](design/multirun.md).
 
+### A job fails if any of its tasks fails
+
+A SLURM job with several tasks (`nodes` times `tasks_per_node`) runs the
+same job in every task. Its value is that of task 0, as in Hydra, but an
+exception in any task makes the job fail. Hydra only looks at task 0, so an
+exception in another task is lost when task 0 succeeds. See
+[multirun.md](design/multirun.md).
+
 ### nematocyte's settings cannot be swept
 
 `nematocyte.launcher=a,b` is an error. See
@@ -724,13 +732,27 @@ is resolved when the config is composed; override the value in a test. See
 
 ### What is saved
 
-`.nematocyte/config.json` and `.nematocyte/overrides.json`, in place of
+`.nematocyte/config.json`, `.nematocyte/overrides.json` and
+`.nematocyte/job.json`, in place of
 `.hydra/config.yaml`, `.hydra/overrides.yaml` and `.hydra/hydra.yaml`. The
 saved config is resolved, and records the option of each group under
 `_option_`. It cannot be passed back as a primary config, but
 `nematocyte.from_run_config(Config, data)` turns it back into the config
 object of the run, with the schema applied. Hydra's saved config only loads
 as plain dicts. See [outputs.md](design/outputs.md).
+
+### The processes for more GPUs run the job of rank 0
+
+With `strategy="ddp"`, PyTorch Lightning starts a process for each further
+GPU with the command line of rank 0. With Hydra, Lightning adds
+`hydra.run.dir` and `hydra.output_subdir=null` to it, and the process
+composes the config again from the files. With nematocyte, the process
+finds the job of rank 0 through the environment variable
+`NEMATOCYTE_JOB_DIR`, and runs it with its saved config: it does not read
+the command line or the config files, so `${now:...}` and the directory are
+those of rank 0, also in a multirun. `.nematocyte/job.json` is saved for
+this. Under `torchrun`, every rank composes its own config, with a warning.
+See [outputs.md](design/outputs.md#the-processes-that-pytorch-lightning-starts-for-more-gpus).
 
 ## Logging
 

@@ -7,6 +7,7 @@ a stand-in for submitit's executor.
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 import inspect
+import os
 from pathlib import Path
 import pickle
 from typing import Any
@@ -19,7 +20,8 @@ import submitit
 from submitit.slurm import slurm
 
 import nematocyte
-from nematocyte._multirun import slurm_parameters
+from nematocyte._multirun import Multirun, slurm_parameters
+from nematocyte._run import Job, JobResult
 from nematocyte._settings import SubmititSlurmLauncher, TpeSampler
 
 from .helpers import (
@@ -322,13 +324,45 @@ def test_help_with_multirun_leaves_the_sweeps_out(
 
 
 class FakeJob:
-    def __init__(self, payload: bytes) -> None:
+    """Stands in for `submitit.Job`.
+
+    As in submitit, a job with several tasks runs the submission once per
+    task, `results()` returns one value per task or raises the error of the
+    first task that failed, and `result()` fails for such a job.
+    """
+
+    def __init__(self, payload: bytes, num_tasks: int) -> None:
         self.payload = payload
+        self.num_tasks = num_tasks
+
+    def results(self) -> list[Any]:
+        outcomes: list[tuple[Any, Exception | None]] = []
+        for task in range(self.num_tasks):
+            # What every task does on the compute node: unpickle the
+            # submission and call it. `srun` tells a task its number.
+            previous = os.environ.get("SLURM_PROCID")
+            os.environ["SLURM_PROCID"] = str(task)
+            try:
+                function, args = pickle.loads(self.payload)  # noqa: S301
+                outcomes.append((function(*args), None))
+            except Exception as exc:  # noqa: BLE001
+                outcomes.append((None, exc))
+            finally:
+                if previous is None:
+                    del os.environ["SLURM_PROCID"]
+                else:
+                    os.environ["SLURM_PROCID"] = previous
+        for _, error in outcomes:
+            if error is not None:
+                raise error
+        return [value for value, _ in outcomes]
 
     def result(self) -> Any:
-        # What the compute node does: unpickle the submission and call it.
-        function, args = pickle.loads(self.payload)  # noqa: S301
-        return function(*args)
+        values = self.results()
+        assert self.num_tasks == 1, (
+            "You should use `results()` if your job has subtasks."
+        )
+        return values[0]
 
 
 class FakeExecutor:
@@ -353,11 +387,19 @@ class FakeExecutor:
         self, function: Callable[..., Any], *iterables: Iterable[Any]
     ) -> list[FakeJob]:
         jobs = [
-            FakeJob(cloudpickle.dumps((function, args)))
+            FakeJob(cloudpickle.dumps((function, args)), self.num_tasks())
             for args in zip(*iterables, strict=True)
         ]
         self.batches.append(len(jobs))
         return jobs
+
+    def num_tasks(self) -> int:
+        # As `SlurmExecutor._num_tasks`.
+        nodes = self.parameters.get("nodes", 1)
+        tasks_per_node = max(1, self.parameters.get("ntasks_per_node", 1))
+        assert isinstance(nodes, int)
+        assert isinstance(tasks_per_node, int)
+        return nodes * tasks_per_node
 
 
 @pytest.fixture
@@ -445,6 +487,25 @@ def test_slurm_settings_from_the_command_line(
     assert (tmp_path / "sweeps" / "a" / "0").is_dir()
 
 
+def test_slurm_tasks_per_node_cannot_be_null(
+    config_dir: Path,
+    fake_slurm: type[FakeExecutor],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # An `int`, as in Hydra: submitit computes `max(1, ntasks_per_node)`.
+    del fake_slurm
+    args = [
+        "-m",
+        "seed=1",
+        "nematocyte.launcher=submitit_slurm",
+        "nematocyte.launcher.tasks_per_node=null",
+    ]
+    assert run(slurm_main(config_dir), args) == 1
+    err = capsys.readouterr().err
+    assert "nematocyte.launcher.tasks_per_node=null" in err
+    assert "SubmititSlurmLauncher.tasks_per_node (int)" in err
+
+
 def test_slurm_failures_are_reported(
     config_dir: Path,
     fake_slurm: type[FakeExecutor],
@@ -466,21 +527,94 @@ def test_slurm_job_does_not_read_the_config_files(
 ) -> None:
     # What is sent to the job is the resolved tree. An edit that is made
     # while the job waits in the queue does not affect it.
-    results: list[Any] = []
-    original = FakeJob.result
+    values: list[Any] = []
+    original = FakeJob.results
 
-    def result_after_edit(self: FakeJob) -> Any:
+    def results_after_edit(self: FakeJob) -> list[Any]:
         (config_dir / "good_run.yaml").write_text("seed: not-a-number\n")
-        value = original(self)
-        results.append(value)
-        return value
+        task_values = original(self)
+        values.extend(task_values)
+        return task_values
 
-    monkeypatch.setattr(FakeJob, "result", result_after_edit)
+    monkeypatch.setattr(FakeJob, "results", results_after_edit)
     args = ["-m", "-cn", "good_run", "nematocyte.launcher=slurm_test"]
     assert run(slurm_main(config_dir), args) == 0
     capsys.readouterr()
-    assert [value[0] for value in results] == [1]
+    assert [value[0] for value in values] == [1]
     del fake_slurm
+
+
+def task_main(config_dir: Path) -> nematocyte.EntryPoint:
+    # Every task runs the job; the return value says which task it was.
+    @nematocyte.main(Config, config_path=config_dir)
+    def main(config: Config) -> Any:
+        task = int(os.environ["SLURM_PROCID"])
+        if config.seed == 13 and task == 1:
+            raise RuntimeError("unlucky in task 1")
+        return config.seed, task
+
+    return main
+
+
+@pytest.fixture
+def launched(monkeypatch: pytest.MonkeyPatch) -> list[JobResult]:
+    """The results that the launcher gives the sweeper, batch after batch."""
+    results: list[JobResult] = []
+    original = Multirun.launch
+
+    def launch(self: Multirun, jobs: list[Job]) -> list[JobResult]:
+        batch = original(self, jobs)
+        results.extend(batch)
+        return batch
+
+    monkeypatch.setattr(Multirun, "launch", launch)
+    return results
+
+
+def test_slurm_job_with_several_tasks_has_the_value_of_task_0(
+    config_dir: Path,
+    fake_slurm: type[FakeExecutor],
+    launched: list[JobResult],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = [
+        "-m",
+        "seed=1,2",
+        "nematocyte.launcher=slurm_test",
+        "nematocyte.launcher.nodes=2",
+        "nematocyte.launcher.tasks_per_node=2",
+    ]
+    assert run(task_main(config_dir), args) == 0
+    err = capsys.readouterr().err
+    assert "failed" not in err
+    (executor,) = fake_slurm.instances
+    assert executor.num_tasks() == 4
+    assert [(result.value, result.error) for result in launched] == [
+        ((1, 0), None),
+        ((2, 0), None),
+    ]
+
+
+def test_slurm_job_fails_when_a_task_other_than_0_fails(
+    config_dir: Path,
+    fake_slurm: type[FakeExecutor],
+    launched: list[JobResult],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    del fake_slurm
+    args = [
+        "-m",
+        "seed=1,13",
+        "nematocyte.launcher=slurm_test",
+        "nematocyte.launcher.tasks_per_node=2",
+    ]
+    assert run(task_main(config_dir), args) == 1
+    err = capsys.readouterr().err
+    assert "Job #1 (seed=13) failed" in err
+    assert "unlucky in task 1" in err
+    assert "1 of 2 jobs failed" in err
+    assert launched[0].value == (1, 0)
+    assert isinstance(launched[1].error, RuntimeError)
 
 
 def test_slurm_parameters_match_submitit() -> None:
@@ -553,6 +687,45 @@ def test_optuna_sweeper(
     # `direction: [maximize]`
     best = max(-abs(c.opt.lr - 1e-4) - fcn(c).num_hidden for c in seen)
     assert results["best_value"] == pytest.approx(best)
+
+
+def test_optuna_gets_the_objective_of_task_0_of_a_slurm_job(
+    config_dir: Path,
+    tmp_path: Path,
+    fake_slurm: type[FakeExecutor],
+    launched: list[JobResult],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    @nematocyte.main(Config, config_path=config_dir)
+    def main(config: Config) -> float:
+        assert isinstance(config.model, Fcn)
+        if os.environ["SLURM_PROCID"] != "0":
+            # Larger than any objective of task 0, so it would be the best.
+            return 1000.0
+        return -abs(config.opt.lr - 1e-4) - config.model.num_hidden
+
+    args = [
+        "-m",
+        "nematocyte.sweeper=search",
+        "nematocyte.launcher=slurm_test",
+        "nematocyte.launcher.tasks_per_node=4",
+        "nematocyte.launcher.gpus_per_node=4",
+    ]
+    assert run(main, args) == 0
+    err = capsys.readouterr().err
+    assert "failed" not in err
+    # `n_trials: 6` in batches of `n_jobs: 3`, each job with 4 tasks.
+    batches = [size for executor in fake_slurm.instances for size in executor.batches]
+    assert batches == [3, 3]
+    assert len(launched) == 6
+    assert all(result.error is None for result in launched)
+    assert all(result.value < 0 for result in launched)
+
+    (start,) = (tmp_path / "outputs").glob("*/*")
+    results = YAML(typ="safe", pure=True).load(start / "optimization_results.yaml")
+    best = results["best_params"]
+    expected = -abs(best["opt.lr"] - 1e-4) - best["model.num_hidden"]
+    assert results["best_value"] == pytest.approx(expected)
 
 
 def test_optuna_search_space_from_the_command_line(

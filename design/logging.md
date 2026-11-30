@@ -77,6 +77,11 @@ logging.basicConfig(
   directory of the job ([outputs.md](outputs.md)).
   `configure_logging(file=False)` leaves the file out,
   for example on SLURM, where submitit keeps the output of each job.
+- In the processes that PyTorch Lightning starts for further GPUs, and in
+  the tasks of a SLURM job with several tasks, the file is the same as in
+  rank 0, and every process appends to it
+  ([outputs.md](outputs.md#the-processes-that-pytorch-lightning-starts-for-more-gpus)).
+  A message that every rank logs is in the file once for every rank.
 - **`force=True` is needed for multiruns.** With the basic launcher the jobs
   run one after another in the same process ([multirun.md](multirun.md)).
   Without `force=True` the second call to `basicConfig` does nothing. Tested

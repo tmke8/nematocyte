@@ -100,9 +100,13 @@ the number of the job. Before it, such a check needed a field set to
 `${nematocyte:job_dir}`, a second copy of the directory, which a config
 file or an override could set to something else.
 
-- `nematocyte.Job` is a `TypedDict` with two keys, both required: `dir`,
-  the directory of the job as a `Path`, as `job_dir()` will return it, and
-  `num`, its number as an `int`, as `job_num()` will return it.
+- `nematocyte.Job` is a `TypedDict` with three keys, all required: `dir`,
+  the directory of the job as a `Path`, as `job_dir()` will return it;
+  `num`, its number as an `int`, as `job_num()` will return it; and `log`,
+  the value of `nematocyte.log`, `"debug"`, `"info"` or `"warn"`. The job's
+  `.nematocyte/job.json` holds the same, with the directory as a string,
+  and the decorated function as well
+  ([outputs.md](outputs.md#what-nematocyte-writes)).
 - The check is typed as `Callable[[C, Job], None]`, with the `C` of the
   config class, so a type checker verifies that it takes `Config`, as for
   the function.
@@ -291,6 +295,12 @@ job starts; see [outputs.md](outputs.md). Outside a run, such as after
 `nematocyte.compose(...)`, it is an error. In the config the same directory
 is `${nematocyte:job_dir}`
 ([interpolation.md](interpolation.md#the-nematocyte-resolver)).
+
+While the function runs, the directory is also in the environment variable
+`NEMATOCYTE_JOB_DIR`. The processes that PyTorch Lightning starts for
+further GPUs read the job from it, and run the same job, with the same
+directory, number and config
+([outputs.md](outputs.md#the-processes-that-pytorch-lightning-starts-for-more-gpus)).
 
 The function was called `output_dir()` up to version 0.4. That name is kept
 as a deprecated alias, marked with `warnings.deprecated` (PEP 702): calling

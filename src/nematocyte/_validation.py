@@ -205,7 +205,8 @@ def _check_tree(
     resolve(root, now, job=JobInfo(0, lambda: stand_in, flat=arguments.flat))
     instance = build(root, skip=RESERVED_KEY)
     subdir = None if arguments.flat else job_subdir_name(root, 0)
-    run_check(arguments.check, instance, job_path(stand_in, subdir), 0)
+    directory = job_path(stand_in, subdir)
+    run_check(arguments.check, instance, Job(dir=directory, num=0, log=settings.log))
     if settings.sweeper.params is not None:
         where = relative.as_posix()
         check_params(

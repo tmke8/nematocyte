@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 from ._errors import ConfigError
+from ._settings import LogLevel
 
 __all__ = ["Check", "Job", "run_check"]
 
@@ -22,19 +23,23 @@ class Job(TypedDict):
             when the check runs.
         num: The number of the job, as `nematocyte.job_num()` will return
             it: `0` in a single run.
+        log: The value of `nematocyte.log`: `"debug"`, `"info"` or `"warn"`.
+            `nematocyte.log_level()` will return it as a level of `logging`.
+
+    The job's `.nematocyte/job.json` holds the same, with the directory as a
+    string.
     """
 
     dir: Path
     num: int
+    log: LogLevel
 
 
 type Check = Callable[[Any, Job], None]
 """The type of the `check` of the entry point, for any config class."""
 
 
-def run_check(
-    check: Check | None, config: object, directory: Path, number: int
-) -> None:
+def run_check(check: Check | None, config: object, job: Job) -> None:
     """Call the check of the entry point; what it raises is a `ConfigError`.
 
     As for a `__post_init__`, any exception counts: a `ValueError`, an
@@ -44,7 +49,7 @@ def run_check(
     if check is None:
         return
     try:
-        check(config, Job(dir=directory, num=number))
+        check(config, job)
     except Exception as exc:
         name = getattr(check, "__qualname__", None) or repr(check)
         if isinstance(exc, ConfigError | ValueError | AssertionError):

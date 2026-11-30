@@ -11,6 +11,7 @@ from typing import Any
 
 from ruamel.yaml import YAML
 
+from . import _check
 from ._build import build_with_json
 from ._check import run_check
 from ._compose import Composer
@@ -148,7 +149,8 @@ class Multirun:
             resolve(root, self.now, job=JobInfo(number, self.start.create))
             instance, config = build_with_json(root, skip=RESERVED_KEY)
             directory = job_path(self.start.create(), job_subdir_name(root, number))
-            run_check(self.entry.check, instance, directory, number)
+            info = _check.Job(dir=directory, num=number, log=self.settings.log)
+            run_check(self.entry.check, instance, info)
         except ConfigError as exc:
             shown = " ".join(
                 [a.text for a in self.added]
@@ -307,10 +309,13 @@ def _launch_slurm(
         [run.start] * len(jobs),
     )
     results: list[JobResult] = []
-    # The launching process waits for the whole array.
+    # The launching process waits for the whole array. A job with several
+    # tasks (`nodes` times `tasks_per_node`) runs the same job in every task;
+    # `results()` raises the error of any task, and the job's value is task
+    # 0's. `result()` would fail an assertion for such a job.
     for job, handle in zip(jobs, submitted, strict=True):
         try:
-            value = handle.result()
+            value = handle.results()[0]
         except Exception as exc:
             results.append(JobResult(job, error=exc))
         else:

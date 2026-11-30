@@ -1,12 +1,15 @@
 """Running a job: the config object, the function, and the directory of the job."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import logging
+import os
 from pathlib import Path
 import sys
+import tempfile
 from typing import Any, Literal, cast
 import warnings
 from warnings import deprecated
@@ -25,10 +28,12 @@ from ._types import JSONValue
 
 __all__ = [
     "ENTRY_ATTRIBUTE",
+    "JOB_DIR_VARIABLE",
     "Entry",
     "Job",
     "JobResult",
     "StartDir",
+    "attached_job",
     "configure_logging",
     "job_dir",
     "job_num",
@@ -36,12 +41,20 @@ __all__ = [
     "output_dir",
     "requested_start_dir",
     "resolve_settings",
+    "run_attached",
     "run_config",
     "run_job",
     "warn_about_job_subdir",
+    "warn_about_rank_without_job",
 ]
 
 _INTERNAL_DIR = ".nematocyte"
+JOB_DIR_VARIABLE = "NEMATOCYTE_JOB_DIR"
+"""Set to the directory of the job while its function runs.
+
+The processes that PyTorch Lightning starts for further GPUs inherit it, and
+run the job of rank 0 from the files in that directory.
+"""
 ENTRY_ATTRIBUTE = "_nematocyte_entry"
 """The attribute of the decorated function that holds its `Entry`."""
 
@@ -200,23 +213,58 @@ def resolve_settings(root: Node, now: datetime) -> Settings:
     return build_settings(root)
 
 
-@dataclass
+@dataclass(frozen=True)
 class _Context:
-    start: StartDir
+    directory: Path
     job: Job
 
-    def directory(self) -> Path:
-        directory = job_path(self.start.create(), self.job.directory)
-        internal = directory / _INTERNAL_DIR
-        if not internal.is_dir():
-            internal.mkdir(parents=True, exist_ok=True)
-            _write_json(internal / "config.json", json.loads(self.job.config))
-            _write_json(internal / "overrides.json", self.job.overrides)
-        return directory
+
+def _entry_name(entry: Entry) -> str:
+    """The module and the name of the decorated function, as `job.json` has it."""
+    function = entry.function
+    name = getattr(function, "__qualname__", type(function).__qualname__)
+    return f"{function.__module__}:{name}"
+
+
+def _create_job_dir(entry: Entry, job: Job, start: StartDir) -> Path:
+    """Create the directory of a job, and write the files that are missing in it.
+
+    Every task of a SLURM job with several tasks does this for the same job,
+    and a job that SLURM runs again finds the files of its first attempt, so
+    a file that is there is left as it is.
+    """
+    directory = job_path(start.create(), job.directory)
+    internal = directory / _INTERNAL_DIR
+    internal.mkdir(parents=True, exist_ok=True)
+    files: dict[str, Any] = {
+        "config.json": json.loads(job.config),
+        "overrides.json": job.overrides,
+        # The `nematocyte.Job` that the check got, and the function.
+        "job.json": {
+            "dir": str(directory),
+            "num": job.number,
+            "log": job.log,
+            "entry": _entry_name(entry),
+        },
+    }
+    for name, content in files.items():
+        if not (internal / name).exists():
+            _write_json(internal / name, content)
+    return directory
 
 
 def _write_json(path: Path, content: Any) -> None:
-    path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
+    """Write `content` atomically: no other process can read it half-written."""
+    descriptor, temporary = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+            file.write(json.dumps(content, indent=2) + "\n")
+        Path(temporary).replace(path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 _current: _Context | None = None
@@ -243,7 +291,7 @@ def job_dir() -> Path:
     directory. Outside a run, such as after `nematocyte.compose(...)`, this
     is an error.
     """
-    return _context("job_dir").directory()
+    return _context("job_dir").directory
 
 
 @deprecated("nematocyte.output_dir() is renamed to nematocyte.job_dir().")
@@ -253,7 +301,7 @@ def output_dir() -> Path:
     The name was confusing next to the setting `nematocyte.output_dir`,
     which is the directory of the program start.
     """
-    return _context("output_dir").directory()
+    return _context("output_dir").directory
 
 
 def run_config() -> dict[str, JSONValue]:
@@ -322,7 +370,7 @@ def configure_logging(*, file: bool = True) -> None:
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
     if file:
         handlers.append(
-            logging.FileHandler(context.directory() / LOG_FILE, encoding="utf-8")
+            logging.FileHandler(context.directory / LOG_FILE, encoding="utf-8")
         )
     logging.basicConfig(
         level=_LEVELS[context.job.log],
@@ -332,7 +380,9 @@ def configure_logging(*, file: bool = True) -> None:
     )
 
 
-def _config_object(entry: Entry, job: Job) -> object:
+def _config_object(
+    entry: Entry, job: Job, source: str = "the config of the job"
+) -> object:
     """The config object of a job, validated from its JSON text.
 
     The text was checked when the job was made, so it fails here only if a
@@ -344,20 +394,153 @@ def _config_object(entry: Entry, job: Job) -> object:
     except ValidationError:
         # Outside the handler, so that pydantic's error is not chained to it.
         pass
-    root = node_from_json_tree(
-        entry.config_cls, json.loads(job.config), source="the config of the job"
-    )
+    root = node_from_json_tree(entry.config_cls, json.loads(job.config), source=source)
     return build(root)
 
 
 def run_job(entry: Entry, job: Job, start: StartDir) -> Any:
     """Build the config object of a job, create its directory, and call the function."""
-    global _current  # noqa: PLW0603
     config = _config_object(entry, job)
-    previous = _current
-    _current = _Context(start, job)
-    try:
-        _current.directory()
+    directory = _create_job_dir(entry, job, start)
+    with _running(directory, job), _announced(directory):
         return entry.function(config)
+
+
+@contextmanager
+def _running(directory: Path, job: Job) -> Generator[None]:
+    """Make `job_dir()` and the other functions answer for this job."""
+    global _current  # noqa: PLW0603
+    previous = _current
+    _current = _Context(directory, job)
+    try:
+        yield
     finally:
         _current = previous
+
+
+@contextmanager
+def _announced(directory: Path) -> Generator[None]:
+    """Put the directory of the job into the environment, for the processes it starts."""
+    previous = os.environ.get(JOB_DIR_VARIABLE)
+    os.environ[JOB_DIR_VARIABLE] = str(directory)
+    try:
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(JOB_DIR_VARIABLE, None)
+        else:
+            os.environ[JOB_DIR_VARIABLE] = previous
+
+
+def _rank(name: str) -> int:
+    """The rank in the environment variable `name`; 0 if it is not set."""
+    try:
+        return int(os.environ.get(name, ""))
+    except ValueError:
+        return 0
+
+
+@dataclass(frozen=True)
+class AttachedJob:
+    """The job of rank 0, which a process for a further GPU runs."""
+
+    directory: Path
+    job: Job
+
+
+def attached_job(entry: Entry) -> AttachedJob | None:
+    """The job of rank 0, if this process was started by it for a further GPU.
+
+    That is the case if `NEMATOCYTE_JOB_DIR` is set, `LOCAL_RANK` is above 0,
+    and the `job.json` in the directory names the decorated function of
+    `entry`. Otherwise the variable is ignored.
+    """
+    value = os.environ.get(JOB_DIR_VARIABLE)
+    if value is None or value == "" or _rank("LOCAL_RANK") <= 0:
+        return None
+    directory = Path(value)
+    internal = directory / _INTERNAL_DIR
+    where = (
+        f"This process has LOCAL_RANK={os.environ['LOCAL_RANK']}, and "
+        f"{JOB_DIR_VARIABLE}={value}, so it runs the job of rank 0 in that "
+        f"directory, with the config of {entry.config_cls.__name__}."
+    )
+    info_path = internal / "job.json"
+    info = _read_json(info_path, where)
+    if (
+        not isinstance(info, dict)
+        or not isinstance(info.get("num"), int)
+        or info.get("log") not in _LEVELS
+        or not isinstance(info.get("entry"), str)
+    ):
+        raise ConfigError(
+            f"{where} But {info_path} does not describe a job: it has to hold "
+            '"num", "log" and "entry".'
+        )
+    if info["entry"] != _entry_name(entry):
+        # A job of another program, which started this one.
+        return None
+    config_path = internal / "config.json"
+    config = _read_json(config_path, where)
+    job = Job(
+        number=info["num"],
+        # The process writes no file, so the overrides are not needed.
+        overrides=[],
+        config=json.dumps(config),
+        directory=None,
+        log=info["log"],
+    )
+    return AttachedJob(directory, job)
+
+
+def _read_json(path: Path, where: str) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        reason = exc.strerror or str(exc)
+        raise ConfigError(f"{where} But {path} cannot be read: {reason}.") from None
+    except ValueError as exc:
+        raise ConfigError(f"{where} But {path} is not valid JSON: {exc}.") from None
+
+
+def run_attached(entry: Entry, attached: AttachedJob) -> Any:
+    """Run the job of rank 0 in a process for a further GPU.
+
+    Nothing is composed, created, checked or written: the job is that of
+    rank 0, which did all of that.
+    """
+    config_path = attached.directory / _INTERNAL_DIR / "config.json"
+    try:
+        config = _config_object(entry, attached.job, source=str(config_path))
+    except ConfigError as exc:
+        raise ConfigError(
+            f"The job of rank 0 in {JOB_DIR_VARIABLE}={attached.directory} "
+            f"does not fit {entry.config_cls.__name__}:\n{exc}"
+        ) from None
+    with _running(attached.directory, attached.job):
+        return entry.function(config)
+
+
+_RANK_VARIABLES = ("RANK", "LOCAL_RANK", "SLURM_PROCID")
+
+
+def warn_about_rank_without_job() -> None:
+    """Warn if this process is a further rank that composes a job of its own.
+
+    That happens with `torchrun` and with `srun` without submitit, which start
+    every rank themselves, so that no rank can take on the job of rank 0.
+    """
+    for name in _RANK_VARIABLES:
+        if _rank(name) > 0:
+            warnings.warn(
+                f"This process has {name}={os.environ[name]}, but no job of "
+                f"rank 0 to run (through {JOB_DIR_VARIABLE}), so it composes "
+                "a config of its own and creates a directory of its own. To "
+                "give every rank the same job, "
+                "start the program with 'python main.py' and let PyTorch "
+                "Lightning start the other ranks, or use the launcher "
+                "'submitit_slurm' with 'tasks_per_node'.",
+                UserWarning,
+                skip_file_prefixes=(PACKAGE_DIR,),
+            )
+            return
