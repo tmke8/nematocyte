@@ -101,12 +101,16 @@ the number of the job. Before it, such a check needed a field set to
 file or an override could set to something else.
 
 - `nematocyte.Job` is a `TypedDict` with three keys, all required: `dir`,
-  the directory of the job as a `Path`, as `job_dir()` will return it;
-  `num`, its number as an `int`, as `job_num()` will return it; and `log`,
-  the value of `nematocyte.log`, `"debug"`, `"info"` or `"warn"`. The job's
-  `.nematocyte/job.json` holds the same, with the directory as a string,
-  and the decorated function as well
-  ([outputs.md](outputs.md#what-nematocyte-writes)).
+  the directory of the job as a `Path`; `num`, its number as an `int`; and
+  `log_level`, the level of `logging` that `nematocyte.log` sets, as an
+  `int`: `logging.DEBUG`, `logging.INFO` or `logging.WARNING`, for `debug`,
+  `info` and `warn`. The job's `.nematocyte/job.json` holds the same, with
+  the directory as a string, and the decorated function as well
+  ([outputs.md](outputs.md#what-nematocyte-writes)). `Job` and `job.json`
+  are kept in step: a key or a value that one has, the other has as well.
+- `log_level` is typed as `int`, as `logging` takes a level, and not as
+  `Literal[10, 20, 30]`, which would show the levels as bare numbers in
+  signatures and in the errors of a type checker.
 - The check is typed as `Callable[[C, Job], None]`, with the `C` of the
   config class, so a type checker verifies that it takes `Config`, as for
   the function.
@@ -118,8 +122,10 @@ file or an override could set to something else.
   called again when the job builds its config object from the JSON, for
   example on a SLURM node: the job and its directory are the same there.
   `--help` builds nothing, and does not call it.
-- `job_dir()` and `job_num()` are still errors inside the check: no job is
-  running yet, and the directory may not exist. The check reads `job`.
+- `nematocyte.job()` returns the same once the job runs
+  ([below](#the-current-job)), but is still an error inside the check: no
+  job is running yet, and the directory may not exist. The check reads its
+  argument `job`.
 - An exception that it raises is an error in the config, as one that a
   `__post_init__` raises: a `ValueError`, an `AssertionError` or a
   `ConfigError` with its message, anything else with the name of its type
@@ -225,7 +231,7 @@ has been written yet.
 - It returns a new copy on every call, which can be changed freely. Changing
   it changes neither the config of the job nor `config.json`, even if the
   file is written later.
-- Outside a run it is an error, as for `job_dir()`. `to_dict` is for a
+- Outside a run it is an error, as for `job()`. `to_dict` is for a
   config outside a run, such as one from `compose`.
 
 ### Reading the config of a run back
@@ -283,18 +289,40 @@ fields; those then take the default in the class.
   that fails does the job rebuild the tree in the same way as here, for the
   error messages ([multirun.md](multirun.md)).
 
-### The directory of the job
+### The current job
 
 ```python
-checkpoint_dir = nematocyte.job_dir() / "checkpoints"
+job = nematocyte.job()
+checkpoint_dir = job["dir"] / "checkpoints"
+number = job["num"]
 ```
 
-Returns the directory of the current job as a `Path`: `nematocyte.job_subdir`
-inside `nematocyte.output_dir`. The directory exists: it is created when the
-job starts; see [outputs.md](outputs.md). Outside a run, such as after
-`nematocyte.compose(...)`, it is an error. In the config the same directory
-is `${nematocyte:job_dir}`
-([interpolation.md](interpolation.md#the-nematocyte-resolver)).
+Returns the current job as a `nematocyte.Job`, the `TypedDict` that the
+check of the entry point gets
+([above](#a-check-of-the-whole-config-and-its-job)): the directory, the
+number and the level of logging of the job that runs.
+
+- `job()["dir"]` is the directory of the job as a `Path`:
+  `nematocyte.job_subdir` inside `nematocyte.output_dir`, as an absolute
+  path. The directory exists: it is created when the job starts; see
+  [outputs.md](outputs.md). In the config the same directory is
+  `${nematocyte:job_dir}`
+  ([interpolation.md](interpolation.md#the-nematocyte-resolver)).
+- `job()["num"]` is the number of the job as an `int`. The jobs of a
+  multirun are numbered from 0, in the order described in
+  [multirun.md](multirun.md), and a single run is job 0. The number is the
+  name of the job's directory, unless `nematocyte.job_subdir` names it
+  otherwise ([outputs.md](outputs.md#two-settings)). It plays the part of
+  Hydra's `HydraConfig.get().job.num`. In the config the same number is
+  `${nematocyte:job_num}`.
+- `job()["log_level"]` is the level of `logging` that `nematocyte.log` sets:
+  `logging.DEBUG`, `logging.INFO` or `logging.WARNING`
+  ([below](#logging)).
+- It is the same as the check got for the job, and as the job's
+  `.nematocyte/job.json` holds, without the decorated function.
+- It returns a new dict on every call, which can be changed freely.
+  Changing it changes nothing about the job.
+- Outside a run, such as after `nematocyte.compose(...)`, it is an error.
 
 While the function runs, the directory is also in the environment variable
 `NEMATOCYTE_JOB_DIR`. The processes that PyTorch Lightning starts for
@@ -302,39 +330,32 @@ further GPUs read the job from it, and run the same job, with the same
 directory, number and config
 ([outputs.md](outputs.md#the-processes-that-pytorch-lightning-starts-for-more-gpus)).
 
-The function was called `output_dir()` up to version 0.4. That name is kept
-as a deprecated alias, marked with `warnings.deprecated` (PEP 702): calling
-it gives a `DeprecationWarning`, and type checkers report it. It was
-renamed because the setting `nematocyte.output_dir` is a different
-directory, the one of the program start, which holds the directories of
-the jobs. Everything about the current job is now named `job_*`:
-`job_num()` and `job_dir()`, `${nematocyte:job_num}` and
-`${nematocyte:job_dir}`.
+#### The functions it replaces
 
-### The number of the job
+Up to version 0.4, the directory, the number and the level had a function
+each: `job_dir()` for `job()["dir"]`, `job_num()` for `job()["num"]` and
+`log_level()` for `job()["log_level"]`. The
+directory had been `output_dir()` before that; it was renamed because the
+setting `nematocyte.output_dir` is a different directory, the one of the
+program start, which holds the directories of the jobs. One function that
+returns the `Job` replaces them, so the check and the function read the job
+in the same way.
 
-```python
-number = nematocyte.job_num()
-```
-
-Returns the number of the current job as an `int`. The jobs of a multirun
-are numbered from 0, in the order described in
-[multirun.md](multirun.md), and a single run is job 0. The number is the
-name of the job's directory, unless `nematocyte.job_subdir` names it
-otherwise ([outputs.md](outputs.md#two-settings)). It plays the part of
-Hydra's `HydraConfig.get().job.num`. Outside a run it is an error. In the
-config the same number is `${nematocyte:job_num}`
-([interpolation.md](interpolation.md#the-nematocyte-resolver)).
+The four are kept as deprecated aliases, marked with `warnings.deprecated`
+(PEP 702): calling one gives a `DeprecationWarning` that names what replaces
+it, and type checkers report it. Outside a run they are an error, as
+`job()` is. In the config, `${nematocyte:job_dir}` and
+`${nematocyte:job_num}` are not deprecated.
 
 ### Logging
 
 ```python
 nematocyte.configure_logging()
-level = nematocyte.log_level()
+level = nematocyte.job()["log_level"]
 ```
 
 `configure_logging(*, file=True)` sets up `logging` for the current job,
-with the level of `nematocyte.log`; `log_level()` returns that level as a
+with the level of `nematocyte.log`; `job()["log_level"]` is that level as a
 level of `logging`. Both are only for use inside a run; see
 [logging.md](logging.md).
 

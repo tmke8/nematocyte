@@ -59,8 +59,8 @@ Two values come from the run, not from the config:
 
 | Interpolation | Value | Hydra |
 | --- | --- | --- |
-| `${nematocyte:job_num}` | The number of the job, an `int`, as `nematocyte.job_num()` returns it | `${hydra:job.num}` |
-| `${nematocyte:job_dir}` | The directory of the job, as an absolute path in a string, as `nematocyte.job_dir()` returns it | `${hydra:runtime.output_dir}` |
+| `${nematocyte:job_num}` | The number of the job, an `int`, as `nematocyte.job()["num"]` is | `${hydra:job.num}` |
+| `${nematocyte:job_dir}` | The directory of the job, as an absolute path in a string, as `nematocyte.job()["dir"]` is | `${hydra:runtime.output_dir}` |
 
 ```yaml
 checkpoint_dir: ${nematocyte:job_dir}/checkpoints
@@ -80,7 +80,7 @@ Where they can be used:
 | A value of the config, in a run | The values of the job |
 | `nematocyte.job_subdir` | `${nematocyte:job_num}` only; `${nematocyte:job_dir}` is built from it, so it is an error ([outputs.md](outputs.md#two-settings)) |
 | Any other of nematocyte's own settings, such as `nematocyte.output_dir`, also through a reference to a value that uses them | Error: those settings are the same for every job |
-| `nematocyte.compose(...)` | Error, which names the key and the file, as `nematocyte.job_dir()` is an error outside a run. The value can be overridden |
+| `nematocyte.compose(...)` | Error, which names the key and the file, as `nematocyte.job()` is an error outside a run. The value can be overridden |
 | `--cfg`, and `validate_configs` | Stand-ins: job `0`, and the directory that the run would get, without the number that keeps a directory from being shared. Nothing is created |
 
 In Hydra a config can be composed with `${hydra:...}` in it, and the error

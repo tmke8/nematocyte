@@ -2,8 +2,9 @@
 
 from datetime import datetime
 import json
+import logging
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 
@@ -28,7 +29,7 @@ def make_main(directories: list[Path], *, ask: bool = True) -> nematocyte.EntryP
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> None:
         if ask and config.flag:
-            directories.append(nematocyte.job_dir())
+            directories.append(nematocyte.job()["dir"])
 
     return main
 
@@ -92,9 +93,9 @@ def test_asking_twice_gives_the_same_directory() -> None:
 
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> None:  # noqa: ARG001
-        directories.append(nematocyte.job_dir())
-        (nematocyte.job_dir() / "checkpoints").mkdir()
-        directories.append(nematocyte.job_dir())
+        directories.append(nematocyte.job()["dir"])
+        (nematocyte.job()["dir"] / "checkpoints").mkdir()
+        directories.append(nematocyte.job()["dir"])
 
     main([])
     assert directories[0] == directories[1]
@@ -132,7 +133,7 @@ def test_saved_overrides_include_the_added_configs(
 ) -> None:
     @nematocyte.main(Config, config_path=config_dir)
     def main(config: Config) -> None:  # noqa: ARG001
-        nematocyte.job_dir()
+        nematocyte.job()
 
     main(["flag=true", "+presets/debug"])
     internal = tmp_path / "outputs/2026-11-16/16-49-10/0/.nematocyte"
@@ -143,29 +144,88 @@ def test_saved_overrides_include_the_added_configs(
     assert json.loads((internal / "config.json").read_text())["seed"] == 0
 
 
-def test_job_dir_outside_a_run_is_an_error() -> None:
+def test_job_outside_a_run_is_an_error() -> None:
     nematocyte.compose(Config)
-    with pytest.raises(ConfigError, match="outside a run"):
-        nematocyte.job_dir()
+    with pytest.raises(ConfigError, match=r"nematocyte\.job\(\).*outside a run"):
+        nematocyte.job()
 
 
-def test_job_dir_is_gone_after_the_run() -> None:
+def test_job_is_gone_after_the_run() -> None:
     make_main([])(["flag=true"])
     with pytest.raises(ConfigError):
-        nematocyte.job_dir()
+        nematocyte.job()
 
 
-def test_output_dir_is_deprecated() -> None:
-    directories: list[Path] = []
+def test_job_gives_the_directory_the_number_and_the_level(tmp_path: Path) -> None:
+    jobs: list[nematocyte.Job] = []
 
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> None:  # noqa: ARG001
-        with pytest.warns(DeprecationWarning, match=r"nematocyte\.job_dir\(\)"):
-            directories.append(nematocyte.output_dir())  # ty: ignore[deprecated]
-        directories.append(nematocyte.job_dir())
+        jobs.append(nematocyte.job())
+
+    main(["nematocyte.log=debug"])
+    directory = tmp_path / "outputs/2026-11-16/16-49-10/0"
+    assert jobs == [{"dir": directory, "num": 0, "log_level": logging.DEBUG}]
+    # The same as `job.json`, with the directory as a string.
+    saved = json.loads((directory / ".nematocyte/job.json").read_text())
+    assert saved == {**jobs[0], "dir": str(directory), "entry": saved["entry"]}
+
+
+def test_job_is_a_new_dict_on_every_call() -> None:
+    numbers: list[int] = []
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:  # noqa: ARG001
+        nematocyte.job()["num"] = 5
+        numbers.append(nematocyte.job()["num"])
 
     main([])
-    assert directories[0] == directories[1]
+    assert numbers == [0]
+
+
+@pytest.mark.parametrize(
+    ("name", "key"),
+    [
+        ("job_dir", "dir"),
+        ("output_dir", "dir"),
+        ("job_num", "num"),
+        ("log_level", "log_level"),
+    ],
+)
+def test_old_functions_are_deprecated(
+    name: str,
+    key: Literal["dir", "num", "log_level"],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seen: list[object] = []
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:  # noqa: ARG001
+        old = getattr(nematocyte, name)
+        with pytest.warns(
+            DeprecationWarning,
+            match=rf'nematocyte\.{name}\(\).*nematocyte\.job\(\)\["{key}"\]',
+        ):
+            seen.append(old())
+        seen.append(nematocyte.job()[key])
+
+    main(["-m", "seed=1,2", "nematocyte.log=debug"])
+    capsys.readouterr()
+    assert seen[0] == seen[1]
+    assert seen[2] == seen[3]
+    if key == "log_level":
+        assert seen[0] == logging.DEBUG
+    else:
+        assert seen[0] != seen[2]
+
+
+@pytest.mark.parametrize("name", ["job_dir", "output_dir", "job_num", "log_level"])
+def test_old_functions_outside_a_run_are_an_error(name: str) -> None:
+    with (
+        pytest.warns(DeprecationWarning),
+        pytest.raises(ConfigError, match=rf"nematocyte\.{name}\(\).*outside a run"),
+    ):
+        getattr(nematocyte, name)()
 
 
 def test_working_directory_is_not_changed(tmp_path: Path) -> None:
@@ -215,7 +275,7 @@ def test_multirun_has_one_directory_per_job(
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> None:
         if config.seed != 2:
-            directories.append(nematocyte.job_dir())
+            directories.append(nematocyte.job()["dir"])
 
     main(["--multirun", "seed=1,2,3"])
     capsys.readouterr()
@@ -268,7 +328,7 @@ def test_job_num_of_a_single_run() -> None:
 
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> None:  # noqa: ARG001
-        numbers.append(nematocyte.job_num())
+        numbers.append(nematocyte.job()["num"])
 
     main([])
     assert numbers == [0]
@@ -281,16 +341,13 @@ def test_job_num_is_the_name_of_the_directory(
 
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> None:
-        seen.append((config.seed, nematocyte.job_num(), nematocyte.job_dir().name))
+        seen.append(
+            (config.seed, nematocyte.job()["num"], nematocyte.job()["dir"].name)
+        )
 
     main(["--multirun", "seed=1,2,3"])
     capsys.readouterr()
     assert seen == [(1, 0, "0"), (2, 1, "1"), (3, 2, "2")]
-
-
-def test_job_num_outside_a_run_is_an_error() -> None:
-    with pytest.raises(ConfigError, match=r"nematocyte\.job_num"):
-        nematocyte.job_num()
 
 
 # -- the option existing_output_dir ---------------------------------------------
@@ -306,7 +363,7 @@ def make_strict_main(
     )
     def main(config: Config) -> None:
         if ask:
-            directories.append(nematocyte.job_dir())
+            directories.append(nematocyte.job()["dir"])
         directories.append(Path("called"))
         del config
 
@@ -428,7 +485,7 @@ def test_number_is_the_default_of_the_option(
             options=nematocyte.Options(existing_output_dir="number"),
         )
         def main(config: Config) -> None:  # noqa: ARG001
-            directories.append(nematocyte.job_dir())
+            directories.append(nematocyte.job()["dir"])
 
         main([])
     capsys.readouterr()
@@ -458,7 +515,7 @@ def run_flat(
         options=nematocyte.Options(flat_single_run=True),
     )
     def main(config: Config) -> None:
-        seen.append((nematocyte.job_dir(), config.wandb.name))
+        seen.append((nematocyte.job()["dir"], config.wandb.name))
 
     main(args)
     return seen
@@ -487,7 +544,7 @@ def test_flat_single_run_is_job_0() -> None:
         options=nematocyte.Options(flat_single_run=True),
     )
     def main(config: Config) -> None:  # noqa: ARG001
-        numbers.append(nematocyte.job_num())
+        numbers.append(nematocyte.job()["num"])
 
     main([])
     assert numbers == [0]
@@ -602,7 +659,7 @@ def names_of_jobs(args: list[str]) -> list[str]:
 
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> None:  # noqa: ARG001
-        names.append(nematocyte.job_dir().name)
+        names.append(nematocyte.job()["dir"].name)
 
     main(args)
     return names
@@ -640,7 +697,7 @@ def test_job_subdir_from_a_config_file(tmp_path: Path) -> None:
 
     @nematocyte.main(Config, config_path=configs, config_name="run")
     def main(config: Config) -> None:  # noqa: ARG001
-        names.append(nematocyte.job_dir().name)
+        names.append(nematocyte.job()["dir"].name)
 
     main([])
     assert names == ["seed3"]
@@ -731,7 +788,7 @@ def test_optuna_trials_with_the_same_directory_are_an_error(
 
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> float:  # noqa: ARG001
-        names.append(nematocyte.job_dir().name)
+        names.append(nematocyte.job()["dir"].name)
         return 0.0
 
     with pytest.raises(SystemExit):

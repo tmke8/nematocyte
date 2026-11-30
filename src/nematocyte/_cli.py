@@ -29,7 +29,7 @@ from ._run import (
     warn_about_rank_without_job,
 )
 from ._schema import RESERVED_KEY
-from ._settings import Settings
+from ._settings import LEVELS, Settings
 from ._tree import Node
 
 __all__ = ["run_cli"]
@@ -140,7 +140,7 @@ def _run(
         run_check(
             entry.check,
             instance,
-            _check.Job(dir=directory, num=0, log=settings.log),
+            _check.Job(dir=directory, num=0, log_level=LEVELS[settings.log]),
         )
         return 0
 
@@ -176,13 +176,13 @@ def _run(
         run_check(
             entry.check,
             instance,
-            _check.Job(dir=directory, num=0, log=settings.log),
+            _check.Job(dir=directory, num=0, log_level=LEVELS[settings.log]),
         )
     except ConfigError:
         start.discard()
         raise
     arguments = [a.text for a in added] + [o.text for o in overrides]
-    job = Job(0, arguments, config, subdir, settings.log)
+    job = Job(0, arguments, config, subdir, LEVELS[settings.log])
     run_job(entry, job, start)
     return 0
 

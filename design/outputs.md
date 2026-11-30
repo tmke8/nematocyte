@@ -178,22 +178,23 @@ name, has no counterpart.
 | --- | --- |
 | `nematocyte.output_dir` | Setting: the directory of the program start |
 | `nematocyte.job_subdir` | Setting: the name of the directory of each job, inside it |
-| `nematocyte.job_dir()`, `${nematocyte:job_dir}` | The directory of the current job, as it was created |
-| `nematocyte.job_num()`, `${nematocyte:job_num}` | The number of the current job |
+| `nematocyte.job()["dir"]`, `${nematocyte:job_dir}` | The directory of the current job, as it was created |
+| `nematocyte.job()["num"]`, `${nematocyte:job_num}` | The number of the current job |
 
 The settings are what is asked for; `job_dir` is where the job is, which
 can differ by the number that keeps a directory from being shared.
-Everything about the current job is named `job_*`. `nematocyte.output_dir()`
-was the name of `job_dir()` up to version 0.4, and is kept as a deprecated
-alias ([api.md](api.md#the-directory-of-the-job)).
+`nematocyte.job()` returns everything about the current job. The functions
+`nematocyte.job_dir()`, `nematocyte.job_num()` and, before them,
+`nematocyte.output_dir()` are kept as deprecated aliases
+([api.md](api.md#the-functions-it-replaces)).
 
 ### Finding the directory
 
 ```python
-checkpoint_dir = nematocyte.job_dir() / "checkpoints"
+checkpoint_dir = nematocyte.job()["dir"] / "checkpoints"
 ```
 
-`nematocyte.job_dir()` returns the directory of the current job as a
+`nematocyte.job()["dir"]` is the directory of the current job as a
 `Path`. Outside a run, such as after `nematocyte.compose(...)`, it is an
 error.
 
@@ -220,7 +221,7 @@ When the directory of a job is created, three files are written into
 | --- | --- |
 | `config.json` | The resolved config of the job, as `nematocyte.run_config()` returns it, with `_option_` for the groups ([api.md](api.md#the-config-of-a-run-as-plain-dicts)) |
 | `overrides.json` | The arguments of the job: the added configs (`+NAME`) in their order, then the overrides, including its values of the sweep |
-| `job.json` | What else the job needs, which is not in the config: `{"dir": "/…/outputs/2026-11-16/16-49-10/3", "num": 3, "log": "info", "entry": "__main__:main"}`. That is the `nematocyte.Job` that the check of the entry point got ([api.md](api.md#a-check-of-the-whole-config-and-its-job)), with the directory as a string, and the module and name of the decorated function |
+| `job.json` | What else the job needs, which is not in the config: `{"dir": "/…/outputs/2026-11-16/16-49-10/3", "num": 3, "log_level": 20, "entry": "__main__:main"}`. That is the `nematocyte.Job` that the check of the entry point got ([api.md](api.md#a-check-of-the-whole-config-and-its-job)), with the directory as a string, and the module and name of the decorated function. The level is that of `logging`, `20` for `info` |
 
 `job.json` is what the processes for more GPUs read
 ([below](#the-processes-that-pytorch-lightning-starts-for-more-gpus)),
@@ -324,9 +325,9 @@ outputs/2026-11-16/
   such as `-m seed=1`, keeps its `0/`, as in Hydra: with the `optuna`
   sweeper the number of jobs is not known before they run, and the
   directory of a multirun holds `.submitit/` next to the jobs.
-- `nematocyte.job_dir()` and `${nematocyte:job_dir}` give the directory of
+- `nematocyte.job()["dir"]` and `${nematocyte:job_dir}` give the directory of
   the program start, with the number that keeps it from being shared.
-  `nematocyte.job_num()` and `${nematocyte:job_num}` give `0`, as in any
+  `nematocyte.job()["num"]` and `${nematocyte:job_num}` give `0`, as in any
   single run.
 - `nematocyte.job_subdir` has no meaning in such a run. If anything sets
   it, an override or a config file, it is ignored, and not resolved, so a
@@ -377,8 +378,8 @@ rank 0. They do not compose a config of their own:
   `NEMATOCYTE_JOB_DIR` and a `LOCAL_RANK` above 0. If both are there, and the
   `entry` in `job.json` names the decorated function of this program, the
   process runs that job: it reads `config.json` and `job.json`, builds the
-  config object from them, and calls the function. `job_dir()`, `job_num()`,
-  `run_config()` and `log_level()` give what they give in rank 0.
+  config object from them, and calls the function. `job()` and
+  `run_config()` give what they give in rank 0.
 - **It does nothing else.** It does not read the command line, not even
   `-m` and the sweep of a multirun, does not compose or resolve a config,
   does not create a directory, does not call the check of the entry point
@@ -387,8 +388,10 @@ rank 0. They do not compose a config of their own:
   rank 0 has started does not reach the process.
 - **A job that cannot be read is an error.** If the variable and the rank
   are there, and the entry matches, but `config.json` or `job.json` is
-  missing or the config does not fit the class, that is a `ConfigError` that
-  names the file, the variable `NEMATOCYTE_JOB_DIR` and the class. The
+  missing, `job.json` does not describe a job, such as a `log_level` that is
+  not one of `10`, `20` and `30`, or the config does not fit the class, that
+  is a `ConfigError` that names the file, the variable `NEMATOCYTE_JOB_DIR`
+  and the class. The
   process does not compose a config of its own instead, which would give it
   another directory.
 - **Another program ignores the variable.** A nematocyte program that a job
@@ -421,13 +424,13 @@ rank 0. They do not compose a config of their own:
   it does not matter which task writes them.
 - **`torch.multiprocessing.spawn`, and Lightning's `strategy="ddp_spawn"`.**
   The processes do not run the entry point; they unpickle a function and
-  call it. `nematocyte.job_dir()` and the other functions are an error in
+  call it. `nematocyte.job()` and the other functions are an error in
   them, as outside any run. A program passes the directory to such a
   function as an argument.
 
 ### Details
 
-- `nematocyte.job_dir()` and `${nematocyte:job_dir}` give an absolute
+- `nematocyte.job()["dir"]` and `${nematocyte:job_dir}` give an absolute
   path.
 - The number that keeps a directory from being shared is also added to a
   directory that was set with `nematocyte.output_dir`.

@@ -61,11 +61,11 @@ def main(config: Config) -> float:
 
 ```python
 logging.basicConfig(
-    level=nematocyte.log_level(),
+    level=nematocyte.job()["log_level"],
     format="[%(asctime)s][%(name)s][%(levelname)s] - %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),
-        logging.FileHandler(nematocyte.job_dir() / "run.log"),
+        logging.FileHandler(nematocyte.job()["dir"] / "run.log"),
     ],
     force=True,
 )
@@ -89,11 +89,13 @@ logging.basicConfig(
   the first, and its level was ignored.
 
 A program that sets up `logging` in its own way reads the level with
-`nematocyte.log_level()`. It returns a level of `logging`: `logging.DEBUG`,
-`logging.INFO` or `logging.WARNING`, for `debug`, `info` and `warn`.
+`nematocyte.job()["log_level"]`. It is a level of `logging`: `logging.DEBUG`,
+`logging.INFO` or `logging.WARNING`, for `debug`, `info` and `warn`
+([api.md](api.md#the-current-job)). It was `nematocyte.log_level()` up to
+version 0.4, which is kept as a deprecated alias.
 
-Both functions work only while the decorated function is running, as
-`nematocyte.job_dir()` does; outside a run they are an error. The level
+`configure_logging()` works only while the decorated function is running,
+as `nematocyte.job()` does; outside a run it is an error. The level
 is not part of the config object that the function receives, which holds
 only the program's own config. It is passed to each job next to the config,
 also to a job on SLURM.

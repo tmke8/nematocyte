@@ -156,7 +156,7 @@ nematocyte.job_subdir=null      [str | null] Name of the directory of each job, 
                                 with '.'.
 nematocyte.log=info             [debug|info|warn] Level of log messages, for
                                 nematocyte.configure_logging() and
-                                nematocyte.log_level().
+                                nematocyte.job()['log_level'].
 
 Flags:
 --help, -h               Print this help. It reflects the other arguments.
@@ -283,7 +283,7 @@ python main.py nematocyte.log=debug
 ```
 This also shows the debug messages of the libraries that the program uses. With `nematocyte.log=warn`, only warnings and errors are shown.
 
-If you set up `logging` in your own way, `nematocyte.log_level()` gives you the level, as `logging.DEBUG`, `logging.INFO` or `logging.WARNING`.
+If you set up `logging` in your own way, `nematocyte.job()["log_level"]` gives you the level, as `logging.DEBUG`, `logging.INFO` or `logging.WARNING`.
 
 ## Basics of config files
 Let's say you are often working with a configuration of the CelebA dataset which looks like this:

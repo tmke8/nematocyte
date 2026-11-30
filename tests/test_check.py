@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import json
+import logging
 from pathlib import Path
 from typing import Any, cast
 
@@ -50,7 +51,9 @@ def make_main(
     )
     def main(config: Config) -> None:
         if seen is not None:
-            seen.append((nematocyte.job_dir(), nematocyte.job_num(), config.wandb.name))
+            seen.append(
+                (nematocyte.job()["dir"], nematocyte.job()["num"], config.wandb.name)
+            )
 
     return main
 
@@ -63,17 +66,17 @@ def test_check_gets_the_config_and_the_job(tmp_path: Path) -> None:
     seen: list[tuple[Path, int, str | None]] = []
     make_main(check, seen)(["seed=3", "wandb.name=${nematocyte:job_dir}"])
     directory = tmp_path / START / "0"
-    # The same directory as `job_dir()` in the function and in the config.
+    # The same directory as `job()["dir"]` in the function and in the config.
     assert seen == [(directory, 0, str(directory))]
     # Once: not again when the job builds its config object from the JSON.
-    assert check.calls == [(3, {"dir": directory, "num": 0, "log": "info"})]
+    assert check.calls == [(3, {"dir": directory, "num": 0, "log_level": logging.INFO})]
 
 
 def test_check_gets_the_log_level(tmp_path: Path) -> None:
     check = Recorder()
     make_main(check)(["nematocyte.log=debug"])
     assert check.calls == [
-        (42, {"dir": tmp_path / START / "0", "num": 0, "log": "debug"})
+        (42, {"dir": tmp_path / START / "0", "num": 0, "log_level": logging.DEBUG})
     ]
 
 
@@ -87,6 +90,8 @@ def test_job_json_is_the_job_of_the_check() -> None:
     make_main(check)(["nematocyte.log=warn"])
     saved = json.loads((jobs[0]["dir"] / ".nematocyte" / "job.json").read_text())
     entry = saved.pop("entry")
+    # With the directory as a string; the level is the level of `logging`.
+    assert jobs[0]["log_level"] == logging.WARNING
     assert saved == {**jobs[0], "dir": str(jobs[0]["dir"])}
     assert entry.endswith(":make_main.<locals>.main")
 
@@ -105,7 +110,9 @@ def test_check_runs_before_the_directory_of_the_job_exists(tmp_path: Path) -> No
 def test_check_of_a_flat_single_run_gets_the_start_directory(tmp_path: Path) -> None:
     check = Recorder()
     make_main(check, options=nematocyte.Options(flat_single_run=True))([])
-    assert check.calls == [(42, {"dir": tmp_path / START, "num": 0, "log": "info"})]
+    assert check.calls == [
+        (42, {"dir": tmp_path / START, "num": 0, "log_level": logging.INFO})
+    ]
 
 
 def test_rejected_config_leaves_nothing_behind(
@@ -150,6 +157,18 @@ def test_every_exception_is_a_rejection(
     assert not (tmp_path / "outputs").exists()
 
 
+def test_job_is_an_error_in_the_check(capsys: pytest.CaptureFixture[str]) -> None:
+    # No job is running yet; the check reads its argument.
+    def check(config: Config, job: nematocyte.Job) -> None:  # noqa: ARG001
+        nematocyte.job()
+
+    with pytest.raises(SystemExit):
+        make_main(check)([])
+    error = capsys.readouterr().err
+    assert "nematocyte.job()" in error
+    assert "outside a run" in error
+
+
 def test_without_a_check() -> None:
     seen: list[tuple[Path, int, str | None]] = []
     make_main(None, seen)([])
@@ -187,8 +206,8 @@ def test_check_runs_for_each_job_of_a_multirun(
     capsys.readouterr()
     start = tmp_path / START
     assert check.calls == [
-        (1, {"dir": start / "s1", "num": 0, "log": "info"}),
-        (2, {"dir": start / "s2", "num": 1, "log": "info"}),
+        (1, {"dir": start / "s1", "num": 0, "log_level": logging.INFO}),
+        (2, {"dir": start / "s2", "num": 1, "log_level": logging.INFO}),
     ]
     assert [(directory, number) for directory, number, _ in seen] == [
         (start / "s1", 0),
@@ -219,7 +238,7 @@ def test_cfg_runs_the_check_with_a_stand_in(
     check = Recorder()
     make_main(check)(["--cfg", "job"])
     assert check.calls == [
-        (42, {"dir": tmp_path / START / "0", "num": 0, "log": "info"})
+        (42, {"dir": tmp_path / START / "0", "num": 0, "log_level": logging.INFO})
     ]
     with pytest.raises(SystemExit):
         make_main(check)(["--cfg", "job", "seed=13"])
@@ -233,7 +252,9 @@ def test_cfg_of_a_flat_single_run(
     check = Recorder()
     make_main(check, options=nematocyte.Options(flat_single_run=True))(["--cfg", "job"])
     capsys.readouterr()
-    assert check.calls == [(42, {"dir": tmp_path / START, "num": 0, "log": "info"})]
+    assert check.calls == [
+        (42, {"dir": tmp_path / START, "num": 0, "log_level": logging.INFO})
+    ]
 
 
 def test_help_does_not_run_the_check(capsys: pytest.CaptureFixture[str]) -> None:
@@ -263,8 +284,8 @@ def test_validator_runs_the_check(tmp_path: Path) -> None:
     assert "Recorder" in str(errors["bad.yaml"])
     # Job 0, with the stand-in directory of a run, which is not created.
     assert sorted(check.calls, key=lambda call: call[0]) == [
-        (1, {"dir": tmp_path / START / "0", "num": 0, "log": "info"}),
-        (13, {"dir": tmp_path / START / "0", "num": 0, "log": "info"}),
+        (1, {"dir": tmp_path / START / "0", "num": 0, "log_level": logging.INFO}),
+        (13, {"dir": tmp_path / START / "0", "num": 0, "log_level": logging.INFO}),
     ]
     assert not (tmp_path / "outputs").exists()
 
@@ -276,7 +297,9 @@ def test_validator_with_flat_single_run(tmp_path: Path) -> None:
         Config, configs, options=nematocyte.Options(flat_single_run=True), check=check
     ).validate("good.yaml")
     assert result.ok
-    assert check.calls == [(1, {"dir": tmp_path / START, "num": 0, "log": "info"})]
+    assert check.calls == [
+        (1, {"dir": tmp_path / START, "num": 0, "log_level": logging.INFO})
+    ]
 
 
 def test_validator_with_the_output_dir_as_an_override(tmp_path: Path) -> None:

@@ -32,6 +32,7 @@ from ._overrides import (
 from ._run import ENTRY_ATTRIBUTE, Entry, Job, JobResult, StartDir, run_job
 from ._schema import RESERVED_KEY, Kind, class_fields
 from ._settings import (
+    LEVELS,
     BasicSweeper,
     Direction,
     OptunaSweeper,
@@ -149,7 +150,9 @@ class Multirun:
             resolve(root, self.now, job=JobInfo(number, self.start.create))
             instance, config = build_with_json(root, skip=RESERVED_KEY)
             directory = job_path(self.start.create(), job_subdir_name(root, number))
-            info = _check.Job(dir=directory, num=number, log=self.settings.log)
+            info = _check.Job(
+                dir=directory, num=number, log_level=LEVELS[self.settings.log]
+            )
             run_check(self.entry.check, instance, info)
         except ConfigError as exc:
             shown = " ".join(
@@ -163,7 +166,7 @@ class Multirun:
             [a.text for a in self.added] + [o.text for o in overrides],
             config,
             name,
-            self.settings.log,
+            LEVELS[self.settings.log],
         )
         earlier = self.directories.get(name)
         if earlier is not None:

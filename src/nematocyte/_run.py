@@ -16,13 +16,14 @@ from warnings import deprecated
 
 from pydantic import ValidationError
 
+from . import _check
 from ._build import build, build_settings
 from ._check import Check
 from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
 from ._interpolation import job_path, resolve
 from ._options import Options
 from ._schema import RESERVED_KEY, class_adapter
-from ._settings import LogLevel, Settings
+from ._settings import LEVELS, Settings
 from ._tree import Node, node_from_json_tree
 from ._types import JSONValue
 
@@ -35,6 +36,7 @@ __all__ = [
     "StartDir",
     "attached_job",
     "configure_logging",
+    "job",
     "job_dir",
     "job_num",
     "log_level",
@@ -90,8 +92,8 @@ class Job:
     `None` in a single run with the option `flat_single_run`, whose
     directory is that of the program start.
     """
-    log: LogLevel = "info"
-    """The value of `nematocyte.log`, which is the same for every job."""
+    log_level: int = logging.INFO
+    """The level of `logging` that `nematocyte.log` sets, the same for every job."""
 
 
 @dataclass(frozen=True)
@@ -243,7 +245,7 @@ def _create_job_dir(entry: Entry, job: Job, start: StartDir) -> Path:
         "job.json": {
             "dir": str(directory),
             "num": job.number,
-            "log": job.log,
+            "log_level": job.log_level,
             "entry": _entry_name(entry),
         },
     }
@@ -280,26 +282,46 @@ def _context(function: str) -> _Context:
     return _current
 
 
-def job_dir() -> Path:
-    """Return the directory of the current job.
+def job() -> _check.Job:
+    """Return the current job: its directory, its number and its level of logging.
 
-    It is `nematocyte.job_subdir` inside `nematocyte.output_dir`, as an
-    absolute path; in a single run of a program with the option
-    `flat_single_run`, it is `nematocyte.output_dir` itself. The directory is created when the job starts, and the
-    config and the overrides of the job are saved in it, under
-    `.nematocyte/`. In the config, `${nematocyte:job_dir}` gives the same
-    directory. Outside a run, such as after `nematocyte.compose(...)`, this
-    is an error.
+    It is the `nematocyte.Job` that the check of the entry point got, now
+    for the job that runs: `job()["dir"]` is the directory of the job, as an
+    absolute path, and exists. It is `nematocyte.job_subdir` inside
+    `nematocyte.output_dir`; in a single run of a program with the option
+    `flat_single_run`, it is `nematocyte.output_dir` itself. The config and
+    the overrides of the job are saved in it, under `.nematocyte/`.
+    `job()["num"]` is the number of the job: the jobs of a multirun are
+    numbered from 0, and a single run is job 0. `job()["log_level"]` is the level
+    of `logging` that `nematocyte.log` sets: `logging.DEBUG`, `logging.INFO`
+    or `logging.WARNING`, for `debug`, `info` and `warn`.
+
+    In the config, `${nematocyte:job_dir}` and `${nematocyte:job_num}` give
+    the same directory and number. The result is a new dict on every call,
+    which can be changed freely. Outside a run, such as after
+    `nematocyte.compose(...)`, this is an error.
     """
+    context = _context("job")
+    return _check.Job(
+        dir=context.directory,
+        num=context.job.number,
+        log_level=context.job.log_level,
+    )
+
+
+@deprecated('nematocyte.job_dir() is replaced by nematocyte.job()["dir"].')
+def job_dir() -> Path:
+    """Return the directory of the current job; replaced by `job()["dir"]`."""
     return _context("job_dir").directory
 
 
-@deprecated("nematocyte.output_dir() is renamed to nematocyte.job_dir().")
+@deprecated('nematocyte.output_dir() is replaced by nematocyte.job()["dir"].')
 def output_dir() -> Path:
-    """Return the directory of the current job; renamed to `job_dir`.
+    """Return the directory of the current job; replaced by `job()["dir"]`.
 
-    The name was confusing next to the setting `nematocyte.output_dir`,
-    which is the directory of the program start.
+    It was renamed to `job_dir` first: the name was confusing next to the
+    setting `nematocyte.output_dir`, which is the directory of the program
+    start.
     """
     return _context("output_dir").directory
 
@@ -321,35 +343,20 @@ def run_config() -> dict[str, JSONValue]:
     return cast("dict[str, JSONValue]", json.loads(config))
 
 
+@deprecated('nematocyte.job_num() is replaced by nematocyte.job()["num"].')
 def job_num() -> int:
-    """Return the number of the current job.
-
-    The jobs of a multirun are numbered from 0, and a single run is job 0.
-    The number is also the name of the job's directory, unless
-    `nematocyte.job_subdir` names it otherwise. In the config,
-    `${nematocyte:job_num}` gives the same number. Outside a run this is an
-    error.
-    """
+    """Return the number of the current job; replaced by `job()["num"]`."""
     return _context("job_num").job.number
 
-
-_LEVELS: dict[LogLevel, int] = {
-    "debug": logging.DEBUG,
-    "info": logging.INFO,
-    "warn": logging.WARNING,
-}
 
 LOG_FILE = "run.log"
 LOG_FORMAT = "[%(asctime)s][%(name)s][%(levelname)s] - %(message)s"
 
 
+@deprecated('nematocyte.log_level() is replaced by nematocyte.job()["log_level"].')
 def log_level() -> int:
-    """Return the level that `nematocyte.log` sets, as a level of `logging`.
-
-    `logging.DEBUG`, `logging.INFO` or `logging.WARNING`, for the values
-    `debug`, `info` and `warn`. Outside a run this is an error.
-    """
-    return _LEVELS[_context("log_level").job.log]
+    """Return the level of `logging` of the current job; replaced by `job()["log_level"]`."""
+    return _context("log_level").job.log_level
 
 
 def configure_logging(*, file: bool = True) -> None:
@@ -373,7 +380,7 @@ def configure_logging(*, file: bool = True) -> None:
             logging.FileHandler(context.directory / LOG_FILE, encoding="utf-8")
         )
     logging.basicConfig(
-        level=_LEVELS[context.job.log],
+        level=context.job.log_level,
         format=LOG_FORMAT,
         handlers=handlers,
         force=True,
@@ -408,7 +415,7 @@ def run_job(entry: Entry, job: Job, start: StartDir) -> Any:
 
 @contextmanager
 def _running(directory: Path, job: Job) -> Generator[None]:
-    """Make `job_dir()` and the other functions answer for this job."""
+    """Make `job()` and the other functions answer for this job."""
     global _current  # noqa: PLW0603
     previous = _current
     _current = _Context(directory, job)
@@ -470,12 +477,13 @@ def attached_job(entry: Entry) -> AttachedJob | None:
     if (
         not isinstance(info, dict)
         or not isinstance(info.get("num"), int)
-        or info.get("log") not in _LEVELS
+        or not _is_level(info.get("log_level"))
         or not isinstance(info.get("entry"), str)
     ):
         raise ConfigError(
             f"{where} But {info_path} does not describe a job: it has to hold "
-            '"num", "log" and "entry".'
+            '"num", "log_level" and "entry", with "log_level" one of '
+            f"{', '.join(str(level) for level in LEVELS.values())}."
         )
     if info["entry"] != _entry_name(entry):
         # A job of another program, which started this one.
@@ -488,9 +496,17 @@ def attached_job(entry: Entry) -> AttachedJob | None:
         overrides=[],
         config=json.dumps(config),
         directory=None,
-        log=info["log"],
+        log_level=info["log_level"],
     )
     return AttachedJob(directory, job)
+
+
+def _is_level(value: object) -> bool:
+    """Whether `value` is one of the levels that `nematocyte.log` can set.
+
+    Not a `bool` or a `float`, which compare equal to an `int`.
+    """
+    return type(value) is int and value in LEVELS.values()
 
 
 def _read_json(path: Path, where: str) -> Any:

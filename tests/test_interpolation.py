@@ -241,7 +241,7 @@ def run_values(args: list[str]) -> list[tuple[Config, Path, int]]:
 
     @nematocyte.main(Config, config_path=empty_config_dir())
     def main(config: Config) -> None:
-        seen.append((config, nematocyte.job_dir(), nematocyte.job_num()))
+        seen.append((config, nematocyte.job()["dir"], nematocyte.job()["num"]))
 
     main(args)
     return seen

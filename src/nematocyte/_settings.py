@@ -1,6 +1,7 @@
 """nematocyte's own settings, which live under the reserved key `nematocyte`."""
 
 from dataclasses import dataclass, field
+import logging
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -10,6 +11,7 @@ from ._schema import pick
 
 __all__ = [
     "BasicLauncher",
+    "LEVELS",
     "BasicSweeper",
     "Direction",
     "LogLevel",
@@ -192,6 +194,13 @@ class OptunaSweeper:
 
 type LogLevel = Literal["debug", "info", "warn"]
 
+LEVELS: dict[LogLevel, int] = {
+    "debug": logging.DEBUG,
+    "info": logging.INFO,
+    "warn": logging.WARNING,
+}
+"""The level of `logging` for each value of `nematocyte.log`."""
+
 
 @dataclass(kw_only=True)
 class Settings:
@@ -224,5 +233,5 @@ class Settings:
     log: LogLevel = field(
         default="info",
         doc="Level of log messages, for nematocyte.configure_logging() and "
-        "nematocyte.log_level().",
+        "nematocyte.job()['log_level'].",
     )

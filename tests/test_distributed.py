@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import json
+import logging
 import os
 from pathlib import Path
 import subprocess
@@ -42,10 +43,10 @@ def configs(tmp_path: Path) -> Path:
 def seen_in_job(config: Small) -> dict[str, Any]:
     return {
         "config": [config.seed, config.stamp],
-        "dir": nematocyte.job_dir(),
-        "num": nematocyte.job_num(),
+        "dir": nematocyte.job()["dir"],
+        "num": nematocyte.job()["num"],
         "run_config": nematocyte.run_config(),
-        "log": nematocyte.log_level(),
+        "log_level": nematocyte.job()["log_level"],
         "variable": os.environ.get(VARIABLE),
     }
 
@@ -116,7 +117,7 @@ def test_job_json(tmp_path: Path) -> None:
     assert info == {
         "dir": str(seen[0]["dir"]),
         "num": 0,
-        "log": "debug",
+        "log_level": logging.DEBUG,
         "entry": f"{__name__}:make_main.<locals>.main",
     }
 
@@ -315,6 +316,29 @@ def test_job_json_that_is_not_a_job_is_an_error(
     assert VARIABLE in error
 
 
+@pytest.mark.parametrize("level", ['"info"', "10.0", "true", "15", "null"])
+def test_job_json_with_a_level_that_is_not_one_is_an_error(
+    level: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seen: list[dict[str, Any]] = []
+    main = make_main(tmp_path, seen)
+    main([])
+    path = seen[0]["dir"] / ".nematocyte" / "job.json"
+    info = json.loads(path.read_text())
+    path.write_text(json.dumps({**info, "log_level": json.loads(level)}))
+    attach_to(seen[0]["dir"], monkeypatch)
+    with pytest.raises(SystemExit):
+        main([])
+    error = capsys.readouterr().err
+    assert str(path) in error
+    assert '"log_level"' in error
+    assert "10, 20, 30" in error
+    assert len(seen) == 1
+
+
 def test_config_that_does_not_fit_the_class_is_an_error(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -402,11 +426,11 @@ def main(config: Config) -> None:
     rank = int(os.environ.get("LOCAL_RANK", "0"))
     seen = {
         "config": [config.seed, config.stamp],
-        "dir": str(nematocyte.job_dir()),
-        "num": nematocyte.job_num(),
+        "dir": str(nematocyte.job()["dir"]),
+        "num": nematocyte.job()["num"],
         "run_config": nematocyte.run_config(),
     }
-    (nematocyte.job_dir() / f"rank{rank}.json").write_text(json.dumps(seen))
+    (nematocyte.job()["dir"] / f"rank{rank}.json").write_text(json.dumps(seen))
     if rank == 0:
         # What `_SubprocessScriptLauncher._call_children_scripts` does.
         env = os.environ.copy()

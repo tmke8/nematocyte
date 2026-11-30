@@ -474,7 +474,7 @@ def test_main_with_a_typeddict_root(tmp_path: Path) -> None:
 
     @nematocyte.main(Root, config_path=tmp_path)
     def main(config: Root) -> None:
-        seen.append((config, nematocyte.log_level()))
+        seen.append((config, nematocyte.job()["log_level"]))
 
     main(["seed=3", "opt.lr=0.1", "model=fcn", "nematocyte.log=debug"])
     assert seen == [({"seed": 3, "opt": {"lr": 0.1}, "model": Fcn()}, logging.DEBUG)]

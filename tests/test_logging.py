@@ -1,4 +1,4 @@
-"""`nematocyte.log`, `log_level` and `configure_logging` (`design/logging.md`)."""
+"""`nematocyte.log`, `job()["log_level"]` and `configure_logging` (`design/logging.md`)."""
 
 from collections.abc import Iterator
 import logging
@@ -33,7 +33,7 @@ def run(args: list[str], config_dir: Path | None = None) -> list[int]:
     @nematocyte.main(Config, config_path=config_dir or empty_config_dir())
     def main(config: Config) -> None:
         del config
-        levels.append(nematocyte.log_level())
+        levels.append(nematocyte.job()["log_level"])
 
     main(args)
     return levels
@@ -87,10 +87,9 @@ def test_log_level_other_than_the_three_is_an_error(
     assert "'debug', 'info' or 'warn'" in err
 
 
-@pytest.mark.parametrize("function", ["log_level", "configure_logging"])
-def test_outside_a_run_is_an_error(function: str) -> None:
-    with pytest.raises(ConfigError, match=f"nematocyte.{function}"):
-        getattr(nematocyte, function)()
+def test_outside_a_run_is_an_error() -> None:
+    with pytest.raises(ConfigError, match=r"nematocyte\.configure_logging"):
+        nematocyte.configure_logging()
 
 
 def test_help_shows_the_setting(capsys: pytest.CaptureFixture[str]) -> None:
@@ -112,7 +111,7 @@ def test_configure_logging_writes_to_stdout_and_to_a_file(
         log = logging.getLogger("train")
         log.debug("hidden")
         log.info("epoch %d", 1)
-        directories.append(nematocyte.job_dir())
+        directories.append(nematocyte.job()["dir"])
 
     main([])
     captured = capsys.readouterr()
@@ -166,7 +165,7 @@ def test_configure_logging_gives_each_job_its_own_file(
     def main(config: Config) -> None:
         nematocyte.configure_logging()
         logging.getLogger("train").info("seed %d", config.seed)
-        directories.append(nematocyte.job_dir())
+        directories.append(nematocyte.job()["dir"])
 
     main(["-m", "seed=1,2"])
     capsys.readouterr()
@@ -192,7 +191,7 @@ def test_further_rank_appends_to_the_same_run_log(
         logging.getLogger("train").info(
             "hello from rank %s", os.environ.get("LOCAL_RANK", "0")
         )
-        directories.append(nematocyte.job_dir())
+        directories.append(nematocyte.job()["dir"])
 
     main([])
     monkeypatch.setenv("NEMATOCYTE_JOB_DIR", str(directories[0]))

@@ -722,7 +722,7 @@ counterpart. See [outputs.md](design/outputs.md).
 
 `${nematocyte:job_dir}` and `${nematocyte:job_num}` replace
 `${hydra:runtime.output_dir}` and `${hydra:job.num}`, as
-`nematocyte.job_dir()` and `nematocyte.job_num()` replace
+`nematocyte.job()["dir"]` and `nematocyte.job()["num"]` replace
 `HydraConfig.get().runtime.output_dir` and `HydraConfig.get().job.num`
 in Python. Hydra composes a
 config that uses them with its compose API, and the error only comes when
@@ -768,7 +768,7 @@ program calls `nematocyte.configure_logging()`, and then:
 
 The setup cannot be changed from the config, as `hydra/job_logging` does. A
 program that sets up `logging` itself reads the level with
-`nematocyte.log_level()`. See [logging.md](design/logging.md).
+`nematocyte.job()["log_level"]`. See [logging.md](design/logging.md).
 
 ## Python API
 
@@ -801,9 +801,9 @@ There is no `HydraConfig.get()`. In its place:
 
 | Hydra | nematocyte |
 | --- | --- |
-| `HydraConfig.get().runtime.output_dir` | `nematocyte.job_dir()` |
-| `HydraConfig.get().job.num` | `nematocyte.job_num()` |
-| `HydraConfig.get().verbose` | `nematocyte.log_level()` |
+| `HydraConfig.get().runtime.output_dir` | `nematocyte.job()["dir"]` |
+| `HydraConfig.get().job.num` | `nematocyte.job()["num"]` |
+| `HydraConfig.get().verbose` | `nematocyte.job()["log_level"]` |
 
 The rest of Hydra's runtime information, such as the job's name, id and
 overrides, has no counterpart. See [api.md](design/api.md).

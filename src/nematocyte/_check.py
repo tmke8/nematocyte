@@ -5,26 +5,27 @@ from pathlib import Path
 from typing import Any, TypedDict
 
 from ._errors import ConfigError
-from ._settings import LogLevel
 
 __all__ = ["Check", "Job", "run_check"]
 
 
 class Job(TypedDict):
-    """The job that a config is checked for, as the `check` of the entry point gets it.
+    """A job: its directory, its number and its level of logging.
+
+    The `check` of the entry point gets it for the job that a config is
+    checked for, and `nematocyte.job()` returns it for the job that runs.
 
     In `--cfg` and in `nematocyte.Validator`, which run no job, these are
     the stand-ins that `${nematocyte:job_dir}` and `${nematocyte:job_num}`
     get there.
 
     Keys:
-        dir: The directory of the job, as an absolute path, as
-            `nematocyte.job_dir()` will return it. It does not exist yet
-            when the check runs.
-        num: The number of the job, as `nematocyte.job_num()` will return
-            it: `0` in a single run.
-        log: The value of `nematocyte.log`: `"debug"`, `"info"` or `"warn"`.
-            `nematocyte.log_level()` will return it as a level of `logging`.
+        dir: The directory of the job, as an absolute path. It does not
+            exist yet when the check runs.
+        num: The number of the job: `0` in a single run.
+        log_level: The level of `logging` that `nematocyte.log` sets:
+            `logging.DEBUG`, `logging.INFO` or `logging.WARNING`, for
+            `debug`, `info` and `warn`.
 
     The job's `.nematocyte/job.json` holds the same, with the directory as a
     string.
@@ -32,7 +33,7 @@ class Job(TypedDict):
 
     dir: Path
     num: int
-    log: LogLevel
+    log_level: int
 
 
 type Check = Callable[[Any, Job], None]

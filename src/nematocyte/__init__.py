@@ -14,9 +14,10 @@ from ._errors import SchemaError as SchemaError
 from ._json_form import to_dict as to_dict
 from ._options import Options as Options
 from ._run import configure_logging as configure_logging
-from ._run import job_dir as job_dir
-from ._run import job_num as job_num
-from ._run import log_level as log_level
+from ._run import job as job
+from ._run import job_dir as job_dir  # ty: ignore[deprecated]
+from ._run import job_num as job_num  # ty: ignore[deprecated]
+from ._run import log_level as log_level  # ty: ignore[deprecated]
 from ._run import output_dir as output_dir  # ty: ignore[deprecated]
 from ._run import run_config as run_config
 from ._schema import pick as pick
@@ -38,6 +39,7 @@ __all__ = [
     "compose",
     "configure_logging",
     "from_run_config",
+    "job",
     "job_dir",
     "job_num",
     "log_level",

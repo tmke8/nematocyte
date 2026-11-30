@@ -19,7 +19,7 @@ from ._options import Options, check_options
 from ._overrides import AddedConfig, Override, split_arguments
 from ._run import requested_start_dir, resolve_settings, warn_about_job_subdir
 from ._schema import RESERVED_KEY, SOME, Kind, class_fields, config_class
-from ._settings import Settings
+from ._settings import LEVELS, Settings
 from ._tree import Path as KeyPath
 from ._tree import root_fields
 
@@ -206,7 +206,11 @@ def _check_tree(
     instance = build(root, skip=RESERVED_KEY)
     subdir = None if arguments.flat else job_subdir_name(root, 0)
     directory = job_path(stand_in, subdir)
-    run_check(arguments.check, instance, Job(dir=directory, num=0, log=settings.log))
+    run_check(
+        arguments.check,
+        instance,
+        Job(dir=directory, num=0, log_level=LEVELS[settings.log]),
+    )
     if settings.sweeper.params is not None:
         where = relative.as_posix()
         check_params(
