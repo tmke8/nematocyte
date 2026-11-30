@@ -307,10 +307,13 @@ def _launch_slurm(
         [run.start] * len(jobs),
     )
     results: list[JobResult] = []
-    # The launching process waits for the whole array.
+    # The launching process waits for the whole array. A job with several
+    # tasks (`nodes` times `tasks_per_node`) runs the same job in every task;
+    # `results()` raises the error of any task, and the job's value is task
+    # 0's. `result()` would fail an assertion for such a job.
     for job, handle in zip(jobs, submitted, strict=True):
         try:
-            value = handle.result()
+            value = handle.results()[0]
         except Exception as exc:
             results.append(JobResult(job, error=exc))
         else:

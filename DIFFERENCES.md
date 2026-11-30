@@ -662,6 +662,14 @@ in the meantime; in Hydra it is. The config files are read once, so a later
 batch of Optuna trials is not affected by such edits either. See
 [multirun.md](design/multirun.md).
 
+### A job fails if any of its tasks fails
+
+A SLURM job with several tasks (`nodes` times `tasks_per_node`) runs the
+same job in every task. Its value is that of task 0, as in Hydra, but an
+exception in any task makes the job fail. Hydra only looks at task 0, so an
+exception in another task is lost when task 0 succeeds. See
+[multirun.md](design/multirun.md).
+
 ### nematocyte's settings cannot be swept
 
 `nematocyte.launcher=a,b` is an error. See
