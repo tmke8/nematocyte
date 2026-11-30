@@ -11,6 +11,7 @@ from typing import Any
 
 from ruamel.yaml import YAML
 
+from . import _check
 from ._build import build_with_json
 from ._check import run_check
 from ._compose import Composer
@@ -148,7 +149,8 @@ class Multirun:
             resolve(root, self.now, job=JobInfo(number, self.start.create))
             instance, config = build_with_json(root, skip=RESERVED_KEY)
             directory = job_path(self.start.create(), job_subdir_name(root, number))
-            run_check(self.entry.check, instance, directory, number)
+            info = _check.Job(dir=directory, num=number, log=self.settings.log)
+            run_check(self.entry.check, instance, info)
         except ConfigError as exc:
             shown = " ".join(
                 [a.text for a in self.added]

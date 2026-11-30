@@ -48,6 +48,7 @@ def test_directory_is_always_created(tmp_path: Path) -> None:
     internal = tmp_path / "outputs/2026-11-16/16-49-10/0/.nematocyte"
     assert sorted(path.name for path in internal.iterdir()) == [
         "config.json",
+        "job.json",
         "overrides.json",
     ]
 
@@ -105,6 +106,7 @@ def test_what_nematocyte_writes(tmp_path: Path) -> None:
     internal = tmp_path / "outputs/2026-11-16/16-49-10/0/.nematocyte"
     assert sorted(path.name for path in internal.iterdir()) == [
         "config.json",
+        "job.json",
         "overrides.json",
     ]
     config = json.loads((internal / "config.json").read_text())
@@ -471,6 +473,7 @@ def test_flat_single_run_has_no_subdirectory(flags: list[str], tmp_path: Path) -
     assert [path.name for path in start.iterdir()] == [".nematocyte"]
     assert sorted(path.name for path in (start / ".nematocyte").iterdir()) == [
         "config.json",
+        "job.json",
         "overrides.json",
     ]
 

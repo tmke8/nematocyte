@@ -180,6 +180,7 @@ def main_with_dict_options(config: Config) -> None:
 def check_config(config: Config, job: nematocyte.Job) -> None:
     assert_type(job["dir"], Path)
     assert_type(job["num"], int)
+    assert_type(job["log"], Literal["debug", "info", "warn"])
     if job["dir"].name != f"seed{config.seed}":
         raise ValueError("wrong directory")
 

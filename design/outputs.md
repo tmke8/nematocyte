@@ -58,6 +58,24 @@ has no subdirectory.
 Nothing in Hydra's source says why there are two roots. The last row is the
 one effect that was found.
 
+### What PyTorch Lightning does for more GPUs
+
+Read in Lightning 2.6.6, `strategies/launchers/subprocess_script.py`. With
+`strategy="ddp"` and the program started as `python main.py`, rank 0 starts
+one process for each further GPU, from inside `trainer.fit()`. Each runs the
+program's command line again (`[sys.executable, sys.argv[0], *sys.argv[1:]]`,
+or `-m` with the module), in the same working directory, with a copy of
+`os.environ` in which `LOCAL_RANK` is `1`, `2`, and so on.
+
+Each of these processes would go through Hydra from the start, and could get
+another directory, for example from `${now:...}`. So Lightning makes an
+exception for Hydra: if `HydraConfig` is initialized, it adds
+`hydra.run.dir=<the directory of rank 0>` and `hydra.output_subdir=null` to
+the command line of each process. That pins the directory and stops the
+processes from saving their config. The processes still compose the config
+again from the files. In a multirun, the command line still has `-m` and the
+sweep, and `hydra.run.dir` is not the directory of the job.
+
 ## Decided
 
 ### A run has an output directory, under one root
@@ -195,13 +213,22 @@ that changes it, `hydra.job.chdir`, is not implemented.
 
 ### What nematocyte writes
 
-When the directory of a job is created, two files are written into
+When the directory of a job is created, three files are written into
 `.nematocyte/`:
 
 | File | Content |
 | --- | --- |
 | `config.json` | The resolved config of the job, as `nematocyte.run_config()` returns it, with `_option_` for the groups ([api.md](api.md#the-config-of-a-run-as-plain-dicts)) |
 | `overrides.json` | The arguments of the job: the added configs (`+NAME`) in their order, then the overrides, including its values of the sweep |
+| `job.json` | What else the job needs, which is not in the config: `{"dir": "/…/outputs/2026-11-16/16-49-10/3", "num": 3, "log": "info", "entry": "__main__:main"}`. That is the `nematocyte.Job` that the check of the entry point got ([api.md](api.md#a-check-of-the-whole-config-and-its-job)), with the directory as a string, and the module and name of the decorated function |
+
+`job.json` is what the processes for more GPUs read
+([below](#the-processes-that-pytorch-lightning-starts-for-more-gpus)),
+together with `config.json`; they take the directory from the environment,
+not from `dir`. It also records the number of a job whose directory is
+named otherwise with `nematocyte.job_subdir`. `entry` is not in
+`nematocyte.Job`, since `Validator` and `validate_configs` call the check
+without a decorated function.
 
 The files are JSON, not YAML as in Hydra. The saved config is a record of
 what ran, not a config file: it cannot be passed back as a primary config,
@@ -333,6 +360,71 @@ outputs/2026-11-16/
 - On SLURM the directory has to be on a file system that the compute nodes
   share with the machine that submits, as in Hydra.
 
+### The processes that PyTorch Lightning starts for more GPUs
+
+The processes that Lightning starts for further GPUs
+([above](#what-pytorch-lightning-does-for-more-gpus)) take on the job of
+rank 0. They do not compose a config of their own:
+
+- **Rank 0 announces its job.** Once the directory of a job is created and
+  its files are written, and before the decorated function is called,
+  nematocyte sets `NEMATOCYTE_JOB_DIR` in `os.environ` to the directory, as
+  an absolute path. When the function returns or raises, the variable gets
+  its earlier value back, or is removed. In a multirun every job sets it
+  for itself.
+- **A process for a further GPU attaches to it.** At the start of the entry
+  point, before the command line is read, nematocyte looks for
+  `NEMATOCYTE_JOB_DIR` and a `LOCAL_RANK` above 0. If both are there, and the
+  `entry` in `job.json` names the decorated function of this program, the
+  process runs that job: it reads `config.json` and `job.json`, builds the
+  config object from them, and calls the function. `job_dir()`, `job_num()`,
+  `run_config()` and `log_level()` give what they give in rank 0.
+- **It does nothing else.** It does not read the command line, not even
+  `-m` and the sweep of a multirun, does not compose or resolve a config,
+  does not create a directory, does not call the check of the entry point
+  ([api.md](api.md#a-check-of-the-whole-config-and-its-job)), and writes no
+  file of its own. The config files are not read, so an edit to them after
+  rank 0 has started does not reach the process.
+- **A job that cannot be read is an error.** If the variable and the rank
+  are there, and the entry matches, but `config.json` or `job.json` is
+  missing or the config does not fit the class, that is a `ConfigError` that
+  names the file, the variable `NEMATOCYTE_JOB_DIR` and the class. The
+  process does not compose a config of its own instead, which would give it
+  another directory.
+- **Another program ignores the variable.** A nematocyte program that a job
+  starts as a subprocess inherits the variable. Without a `LOCAL_RANK` above
+  0, or with another `entry` in `job.json`, the variable is ignored, and the
+  program runs as it would without it.
+- `configure_logging()` in such a process appends to the same `run.log` as
+  rank 0 ([logging.md](logging.md)). A message that every rank logs is in
+  the file once for every rank.
+
+### Other ways to start the processes of a distributed run
+
+- **`torchrun`, and `srun` without submitit.** These start every rank
+  themselves, rank 0 among them, so no rank inherits the variable from
+  another. Every rank composes its own config and creates its own directory
+  of the program start, `16-49-10`, `16-49-10-2`, and so on. A process that
+  runs the entry point with `RANK`, `LOCAL_RANK` or `SLURM_PROCID` above 0,
+  and has no job to attach to, gives a `UserWarning` that says so, and
+  names the two ways that work: starting the program with `python main.py`
+  and letting Lightning start the other ranks, or the launcher
+  `submitit_slurm` with `tasks_per_node` ([multirun.md](multirun.md)).
+  It does not give the warning for `--help` and `--cfg`. Support for these
+  launchers would need the ranks to agree on one job before any of them has
+  composed one, and is not part of this design.
+- **The launcher `submitit_slurm` with several tasks.** Every task runs the
+  same job, which submitit unpickles in each of them, so their config and
+  directory are the same without attaching. Every task creates the
+  directory of the job and writes the missing files of `.nematocyte/`. The
+  files have the same content in every task, and are written atomically, so
+  it does not matter which task writes them.
+- **`torch.multiprocessing.spawn`, and Lightning's `strategy="ddp_spawn"`.**
+  The processes do not run the entry point; they unpickle a function and
+  call it. `nematocyte.job_dir()` and the other functions are an error in
+  them, as outside any run. A program passes the directory to such a
+  function as an argument.
+
 ### Details
 
 - `nematocyte.job_dir()` and `${nematocyte:job_dir}` give an absolute
@@ -340,7 +432,10 @@ outputs/2026-11-16/
 - The number that keeps a directory from being shared is also added to a
   directory that was set with `nematocyte.output_dir`.
 - A job that SLURM runs again, after a timeout, finds its directory and
-  uses it.
+  uses it. Each file of `.nematocyte/` is written only if it is not there
+  yet, so a first attempt that stopped while writing them is completed.
+- Each file of `.nematocyte/` is written to a temporary file next to it,
+  which is then renamed, so that no process can find it half-written.
 - `config.json` is written from the resolved tree, which is what `to_dict`
   gives, plus the values of `InitVar` fields; `run_config()` returns the
   same. A date is written as its ISO string, as the config was built from
@@ -363,3 +458,24 @@ shared, so that two runs started in the same second would write into the
 same place; and the directory of the program start, not of the job, which
 would need `nematocyte.job_subdir` as well, whose default is not in the tree
 either. `${nematocyte:job_dir}` gives the directory as it was created.
+
+### Composing again in the processes for more GPUs, with the directory pinned
+
+This is what Lightning does for Hydra. The config is still composed again
+from the files, so it can differ from that of rank 0, and in a multirun the
+command line starts the sweep again. Reading the job of rank 0 avoids both.
+
+### A file in a fixed place, to find the job of rank 0
+
+A process for a further GPU has to find the directory before it can read
+anything in it. A file in the working directory, or anywhere else that does
+not depend on the job, would be shared by two programs started there and by
+the jobs of a multirun. The environment is copied into the processes that
+one process starts, and into no other.
+
+### The whole job in the environment variable
+
+`NEMATOCYTE_JOB` with the directory, the number, the level and the entry as
+JSON would need no new file. `job.json` keeps the variable a plain path,
+which a program or a shell script can read, and records the number of the
+job in its directory.
