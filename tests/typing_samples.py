@@ -176,6 +176,32 @@ def main_with_dict_options(config: Config) -> None:
     del config
 
 
+# The check of the whole config gets the config and a `nematocyte.Job`.
+def check_config(config: Config, job: nematocyte.Job) -> None:
+    assert_type(job["dir"], Path)
+    assert_type(job["num"], int)
+    if job["dir"].name != f"seed{config.seed}":
+        raise ValueError("wrong directory")
+
+
+@nematocyte.main(Config, config_path="configs", check=check_config)
+def main_with_check(config: Config) -> None:
+    del config
+
+
+def check_another_class(config: Opt, job: nematocyte.Job) -> None:
+    del config, job
+
+
+def check_without_job(config: Config) -> None:
+    del config
+
+
+# A check of another class is an error, as is one that does not take the job.
+nematocyte.main(Config, config_path="configs", check=check_another_class)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.main(Config, config_path="configs", check=check_without_job)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.Job(dir=Path("x"))  # type: ignore[typeddict-item]  # pyright: ignore[reportCallIssue]  # ty: ignore[missing-typed-dict-key]
+
 # An unknown option, or a value of the wrong type, is an error.
 nematocyte.Options(reserve_output_dir=True)  # type: ignore[typeddict-unknown-key]  # pyright: ignore[reportCallIssue]  # ty: ignore[unknown-typed-dict-constructor-key]
 nematocyte.Options(existing_output_dir="fail")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
@@ -262,6 +288,21 @@ assert_type(
 assert_type(
     nematocyte.validate_configs(Config, "configs", added_configs={"presets/*"}),
     list[nematocyte.ValidationResult],
+)
+assert_type(
+    nematocyte.validate_configs(
+        Config,
+        "configs",
+        options=nematocyte.Options(flat_single_run=True),
+        check=check_config,
+    ),
+    list[nematocyte.ValidationResult],
+)
+assert_type(
+    nematocyte.Validator(
+        Config, "configs", options={"flat_single_run": True}, check=check_config
+    ).validate("a.yaml"),
+    nematocyte.ValidationResult,
 )
 
 # -- TypedDicts --------------------------------------------------------------------

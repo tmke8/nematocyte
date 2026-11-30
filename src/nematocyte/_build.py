@@ -16,7 +16,7 @@ from ._settings import Settings
 from ._tree import Node, format_path, unknown_key_message
 from ._types import type_text
 
-__all__ = ["build", "build_settings", "checked_json"]
+__all__ = ["build", "build_settings", "build_with_json"]
 
 
 def _value_fields(node: Node, skip: str | None) -> Iterator[tuple[Node, FieldInfo]]:
@@ -263,13 +263,13 @@ def build_settings(root: Node) -> Settings:
     return settings
 
 
-def checked_json(node: Node, *, skip: str | None = None) -> str:
-    """Build the instance for `node` as `build` does, and return the JSON text.
+def build_with_json(node: Node, *, skip: str | None = None) -> tuple[object, str]:
+    """Build the instance for `node` as `build` does; return it and the JSON text.
 
     The text is what pydantic validated, so validating it again with the
     adapter of the node's class gives the same instance, without the tree.
     """
-    return _build(node, skip)[1]
+    return _build(node, skip)
 
 
 def _build(node: Node, skip: str | None) -> tuple[object, str]:

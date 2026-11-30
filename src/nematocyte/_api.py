@@ -10,6 +10,7 @@ from typing import Any, Protocol, cast
 from typing_extensions import TypeForm
 
 from ._build import build
+from ._check import Job
 from ._cli import run_cli
 from ._compose import Composer
 from ._interpolation import resolve
@@ -54,6 +55,7 @@ def main[C](
     config_path: str | os.PathLike[str],
     config_name: str | None = None,
     options: Options | None = None,
+    check: Callable[[C, Job], None] | None = None,
 ) -> Callable[[Callable[[C], object]], EntryPoint]:
     """Turn a function that takes the config into the entry point of a program.
 
@@ -68,6 +70,13 @@ def main[C](
         options: How the program wants nematocyte to behave, such as
             `nematocyte.Options(existing_output_dir="error")`. A key that is
             left out takes its default.
+        check: A check of the whole config, with what it cannot see itself:
+            the directory and the number of the job, as a `nematocyte.Job`.
+            It is called once the config object is built, before the
+            directory of the job is created: for a single run, for each job
+            of a multirun, and for `--cfg`. An exception that it raises is
+            an error in the config, as one from a `__post_init__` is: the
+            run stops before any job runs, and leaves nothing behind.
 
     The return value of the function is the objective for a sweeper, and is
     ignored otherwise.
@@ -78,7 +87,7 @@ def main[C](
 
     def decorator(function: Callable[[C], object]) -> EntryPoint:
         directory = _defining_dir(function) / Path(config_path)
-        entry = Entry(function, cls, directory, config_name, checked)
+        entry = Entry(function, cls, directory, config_name, checked, check)
 
         @functools.wraps(function)
         def wrapper(args: Sequence[str] | None = None) -> None:

@@ -104,7 +104,9 @@ as in Hydra:
   that happens on the compute node.
 - A run whose config has an error leaves nothing behind: if the directory
   of the program start is still empty, it is removed again, with the
-  parent directories that were created for it.
+  parent directories that were created for it. A config that the check of
+  the entry point rejects ([api.md](api.md#a-check-of-the-whole-config-and-its-job))
+  is such an error.
 - `--help` and `--cfg` create nothing.
 
 An earlier version created a directory only when the program first asked for
@@ -307,13 +309,15 @@ outputs/2026-11-16/
   `nematocyte.job_subdir=null` counts as setting it.
 - It is a warning and not an error, unlike a launcher without
   `--multirun` ([multirun.md](multirun.md#a-launcher-without---multirun-is-an-error)),
-  because `validate_configs` does not know the options of the entry
-  point, and so cannot report a config file that sets
+  because `validate_configs` knows the options of the entry point only if
+  the test passes them ([validation.md](validation.md#details)), and
+  without them cannot report a config file that sets
   `nematocyte.job_subdir`: as an error, such a file would only be found
   when a single run fails. Ignoring the setting runs the job as asked,
   only in another directory.
 - `--cfg` without `--multirun` gives the same warning, and resolves
-  `${nematocyte:job_dir}` to the directory of the program start.
+  `${nematocyte:job_dir}` to the directory of the program start. So does
+  `validate_configs` with the options.
 - The single runs of such a program are one level above its multiruns, so
   one glob no longer finds both: `outputs/*/*/checkpoints/` finds the
   single runs, `outputs/*/*/*/checkpoints/` the jobs of the multiruns.

@@ -28,15 +28,16 @@ class Options(TypedDict, total=False):
     flat_single_run: bool
 
 
-def check_options(options: object) -> Options:
+def check_options(options: object, caller: str = "nematocyte.main()") -> Options:
     """Check the options given to the entry point, and return a copy.
 
     The checker of the caller has seen the type already; this is for code
-    that it did not see, such as a dict built at run time.
+    that it did not see, such as a dict built at run time. `caller` is what
+    the options were given to, for the messages.
     """
     if not isinstance(options, Mapping):
         raise TypeError(
-            f"The options of nematocyte.main() have to be a dict, "
+            f"The options of {caller} have to be a dict, "
             f"nematocyte.Options, not {type(options).__name__}."
         )
     hints = get_type_hints(Options)
@@ -44,8 +45,7 @@ def check_options(options: object) -> Options:
         if key not in hints:
             known = ", ".join(repr(name) for name in hints)
             raise TypeError(
-                f"Unknown option {key!r} in nematocyte.main(). "
-                f"The options are: {known}."
+                f"Unknown option {key!r} in {caller}. The options are: {known}."
             )
         hint = hints[key]
         if get_origin(hint) is Literal:
@@ -55,12 +55,12 @@ def check_options(options: object) -> Options:
             ):
                 choices = ", ".join(repr(choice) for choice in allowed)
                 raise TypeError(
-                    f"The option {key!r} of nematocyte.main() has to be one "
+                    f"The option {key!r} of {caller} has to be one "
                     f"of {choices}, not {value!r}."
                 )
         elif not isinstance(value, hint):
             raise TypeError(
-                f"The option {key!r} of nematocyte.main() has to be a "
+                f"The option {key!r} of {caller} has to be a "
                 f"{hint.__name__}, not {type(value).__name__}: {value!r}."
             )
     return cast("Options", dict(options))

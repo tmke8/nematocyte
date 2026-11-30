@@ -72,6 +72,62 @@ part of pydantic's `ConfigDict`.
   `TypeError` that names the key.
 - `compose` does not take options: it has no output directory.
 
+### A check of the whole config and its job
+
+```python
+def check(config: Config, job: nematocyte.Job) -> None:
+    if job["dir"].name != f"g{config.generation}":
+        raise ValueError(
+            f"the output directory {job['dir']} must be named "
+            f"'g{config.generation}', because the next generation looks for "
+            "the data of this one there"
+        )
+
+
+@nematocyte.main(
+    Config,
+    config_path="configs",
+    options=nematocyte.Options(flat_single_run=True),
+    check=check,
+)
+def main(config: Config) -> None: ...
+```
+
+`check` takes a function that checks the config together with what a
+`__post_init__` cannot see: the job it is for. It is a `__post_init__` for
+the whole composition, and is for a check that depends on the directory or
+the number of the job. Before it, such a check needed a field set to
+`${nematocyte:job_dir}`, a second copy of the directory, which a config
+file or an override could set to something else.
+
+- `nematocyte.Job` is a `TypedDict` with two keys, both required: `dir`,
+  the directory of the job as a `Path`, as `job_dir()` will return it, and
+  `num`, its number as an `int`, as `job_num()` will return it.
+- The check is typed as `Callable[[C, Job], None]`, with the `C` of the
+  config class, so a type checker verifies that it takes `Config`, as for
+  the function.
+- It is called once the config object of a job is built, every
+  `__post_init__` has run, and before the directory of the job is created:
+  for a single run, for each job of a multirun as the job is made
+  ([multirun.md](multirun.md)), and for `--cfg`, with the stand-ins of
+  [interpolation.md](interpolation.md#the-nematocyte-resolver). It is not
+  called again when the job builds its config object from the JSON, for
+  example on a SLURM node: the job and its directory are the same there.
+  `--help` builds nothing, and does not call it.
+- `job_dir()` and `job_num()` are still errors inside the check: no job is
+  running yet, and the directory may not exist. The check reads `job`.
+- An exception that it raises is an error in the config, as one that a
+  `__post_init__` raises: a `ValueError`, an `AssertionError` or a
+  `ConfigError` with its message, anything else with the name of its type
+  as well. The error names the function. The run stops before any job
+  runs, and leaves nothing behind
+  ([outputs.md](outputs.md#the-directories-are-always-created-as-in-hydra)).
+  In a multirun the error names the job, as other errors in its config do.
+- `Validator` and `validate_configs` take the same check, and the options
+  of the entry point, so that the stand-in directory has the layout of a
+  run of the program ([validation.md](validation.md#details)). `compose`
+  takes neither: there is no job.
+
 ### Composing without the command line
 
 ```python
@@ -282,6 +338,7 @@ members are named with pydantic's `Tag`; see [unions.md](unions.md).
 ```python
 nematocyte.validate_configs(Config, config_dir)
 nematocyte.Validator(Config, config_dir).validate(path)
+nematocyte.validate_configs(Config, config_dir, options=options, check=check)
 ```
 
 See [validation.md](validation.md).

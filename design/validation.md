@@ -196,6 +196,10 @@ This relies on a convention:
   field values.
 - Checks against the environment go where the work starts, such as the
   beginning of `run()`.
+- The same holds for the check of the entry point
+  ([api.md](api.md#a-check-of-the-whole-config-and-its-job)): the directory
+  and the number of the job follow from the config and the overrides, but
+  what is in the directory does not, and it does not exist yet.
 
 `Config` in `hydra-example` breaks the convention. It checks the GPU index
 against `torch.cuda.device_count()`, which gives a different answer on the
@@ -266,6 +270,22 @@ of a multirun, before any job is submitted ([multirun.md](multirun.md)).
   for `--cfg`: job `0`, and the directory that a run would get
   ([interpolation.md](interpolation.md#the-nematocyte-resolver)). Nothing is
   created. `nematocyte.job_subdir` is resolved for job `0` and checked.
+- `options` takes the options of the entry point, as `nematocyte.main`
+  takes them ([api.md](api.md#options-of-the-entry-point)), and they are
+  checked in the same way. Only `flat_single_run` changes what is checked:
+  with it, each file is checked as a single run of the program, so the
+  stand-in for `${nematocyte:job_dir}` is the directory of the program
+  start, and `nematocyte.job_subdir` is ignored, with the warning that the
+  run gives ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)).
+  `existing_output_dir` changes nothing, since nothing is created.
+- `check` takes the check of the entry point
+  ([api.md](api.md#a-check-of-the-whole-config-and-its-job)). It is called
+  for each tree that is built, with job `0` and the stand-in directory,
+  and what it rejects is the error of the file. A check that reads the
+  directory needs the options of the program, and the override of
+  `nematocyte.output_dir` that its runs have, such as
+  `overrides=["nematocyte.output_dir=runs/g${generation}"]`
+  ([above](#overrides-for-what-the-command-line-always-sets)).
 
 ## Rejected ideas
 

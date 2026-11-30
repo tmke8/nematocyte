@@ -11,10 +11,11 @@ from typing import Any
 
 from ruamel.yaml import YAML
 
-from ._build import checked_json
+from ._build import build_with_json
+from ._check import run_check
 from ._compose import Composer
 from ._errors import ConfigError
-from ._interpolation import JobInfo, job_subdir_name, resolve
+from ._interpolation import JobInfo, job_path, job_subdir_name, resolve
 from ._overrides import (
     AddedConfig,
     ChoiceSweep,
@@ -137,14 +138,17 @@ class Multirun:
     def make_job(self, number: int, assignments: Sequence[tuple[KeyPath, Any]]) -> Job:
         """Compose, resolve and check the config of one job.
 
-        The config object is built to check it, and then thrown away: the job
-        gets the JSON text that was validated and builds the object again.
+        The config object is built to check it, also with the check of the
+        entry point, and then thrown away: the job gets the JSON text that
+        was validated and builds the object again.
         """
         overrides = self.overrides_with(assignments)
         try:
             root = self.composer.compose(self.config_name, overrides, self.added)
             resolve(root, self.now, job=JobInfo(number, self.start.create))
-            config = checked_json(root, skip=RESERVED_KEY)
+            instance, config = build_with_json(root, skip=RESERVED_KEY)
+            directory = job_path(self.start.create(), job_subdir_name(root, number))
+            run_check(self.entry.check, instance, directory, number)
         except ConfigError as exc:
             shown = " ".join(
                 [a.text for a in self.added]

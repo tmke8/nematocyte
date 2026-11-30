@@ -1,6 +1,6 @@
 """Checking every config file, without running anything."""
 
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 import os
@@ -9,13 +9,15 @@ from typing import Any
 from typing_extensions import TypeForm
 
 from ._build import build
+from ._check import Check, Job, run_check
 from ._compose import Composer
 from ._errors import ConfigError
 from ._files import SUFFIXES
-from ._interpolation import JobInfo, resolve
+from ._interpolation import JobInfo, job_path, job_subdir_name, resolve
 from ._multirun import check_params, parse_params
+from ._options import Options, check_options
 from ._overrides import AddedConfig, Override, split_arguments
-from ._run import requested_start_dir, resolve_settings
+from ._run import requested_start_dir, resolve_settings, warn_about_job_subdir
 from ._schema import RESERVED_KEY, SOME, Kind, class_fields, config_class
 from ._settings import Settings
 from ._tree import Path as KeyPath
@@ -38,6 +40,10 @@ class _Arguments:
     added_configs: tuple[str, ...]
     """Globs for the primary configs that are checked as added configs
     (`+NAME`) on top of `config_name`, instead of as `--config-name`."""
+    flat: bool = False
+    """Whether a single run has no subdirectory: `flat_single_run`."""
+    check: Check | None = None
+    """The check of the entry point."""
 
 
 @dataclass(frozen=True)
@@ -191,11 +197,15 @@ def _check_tree(
     now = datetime.now()
     # nematocyte's own settings are always built: their classes are its own.
     settings = resolve_settings(root, now)
-    # As for --cfg, `${nematocyte:...}` gets job 0 and a stand-in directory,
-    # which is not created.
+    # As for --cfg, `${nematocyte:...}` gets job 0 of a single run and a
+    # stand-in directory, which is not created.
+    if arguments.flat:
+        warn_about_job_subdir(root)
     stand_in = requested_start_dir(settings, now).absolute()
-    resolve(root, now, job=JobInfo(0, lambda: stand_in))
-    build(root, skip=RESERVED_KEY)
+    resolve(root, now, job=JobInfo(0, lambda: stand_in, flat=arguments.flat))
+    instance = build(root, skip=RESERVED_KEY)
+    subdir = None if arguments.flat else job_subdir_name(root, 0)
+    run_check(arguments.check, instance, job_path(stand_in, subdir), 0)
     if settings.sweeper.params is not None:
         where = relative.as_posix()
         check_params(
@@ -277,6 +287,12 @@ class Validator:
             applied on top with `+NAME`, like `+presets/debug`. Such a file
             is checked on top of `config_name` instead of in its place, so
             it does not have to supply the fields without a default.
+        options: The options of the entry point, as `nematocyte.main` takes
+            them. Only `flat_single_run` matters here: with it, the stand-in
+            for `${nematocyte:job_dir}` is the directory of the program
+            start, as in a single run of the program.
+        check: The check of the entry point, as `nematocyte.main` takes it.
+            It gets job 0 and the stand-in directory, which is not created.
 
     Raises:
         SchemaError: If the config class is declared in an unsupported way.
@@ -293,12 +309,22 @@ class Validator:
         config_name: str | None = None,
         overrides: Sequence[str] = (),
         added_configs: Collection[str] = (),
+        options: Options | None = None,
+        check: Callable[[Any, Job], None] | None = None,
     ) -> None:
+        checked = check_options(
+            options if options is not None else {}, "nematocyte.Validator()"
+        )
         self._directory = Path(config_dir)
         self._composer = Composer(config_class(config_cls), self._directory, Settings)
         added, parsed = split_arguments(overrides)
         self._arguments = _Arguments(
-            config_name, tuple(added), tuple(parsed), tuple(added_configs)
+            config_name,
+            tuple(added),
+            tuple(parsed),
+            tuple(added_configs),
+            flat=checked.get("flat_single_run", False),
+            check=check,
         )
 
     def validate(self, path: str | os.PathLike[str]) -> ValidationResult:
@@ -325,6 +351,8 @@ def validate_configs(
     config_name: str | None = None,
     overrides: Sequence[str] = (),
     added_configs: Collection[str] = (),
+    options: Options | None = None,
+    check: Callable[[Any, Job], None] | None = None,
 ) -> list[ValidationResult]:
     """Check every config file in the config directory; one result per file.
 
@@ -340,6 +368,8 @@ def validate_configs(
         config_name=config_name,
         overrides=overrides,
         added_configs=added_configs,
+        options=options,
+        check=check,
     )
     files = sorted(
         path.relative_to(directory)

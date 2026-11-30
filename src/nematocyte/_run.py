@@ -8,12 +8,14 @@ import logging
 from pathlib import Path
 import sys
 from typing import Any, Literal, cast
+import warnings
 from warnings import deprecated
 
 from pydantic import ValidationError
 
 from ._build import build, build_settings
-from ._errors import ConfigError
+from ._check import Check
+from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
 from ._interpolation import job_path, resolve
 from ._options import Options
 from ._schema import RESERVED_KEY, class_adapter
@@ -36,6 +38,7 @@ __all__ = [
     "resolve_settings",
     "run_config",
     "run_job",
+    "warn_about_job_subdir",
 ]
 
 _INTERNAL_DIR = ".nematocyte"
@@ -52,6 +55,8 @@ class Entry:
     config_dir: Path
     config_name: str | None
     options: Options = field(default_factory=Options)
+    check: Check | None = None
+    """The check of the whole config and its job, run once it is built."""
 
 
 @dataclass(frozen=True)
@@ -168,6 +173,21 @@ def requested_start_dir(settings: Settings, now: datetime) -> Path:
     """The directory of the program start that the settings ask for."""
     requested = settings.output_dir
     return requested if requested is not None else default_start_dir(now)
+
+
+def warn_about_job_subdir(root: Node) -> None:
+    """In a flat single run, `nematocyte.job_subdir` is ignored, with a warning."""
+    settings = root.children[RESERVED_KEY]
+    if "job_subdir" in settings.values:
+        warnings.warn(
+            f"'{RESERVED_KEY}.job_subdir' is set in "
+            f"{settings.sources['job_subdir']}, but this program sets the "
+            f"option flat_single_run=True: a single run has no subdirectory, "
+            f"and its files are in '{RESERVED_KEY}.output_dir' itself. The "
+            f"setting is ignored; it is used with --multirun.",
+            DroppedValueWarning,
+            skip_file_prefixes=(PACKAGE_DIR,),
+        )
 
 
 def resolve_settings(root: Node, now: datetime) -> Settings:
