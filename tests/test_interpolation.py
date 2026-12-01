@@ -233,6 +233,18 @@ def test_interpolation_in_a_dataclass_default_is_not_resolved() -> None:
     assert nematocyte.compose(WithDefault).name == "${seed}"
 
 
+def test_reference_to_the_default_of_a_setting() -> None:
+    # The defaults of nematocyte's own settings are resolved, unlike the
+    # defaults of the program's classes.
+    at = datetime(2026, 11, 16, 16, 49, 10)
+    root = compose_tree(Config, overrides=["dm.root=${nematocyte.output_dir}/data"])
+    resolve(root, at)
+    assert root.children["dm"].values["root"] == "outputs/2026-11-16/16-49-10/data"
+    settings = root.children["nematocyte"]
+    assert settings.values["output_dir"] == "outputs/2026-11-16/16-49-10"
+    assert not settings.touched
+
+
 def test_reference_into_a_dict_value() -> None:
     config = nematocyte.compose(
         Root, overrides=["extra={res:64}", "model.hidden_dim=${extra.res}"]

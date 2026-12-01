@@ -34,6 +34,21 @@ against the type of the field it lands in, like any other value.
 named config is checked in the whole tree because it may refer to a value
 outside its own node ([validation.md](validation.md)).
 
+### The defaults of nematocyte's own settings are resolved
+
+A default of one of nematocyte's own settings, under the reserved key
+`nematocyte`, that has an interpolation is resolved like a value that was
+set. This is what makes the default of `nematocyte.output_dir`,
+`outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}`, a default of the field, and not a
+`None` that nematocyte replaces later: `${nematocyte.output_dir}` gives the
+directory that the setting asks for, at the same time as the directory that
+is created, and `--help` and `--cfg all` show the default as it is written.
+
+The defaults of the program's own classes are not resolved
+([below](#interpolation-strings-as-dataclass-defaults)). The settings are
+nematocyte's, so it knows which of their defaults have interpolations, and
+that their fields can hold them.
+
 ### `now` is computed once, also in a multirun
 
 The launching process fixes the time, and every job of a multirun gets the
@@ -133,7 +148,8 @@ formatted into text ([outputs.md](outputs.md#two-settings)).
 ### Interpolation strings as dataclass defaults
 
 `name: str = "${seed}"` is not resolved. Interpolation is a pass over the raw
-tree, and a dataclass default is not in it.
+tree, and a dataclass default is not in it. nematocyte's own settings are the
+exception ([above](#the-defaults-of-nematocytes-own-settings-are-resolved)).
 
 Supporting this would mean filling the raw tree with the defaults before
 resolving, and it only type-checks for `str` fields. Until then, the value can

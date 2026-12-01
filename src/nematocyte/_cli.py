@@ -20,7 +20,6 @@ from ._run import (
     attached_job,
     check_job,
     check_stand_in,
-    requested_start_dir,
     resolve_settings,
     run_attached,
     run_job,
@@ -66,9 +65,9 @@ def _require_multirun(root: Node) -> None:
             )
 
 
-def _start_dir(entry: Entry, settings: Settings, now: datetime) -> StartDir:
+def _start_dir(entry: Entry, settings: Settings) -> StartDir:
     return StartDir(
-        requested_start_dir(settings, now),
+        settings.output_dir,
         existing=entry.options.get("existing_output_dir", "number"),
     )
 
@@ -150,7 +149,7 @@ def _run(
     if flat:
         warn_about_job_subdir(root)
     settings = resolve_settings(root, now)
-    start = _start_dir(entry, settings, now)
+    start = _start_dir(entry, settings)
     # The directory is created before the config is resolved, since
     # `${nematocyte:job_dir}` needs its name. A config with an error
     # leaves nothing behind.
@@ -206,7 +205,7 @@ def _multirun(
         undeclared=frozenset(o.key for o in sweeps if o.undeclared),
         settings=settings,
         now=now,
-        start=_start_dir(entry, settings, now),
+        start=_start_dir(entry, settings),
         program=program,
     )
     run.start.create()
