@@ -253,7 +253,7 @@ def build(node: Node, *, skip: str | None = None) -> object:
     collected and reported together. `skip` names a field of `node` to
     leave out.
     """
-    return _build(node, skip)[0]
+    return build_with_json(node, skip=skip)[0]
 
 
 def build_settings(root: Node) -> Settings:
@@ -269,10 +269,6 @@ def build_with_json(node: Node, *, skip: str | None = None) -> tuple[object, str
     The text is what pydantic validated, so validating it again with the
     adapter of the node's class gives the same instance, without the tree.
     """
-    return _build(node, skip)
-
-
-def _build(node: Node, skip: str | None) -> tuple[object, str]:
     adapter = class_adapter(node.cls)
     # The node of a group names its option under `_option_`, from which
     # `nematocyte.pick` reads it. A value or a subconfig that is missing is

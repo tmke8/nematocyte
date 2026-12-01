@@ -1,6 +1,6 @@
 """The composed config, as a tree of nodes that mirrors the config classes."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import MISSING, dataclass
 import difflib
 import itertools
@@ -25,6 +25,7 @@ __all__ = [
     "Node",
     "Path",
     "Selection",
+    "did_you_mean",
     "format_path",
     "make_root",
     "nest",
@@ -43,6 +44,12 @@ _TEXT_TYPES: tuple[Any, ...] = (str, str | None)
 
 def format_path(path: Path) -> str:
     return ".".join(path)
+
+
+def did_you_mean(name: str, names: Sequence[str]) -> str:
+    """A line that suggests the name in `names` closest to `name`, if any is close."""
+    close = difflib.get_close_matches(name, names, n=1)
+    return f"\nDid you mean {close[0]!r}?" if close else ""
 
 
 def nest(path: Path, value: Any) -> Any:
@@ -515,10 +522,7 @@ def unknown_key_message(node: Node, name: str) -> str:
     names = [name for name in node.fields if name != RESERVED_KEY]
     message = f"{name!r} is not a field of {node.describe()}."
     if names:
-        message += f"\nAvailable fields: {', '.join(names)}"
-        close = difflib.get_close_matches(name, names, n=1)
-        if close:
-            message += f"\nDid you mean {close[0]!r}?"
+        message += f"\nAvailable fields: {', '.join(names)}{did_you_mean(name, names)}"
     else:
         message += f"\n{node.class_name} has no fields."
     return message

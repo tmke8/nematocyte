@@ -7,13 +7,10 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from . import _check
-from ._build import build, build_with_json
-from ._check import run_check
 from ._compose import Composer
 from ._errors import ConfigError
 from ._help import format_cfg, format_help
-from ._interpolation import JobInfo, job_path, job_subdir_name, resolve
+from ._interpolation import JobInfo
 from ._multirun import Multirun, run_multirun
 from ._overrides import AddedConfig, Override, split_arguments
 from ._run import (
@@ -21,6 +18,8 @@ from ._run import (
     Job,
     StartDir,
     attached_job,
+    check_job,
+    check_stand_in,
     requested_start_dir,
     resolve_settings,
     run_attached,
@@ -129,19 +128,7 @@ def _run(
         # The tree is printed with the interpolations as written. It is then
         # resolved, built and checked as in a normal run, to report any
         # error. The output directory is a stand-in, which is not created.
-        if flat:
-            warn_about_job_subdir(root)
-        settings = resolve_settings(root, now)
-        stand_in = requested_start_dir(settings, now).absolute()
-        resolve(root, now, job=JobInfo(0, lambda: stand_in, flat=flat))
-        instance = build(root, skip=RESERVED_KEY)
-        subdir = None if flat else job_subdir_name(root, 0)
-        directory = job_path(stand_in, subdir)
-        run_check(
-            entry.check,
-            instance,
-            _check.Job(dir=directory, num=0, log_level=LEVELS[settings.log]),
-        )
+        check_stand_in(root, now, entry.check, flat=flat)
         return 0
 
     warn_about_rank_without_job()
@@ -169,14 +156,12 @@ def _run(
     # leaves nothing behind.
     start.create()
     try:
-        resolve(root, now, job=JobInfo(0, start.create, flat=flat))
-        instance, config = build_with_json(root, skip=RESERVED_KEY)
-        subdir = None if flat else job_subdir_name(root, 0)
-        directory = job_path(start.create(), subdir)
-        run_check(
+        config, subdir = check_job(
+            root,
+            now,
             entry.check,
-            instance,
-            _check.Job(dir=directory, num=0, log_level=LEVELS[settings.log]),
+            JobInfo(0, start.create, flat=flat),
+            LEVELS[settings.log],
         )
     except ConfigError:
         start.discard()

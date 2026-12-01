@@ -8,18 +8,16 @@ from pathlib import Path
 from typing import Any
 from typing_extensions import TypeForm
 
-from ._build import build
-from ._check import Check, Job, run_check
+from ._check import Check, Job
 from ._compose import Composer
 from ._errors import ConfigError
 from ._files import SUFFIXES
-from ._interpolation import JobInfo, job_path, job_subdir_name, resolve
 from ._multirun import check_params, parse_params
 from ._options import Options, check_options
 from ._overrides import AddedConfig, Override, split_arguments
-from ._run import requested_start_dir, resolve_settings, warn_about_job_subdir
-from ._schema import RESERVED_KEY, SOME, Kind, class_fields, config_class
-from ._settings import LEVELS, Settings
+from ._run import check_stand_in
+from ._schema import SOME, Kind, class_fields, config_class
+from ._settings import Settings
 from ._tree import Path as KeyPath
 from ._tree import root_fields
 
@@ -194,22 +192,11 @@ def _check_tree(
         [*([added] if added is not None else []), *arguments.added],
         warn=not selections,
     )
-    now = datetime.now()
-    # nematocyte's own settings are always built: their classes are its own.
-    settings = resolve_settings(root, now)
     # As for --cfg, `${nematocyte:...}` gets job 0 of a single run and a
-    # stand-in directory, which is not created.
-    if arguments.flat:
-        warn_about_job_subdir(root)
-    stand_in = requested_start_dir(settings, now).absolute()
-    resolve(root, now, job=JobInfo(0, lambda: stand_in, flat=arguments.flat))
-    instance = build(root, skip=RESERVED_KEY)
-    subdir = None if arguments.flat else job_subdir_name(root, 0)
-    directory = job_path(stand_in, subdir)
-    run_check(
-        arguments.check,
-        instance,
-        Job(dir=directory, num=0, log_level=LEVELS[settings.log]),
+    # stand-in directory, which is not created. nematocyte's own settings are
+    # always built: their classes are its own.
+    settings = check_stand_in(
+        root, datetime.now(), arguments.check, flat=arguments.flat
     )
     if settings.sweeper.params is not None:
         where = relative.as_posix()

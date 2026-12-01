@@ -3,7 +3,6 @@
 from collections.abc import Collection, Iterator, Mapping, Sequence
 import dataclasses
 from dataclasses import MISSING, dataclass
-import difflib
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, cast
 import warnings
@@ -41,6 +40,7 @@ from ._schema import (
 from ._tree import (
     Node,
     Selection,
+    did_you_mean,
     format_path,
     make_root,
     nest,
@@ -89,11 +89,6 @@ def _is_file_name(name: str) -> bool:
         and PurePosixPath(name).name == name
         and PureWindowsPath(name).name == name
     )
-
-
-def _did_you_mean(name: str, names: Sequence[str]) -> str:
-    close = difflib.get_close_matches(name, names, n=1)
-    return f"\nDid you mean {close[0]!r}?" if close else ""
 
 
 class Composer:
@@ -514,7 +509,7 @@ class Composer:
                 source,
                 f"There is no primary config called {name!r} in "
                 f"{self.config_dir}.{listing}{dotted}"
-                f"{_did_you_mean(clean, available)}",
+                f"{did_you_mean(clean, available)}",
             )
         return found
 
@@ -989,7 +984,7 @@ class Composer:
             raise _error(
                 source,
                 f"{format_path(path)!r} has no {kind} called {name!r}."
-                f"{self._available(path, info)}{_did_you_mean(name, candidates)}",
+                f"{self._available(path, info)}{did_you_mean(name, candidates)}",
             )
         if file_path in chain:
             raise _error(

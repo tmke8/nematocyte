@@ -17,10 +17,10 @@ from warnings import deprecated
 from pydantic import ValidationError
 
 from . import _check
-from ._build import build, build_settings
-from ._check import Check
+from ._build import build, build_settings, build_with_json
+from ._check import Check, run_check
 from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
-from ._interpolation import job_path, resolve
+from ._interpolation import JobInfo, job_path, job_subdir_name, resolve
 from ._options import Options
 from ._schema import RESERVED_KEY, class_adapter
 from ._settings import LEVELS, Settings
@@ -35,6 +35,8 @@ __all__ = [
     "JobResult",
     "StartDir",
     "attached_job",
+    "check_job",
+    "check_stand_in",
     "configure_logging",
     "job",
     "job_dir",
@@ -213,6 +215,44 @@ def resolve_settings(root: Node, now: datetime) -> Settings:
     """
     resolve(root, now, only=root.children[RESERVED_KEY])
     return build_settings(root)
+
+
+def check_job(
+    root: Node, now: datetime, check: Check | None, job: JobInfo, log_level: int
+) -> tuple[str, str | None]:
+    """Resolve the tree for a job, build its config object, and run the check.
+
+    Return the JSON text that was validated, and the name of the job's
+    directory: `None` with `job.flat`. The config object is thrown away; the
+    job builds it again from the text.
+    """
+    resolve(root, now, job=job)
+    instance, config = build_with_json(root, skip=RESERVED_KEY)
+    subdir = None if job.flat else job_subdir_name(root, job.number)
+    directory = job_path(job.start(), subdir)
+    run_check(
+        check, instance, _check.Job(dir=directory, num=job.number, log_level=log_level)
+    )
+    return config, subdir
+
+
+def check_stand_in(
+    root: Node, now: datetime, check: Check | None, *, flat: bool
+) -> Settings:
+    """Resolve, build and check the tree as a single run would, without a run.
+
+    For `--cfg` and the validator: `${nematocyte:...}` gets job 0, and a
+    stand-in for the directory of the program start, which is not created.
+    Return nematocyte's own settings.
+    """
+    if flat:
+        warn_about_job_subdir(root)
+    settings = resolve_settings(root, now)
+    stand_in = requested_start_dir(settings, now).absolute()
+    check_job(
+        root, now, check, JobInfo(0, lambda: stand_in, flat=flat), LEVELS[settings.log]
+    )
+    return settings
 
 
 @dataclass(frozen=True)
