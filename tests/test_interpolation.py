@@ -467,6 +467,24 @@ def test_compose_leaves_job_subdir_alone() -> None:
 
 
 @pytest.mark.parametrize(
+    "override",
+    [
+        "nematocyte.output_dir=${nope}",
+        "nematocyte.output_dir=runs/${nematocyte:job_num}",
+        "nematocyte.output_dir=${nematocyte.output_dir}",
+    ],
+)
+def test_compose_does_not_resolve_the_settings(override: str) -> None:
+    # The config cannot refer to the settings, so compose leaves them alone;
+    # a run, --cfg and the validator find the error.
+    config = nematocyte.compose(Config, overrides=[override, "wandb.group=g${seed}"])
+    assert config.wandb.group == "g42"
+    root = compose_tree(Config, overrides=[override])
+    with pytest.raises(ConfigError, match="'nematocyte.output_dir'"):
+        resolve(root, datetime(2026, 11, 16, 16, 49, 10))
+
+
+@pytest.mark.parametrize(
     "args",
     [
         ["nematocyte.output_dir=runs/${nematocyte:job_num}"],

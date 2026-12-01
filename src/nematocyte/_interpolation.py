@@ -77,7 +77,8 @@ class _Resolver:
         self.done: set[tuple[int, str]] = set()
         self.active: list[tuple[int, str, str, KeyPath]] = []
 
-    def resolve_all(self, node: Node) -> None:
+    def resolve_all(self, node: Node, *, skip: str | None = None) -> None:
+        """Resolve every value under `node`, except under its child `skip`."""
         for name in list(node.values):
             if (self.job is None or self.job.flat) and (
                 *node.path,
@@ -87,8 +88,9 @@ class _Resolver:
                 # that has subdirectories.
                 continue
             self.resolved_value(node, name)
-        for child in node.children.values():
-            self.resolve_all(child)
+        for name, child in node.children.items():
+            if name != skip:
+                self.resolve_all(child)
 
     def resolved_value(self, node: Node, name: str) -> Any:
         """Resolve the value that was set for `name`, in place."""
@@ -340,19 +342,30 @@ def _check_job_subdir(name: str) -> None:
 
 
 def resolve(
-    root: Node, now: datetime, *, job: JobInfo | None = None, only: Node | None = None
+    root: Node,
+    now: datetime,
+    *,
+    job: JobInfo | None = None,
+    only: Node | None = None,
+    settings: bool = True,
 ) -> None:
     """Resolve every interpolation in the tree, in place.
 
     This runs after all files are merged and all overrides are applied, and
     before any value is validated. With `only`, just the values under that
-    node are resolved, and the values that they refer to.
+    node are resolved, and the values that they refer to. With
+    `settings=False`, as in `compose`, nematocyte's own settings are left
+    as they are: the config cannot refer to them, so it does not need them.
 
     `job` is what `${nematocyte:...}` refers to. Without it, as in
     `compose`, those are an error, and `nematocyte.job_subdir` is left as it is.
     """
+    resolver = _Resolver(root, now, job)
+    if not settings:
+        resolver.resolve_all(root, skip=RESERVED_KEY)
+        return
     _take_setting_defaults(root)
-    _Resolver(root, now, job).resolve_all(root if only is None else only)
+    resolver.resolve_all(root if only is None else only)
 
 
 def _take_setting_defaults(root: Node) -> None:

@@ -124,7 +124,7 @@ def compose[C](
     composer = Composer(config_class(config_cls), directory, Settings)
     added, parsed = split_arguments(overrides)
     root = composer.compose(config_name, parsed, added)
-    resolve(root, datetime.now())
+    resolve(root, datetime.now(), settings=False)
     return cast("C", build(root, skip=RESERVED_KEY))
 
 
