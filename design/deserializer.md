@@ -136,9 +136,10 @@ Costs of this approach, to be aware of:
   reported if the class opts in; see [Unknown keys](#unknown-keys).
 - pydantic runs the constructors as it validates, so they cannot be
   skipped ([validation.md](validation.md#skipping-the-constructors)).
-- A number is rejected for a `str` field, in config files and on the command
-  line alike, and has to be quoted. See [cli.md](cli.md) for why this is not
-  relaxed.
+- A float or a bool is rejected for a `str` field, in config files and on
+  the command line alike, and has to be quoted. An int is converted to text
+  for a field typed `str` or `str | None`; see
+  [cli.md](cli.md#values-are-typed-by-the-grammar-as-in-a-yaml-file).
 
 nematocyte used to call pydantic once per field instead; see
 [Rejected ideas](#validating-each-field-on-its-own).

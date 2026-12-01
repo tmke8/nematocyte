@@ -743,9 +743,13 @@ def test_job_subdir_has_to_be_a_single_name(
     assert not (tmp_path / "outputs").exists()
 
 
+def test_job_subdir_takes_an_int_as_text() -> None:
+    assert names_of_jobs(["nematocyte.job_subdir=5"]) == ["5"]
+
+
 def test_job_subdir_has_to_be_a_string(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
-        names_of_jobs(["nematocyte.job_subdir=5"])
+        names_of_jobs(["nematocyte.job_subdir=1.5"])
     err = capsys.readouterr().err
     assert "job_subdir" in err
     assert "string" in err

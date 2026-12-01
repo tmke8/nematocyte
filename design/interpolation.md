@@ -96,11 +96,15 @@ a run.
 
 A value that is exactly one interpolation takes the value of its target,
 with its type. That value is then checked against the field it lands in,
-as strictly as any other value. With `lr: float` and `group: str`:
+as any other value, so an int for a field typed `str` or `str | None` is
+converted to text ([cli.md](cli.md#values-are-typed-by-the-grammar-as-in-a-yaml-file)),
+and everything else is checked strictly. With `seed: int`, `lr: float` and
+`group: str`:
 
 | Value of `group` | Result |
 | --- | --- |
 | `lr-${lr}`, `${lr}-` | `'lr-0.001'`, `'0.001-'`: formatted into the text |
+| `${seed}` | `'42'`: an int for a text field |
 | `${lr}` | Error: `0.001` is not a string |
 | `'${lr}'` | The same error: the quotes only make the text `${lr}` a string, and it is still a single interpolation |
 

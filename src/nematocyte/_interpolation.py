@@ -329,5 +329,7 @@ def job_path(start: Path, subdir: str | None) -> Path:
 
 def job_subdir_name(root: Node, number: int) -> str:
     """The name of the directory of a job, from its resolved tree."""
-    value = root.children[RESERVED_KEY].values.get(_JOB_SUBDIR[1])
+    settings = root.children[RESERVED_KEY]
+    # As it goes to pydantic, so that an int is the name it becomes.
+    value = settings.value_as_built(settings.fields[_JOB_SUBDIR[1]])
     return value if isinstance(value, str) else str(number)

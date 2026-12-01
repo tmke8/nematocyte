@@ -162,8 +162,10 @@ python main.py -m 'nematocyte.job_subdir=${nematocyte:job_num}-lr${opt.lr}' opt.
   cannot refer to `${nematocyte:job_dir}`, which is built from it.
 - It is always a string. Its interpolations are formatted into the text
   even when the value is a single one, so `${nematocyte:job_num}` gives
-  the name `3`, and not the number. As for any string field, a value that
-  is not a string, such as `nematocyte.job_subdir=5`, is an error.
+  the name `3`, and not the number. As for any string field, an int is
+  converted to text (`nematocyte.job_subdir=5` is the name `5`), and any
+  other value that is not a string, such as `nematocyte.job_subdir=1.5`, is
+  an error.
 - It is a single name: a `/` in it is an error, so that every job stays at
   the same depth. So is a name that is empty or starts with `.`, which
   includes `.` and `..`: the glob above does not find a hidden directory,

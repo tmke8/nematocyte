@@ -230,13 +230,13 @@ python main.py wandb.mode=offline
 ### Values on the command line
 Values on the command line are read like values in a YAML file: `123` is an integer, `1.5` is a float, `true` is a boolean and `null` is `None`. Anything else is a string.
 
-If you want a string that looks like a number, you have to quote it, just as in YAML. `wandb.name` is a string, so this is an error:
+An integer for a string field becomes text, so `python main.py wandb.name=123` names the run `123`. Any other string that looks like a number or a boolean has to be quoted, just as in YAML. `wandb.name` is a string, so this is an error:
 ```bash
-python main.py wandb.name=123
+python main.py wandb.name=1.50
 ```
 Your shell removes quotes before the program sees them, so the quotes themselves have to be protected:
 ```bash
-python main.py "wandb.name='123'"
+python main.py "wandb.name='1.50'"
 ```
 
 Lists and dictionaries are written with brackets and braces:

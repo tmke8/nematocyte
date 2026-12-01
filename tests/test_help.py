@@ -310,7 +310,7 @@ gpu: -1
 def test_cfg_is_valid_yaml(config_dir: Path) -> None:
     write_files(config_dir, {})
     overrides = (
-        "wandb.name='123'",
+        "wandb.name=123",
         "wandb.tags=[a,b]",
         "opt.optimizer_kwargs={eps:1e-8}",
         "dm.label_map={1:2}",

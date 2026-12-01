@@ -37,6 +37,9 @@ __all__ = [
 
 type Path = tuple[str, ...]
 
+_TEXT_TYPES: tuple[Any, ...] = (str, str | None)
+"""The types of the fields that an int is converted to text for (design/cli.md)."""
+
 
 def format_path(path: Path) -> str:
     return ".".join(path)
@@ -239,6 +242,17 @@ class Node:
             return self.values[info.name]
         return to_json_form(self.default_value(info))
 
+    def value_as_built(self, info: FieldInfo) -> Any:
+        """`value`, as it goes to pydantic: an int for a text field becomes text.
+
+        Only a field typed `str` or `str | None` counts, and only an int; a
+        float or a bool is left to pydantic, which rejects it.
+        """
+        value = self.value(info)
+        if type(value) is int and info.annotation in _TEXT_TYPES:
+            return str(value)
+        return value
+
     def set_value(self, name: str, value: Any, source: str) -> None:
         """Set a value, which replaces what was set before.
 
@@ -309,7 +323,7 @@ class Node:
             result[OPTION_KEY] = self.option
         for info in self.fields.values():
             if info.kind is Kind.VALUE:
-                value = self.value(info)
+                value = self.value_as_built(info)
                 if value is not MISSING:
                     result[info.name] = value
             elif info.name in self.children:

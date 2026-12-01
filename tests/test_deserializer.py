@@ -48,6 +48,8 @@ class Types:
     f: float = 0.0
     b: bool = False
     s: str = ""
+    opt_s: str | None = None
+    tagged_s: Annotated[str, Field(min_length=1)] = "x"
     p: Path = Path()
     lit: Literal["a", "b"] = "a"
     opt_i: int | None = None
@@ -73,6 +75,11 @@ class Types:
         ("s=run1", "s", "run1"),
         ("opt_i=null", "opt_i", None),
         ("s='123'", "s", "123"),
+        # An int for a text field becomes text (design/cli.md).
+        ("s=123", "s", "123"),
+        ("s=-7", "s", "-7"),
+        ("opt_s=123", "opt_s", "123"),
+        ("opt_s=null", "opt_s", None),
         ("strs=[a,'1']", "strs", ["a", "1"]),
         ("p=/srv/data", "p", Path("/srv/data")),
         ("int_map={1:2}", "int_map", {1: 2}),
@@ -104,8 +111,12 @@ def test_accepted_values(override: str, name: str, expected: Any) -> None:
     ("override", "fragment"),
     [
         ("i=1.5", "integer"),
-        ("s=123", "string"),
+        ("s=1.50", "string"),
+        ("s=true", "string"),
+        ("opt_s=1.5", "string"),
+        # Only a field typed `str` or `str | None` converts an int.
         ("strs=[a,1]", "string"),
+        ("tagged_s=123", "string"),
         ("i=abc", "integer"),
         ("lit=c", "'a' or 'b'"),
         ("color=RED", "red"),
@@ -136,10 +147,30 @@ def test_rejected_values(override: str, fragment: str) -> None:
 
 def test_error_for_number_as_string_explains_the_quoting() -> None:
     with pytest.raises(ConfigError) as excinfo:
-        nematocyte.compose(Config, overrides=["wandb.name=123"])
+        nematocyte.compose(Config, overrides=["wandb.name=1.50"])
     message = str(excinfo.value)
     assert "wandb.name" in message
-    assert "\"wandb.name='123'\"" in message
+    assert "\"wandb.name='1.5'\"" in message
+
+
+def test_int_for_a_text_field_in_a_config_file(tmp_path: Path) -> None:
+    directory = tmp_path / "c"
+    directory.mkdir()
+    (directory / "primary.yaml").write_text("wandb:\n  name: 123\n", encoding="utf-8")
+    config = nematocyte.compose(Config, directory, config_name="primary")
+    assert config.wandb.name == "123"
+
+
+def test_float_for_a_text_field_in_a_config_file(tmp_path: Path) -> None:
+    directory = tmp_path / "c"
+    directory.mkdir()
+    (directory / "primary.yaml").write_text("wandb:\n  name: 3.10\n", encoding="utf-8")
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Config, directory, config_name="primary")
+    message = str(excinfo.value)
+    assert "wandb.name" in message
+    assert "primary.yaml" in message
+    assert "Wandb.name" in message
 
 
 def test_error_for_invalid_value_includes_the_doc() -> None:

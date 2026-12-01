@@ -45,19 +45,22 @@ class Color(enum.StrEnum):
 For a fixed set of strings, a `Literal["red", "blue"]` works as well, and
 needs no class.
 
-### A number is not a string
+### A float or a bool is not a string
 
-A number given for a `str` field is an error, in a config file and on the
-command line alike. OmegaConf converts it.
+A float or a bool given for a `str` field is an error, in a config file and
+on the command line alike. OmegaConf converts it. An int is converted, as in
+Hydra, but only for a field typed `str` or `str | None`, and not inside a
+list or a union such as `int | str`.
 
 | Written, for `name: str \| None` | Hydra | nematocyte |
 | --- | --- | --- |
-| `wandb.name=123` | `'123'` | Error |
-| `wandb.name='123'` | `'123'` | `'123'` |
+| `wandb.name=123` | `'123'` | `'123'` |
 | `wandb.name=1.50` | `'1.5'` | Error |
+| `wandb.name='1.50'` | `'1.50'` | `'1.50'` |
+| `wandb.name=true` | `'True'` | Error |
 
 The shell removes the quotes, so on the command line they have to be
-protected: `"wandb.name='123'"`. See [cli.md](design/cli.md).
+protected: `"wandb.name='1.50'"`. See [cli.md](design/cli.md).
 
 ### A string is not a number or a bool
 
@@ -606,10 +609,13 @@ nematocyte computes the time once, for all jobs. See
 
 OmegaConf converts the value of an interpolation to the type of the field
 it lands in. nematocyte does not: a value that is exactly one interpolation
-is checked with the type of its target. With `lr: float` and `group: str`:
+is checked with the type of its target, and only an int for a text field is
+converted, as it is for any value. With `seed: int`, `lr: float` and
+`group: str`:
 
 | Value of `group` | Hydra | nematocyte |
 | --- | --- | --- |
+| `${seed}` | `'42'` | `'42'` |
 | `${lr}` | `'0.001'` | Error |
 | `lr-${lr}` | `'lr-0.001'` | `'lr-0.001'` |
 

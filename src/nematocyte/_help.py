@@ -37,7 +37,7 @@ def _terminal_width() -> int:
 
 
 def _value_text(node: Node, info: FieldInfo) -> str:
-    value = node.value(info)
+    value = node.value_as_built(info)
     if value is MISSING:
         return _REQUIRED if info.required else ""
     return format_value(value)
@@ -234,7 +234,7 @@ def _cfg_node(
             lines += _comment(
                 f"{doc} ({type_text(info.annotation)})".strip(), indent, width
             )
-            value = node.value(info)
+            value = node.value_as_built(info)
             if value is MISSING and not info.required:
                 lines.append(f"{indent}# {info.name}: not set")
             elif value is MISSING:

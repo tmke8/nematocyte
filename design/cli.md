@@ -379,6 +379,18 @@ The value the grammar produces is what pydantic receives. `123` is an `int`
 and `1.50` is a `float`; to get a string, quote it. This is the same rule as
 in a config file, so there is one thing to remember.
 
+One exception: an int for a field typed `str` or `str | None` is converted
+to text before the tree goes to pydantic, in a config file, an override and
+an interpolation alike, so `wandb.name=123` works without quotes. An int
+becomes the same text whichever way it was written, apart from YAML's other
+spellings of an int (`0x1F` is `'31'`). A float does not survive the round
+trip (`3.10` would become `'3.1'`), and `True` as text is a surprise, so
+both stay errors. Only those two types count: in `list[str]`, `int | str` or
+`Annotated[str, ...]` the int goes to pydantic as it is, so nematocyte does
+not have to repeat pydantic's rules for nested types and unions.
+(pydantic's own `coerce_numbers_to_str` cannot do this: it is off in strict
+mode, and it covers floats as well.)
+
 Tested against pydantic's strict mode on JSON input
 ([deserializer.md](deserializer.md#strict-validation-through-json)):
 
@@ -389,8 +401,9 @@ Tested against pydantic's strict mode on JSON input
 | `flag=true` | `bool` | `True` |
 | `wandb.name=run1` | `str \| None` | `'run1'` |
 | `wandb.name=null` | `str \| None` | `None` |
-| `wandb.name=123` | `str \| None` | rejected: "Input should be a valid string" |
-| `wandb.name='123'` | `str \| None` | `'123'` |
+| `wandb.name=123` | `str \| None` | `'123'`, converted by nematocyte |
+| `wandb.name=1.50` | `str \| None` | rejected: "Input should be a valid string" |
+| `wandb.name='1.50'` | `str \| None` | `'1.50'` |
 | `wandb.tags=[a,1]` | `list[str] \| None` | rejected; `[a,'1']` works |
 | `dm.root=/srv/data` | `Path` | `Path('/srv/data')` |
 | `dm.label_map={1:2}` | `dict[int, int] \| None` | `{1: 2}` |
@@ -398,9 +411,9 @@ Tested against pydantic's strict mode on JSON input
 
 Two things to know:
 
-- **The shell removes quotes.** `wandb.name='123'` reaches the program as
-  `wandb.name=123`. The quotes have to be protected: `"wandb.name='123'"` or
-  `wandb.name=\'123\'`. The error for `wandb.name=123` should say so.
+- **The shell removes quotes.** `wandb.name='1.50'` reaches the program as
+  `wandb.name=1.50`. The quotes have to be protected: `"wandb.name='1.50'"`
+  or `wandb.name=\'1.50\'`. The error for `wandb.name=1.50` should say so.
 - **The grammar is not YAML.** It agrees with YAML 1.2, which the config
   files use ([composition.md](composition.md)), on the cases above, and on
   `yes`, `on` and `1e-3`. It differs in a few places:
@@ -412,9 +425,8 @@ Two things to know:
   | `2026-11-16` | string | date |
   | `~` | An error unless quoted | null |
 
-This differs from Hydra in one place. OmegaConf converts a number to a string
-for a `str` field, so `wandb.name=123` works there without quotes (and
-`s=1.50` becomes `'1.5'`).
+This differs from Hydra for floats and bools. OmegaConf converts any number
+or bool to a string for a `str` field, so `s=1.50` becomes `'1.5'` there.
 
 ### Group or value from the field's type
 
@@ -618,19 +630,6 @@ And a selection would no longer replace what the layer below set: with a
 `_self_` whose config sets `model.activation: selu`, and a file that selects
 `model: cnn`, the value would be applied to the CNN after the selection,
 instead of being dropped with the old model.
-
-### Converting numbers to strings for `str` fields
-
-pydantic's `coerce_numbers_to_str` setting makes lax mode accept a number for
-a `str` field, which is what OmegaConf does. `wandb.name=123` would then work
-without quotes.
-
-**Rejected because** the setting covers floats as well as ints, and a float
-does not survive the round trip: `3.10` becomes `'3.1'`. The setting cannot
-be limited to ints.
-
-To revisit if quoting turns out to be needed often. An int-only conversion
-would have to be written by hand, before the tree goes to pydantic.
 
 ### Scalars reach the validator as text
 

@@ -118,6 +118,27 @@ def test_interpolated_value_is_checked_against_the_field() -> None:
     assert "integer" in str(excinfo.value)
 
 
+@pytest.mark.parametrize("value", ["${seed}", "'${seed}'"])
+def test_single_interpolation_of_an_int_becomes_text(value: str) -> None:
+    config = nematocyte.compose(Root, overrides=[f"tag={value}"])
+    assert config.tag == "42"
+
+
+def test_single_interpolation_of_an_int_in_a_config_file(tmp_path: Path) -> None:
+    directory = write_files(tmp_path / "c", {"primary.yaml": "tag: ${seed}\n"})
+    config = nematocyte.compose(
+        Root, directory, config_name="primary", overrides=["seed=7"]
+    )
+    assert config.tag == "7"
+
+
+def test_single_interpolation_of_an_int_stays_an_int_in_a_list() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Root, overrides=["tags=[${seed}]"])
+    assert "tags" in str(excinfo.value)
+    assert "string" in str(excinfo.value)
+
+
 @pytest.mark.parametrize("value", ["${lr}", "'${lr}'"])
 def test_single_interpolation_is_not_converted_to_a_string(value: str) -> None:
     # Unlike OmegaConf, which would give '5e-05'; quoting does not help.
