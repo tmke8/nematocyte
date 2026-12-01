@@ -91,3 +91,24 @@ The public API has to be understood by every type checker, not only ty:
 ## Working in this repository
 
 - Commit and push only when asked.
+
+## Releasing
+
+A push to `main` needs CI to pass, so a release goes through a pull request:
+
+1. Bump the version with `uv version X.Y.Z --no-sync`, and update the
+   example's lock file with `uv lock` in `example/`. The diff is one line
+   each in `pyproject.toml`, `uv.lock` and `example/uv.lock`.
+2. Commit it as "Bump version to X.Y.Z" on a new branch, push the branch,
+   and open a pull request.
+3. Once CI has passed on the pull request, fast-forward `main` to the
+   branch locally (`git merge --ff-only`) and push `main`.
+4. Create a draft release with `gh release create vX.Y.Z --draft --target
+   <full SHA of the bump commit>`. Write the notes by hand, in the style of
+   the releases before (look at them with `gh release view`): a summary,
+   then sections such as "Breaking changes" with migration steps, "New
+   features", "Deprecations", "Fixes" and "Other changes", each item with
+   its pull request number.
+
+Do not create or push the tag. Publishing the draft on GitHub creates it,
+and the tag starts `release.yml`, which publishes to PyPI.
