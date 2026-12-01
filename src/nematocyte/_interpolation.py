@@ -16,7 +16,7 @@ __all__ = ["JobInfo", "job_path", "job_subdir_name", "resolve"]
 
 _REFERENCE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
 _JOB_SUBDIR: KeyPath = (RESERVED_KEY, "job_subdir")
-_RUN_VALUES = ("job_num", "job_dir", "job_log_level")
+_RUN_VALUES = ("job.num", "job.dir", "job.log_level")
 
 
 @dataclass(frozen=True)
@@ -156,7 +156,7 @@ class _Resolver:
             raise ConfigError(
                 f"{expression}: there is no resolver called {name!r}. The "
                 "resolvers are 'now', as in ${now:%Y-%m-%d}, and "
-                "'nematocyte', as in ${nematocyte:job_num}."
+                "'nematocyte', as in ${nematocyte:job.num}."
             )
         target = body.strip()
         if target.startswith("."):
@@ -203,7 +203,7 @@ class _Resolver:
             )
         outermost = self.active[0][3] if self.active else ()
         if outermost[:1] == (RESERVED_KEY,):
-            if name == "job_log_level":
+            if name == "job.log_level":
                 raise ConfigError(
                     f"{expression} cannot be used in "
                     f"{format_path(outermost)!r}, one of nematocyte's own "
@@ -215,9 +215,9 @@ class _Resolver:
                     f"{format_path(outermost)!r}: nematocyte's own settings "
                     "are resolved once, before any job exists, and "
                     f"{expression} is a value of each job. Only "
-                    "'nematocyte.job_subdir' can use ${nematocyte:job_num}."
+                    "'nematocyte.job_subdir' can use ${nematocyte:job.num}."
                 )
-            if name == "job_dir":
+            if name == "job.dir":
                 raise ConfigError(
                     f"{expression} cannot be used in 'nematocyte.job_subdir', "
                     "since the directory of the job is built from it."
@@ -228,9 +228,9 @@ class _Resolver:
                 "nematocyte.compose() composes a config without one. Set this "
                 "key with an override."
             )
-        if name == "job_num":
+        if name == "job.num":
             return self.job.number
-        if name == "job_log_level":
+        if name == "job.log_level":
             return self.job.log_level
         subdir = None if self.job.flat else self._job_subdir_name()
         return str(job_path(self.job.start(), subdir))
@@ -315,9 +315,9 @@ class _Resolver:
 def _instead_of_setting(path: tuple[str, ...]) -> str:
     """What the config can use instead of a reference to a setting."""
     if path[1:2] in {("output_dir",), ("job_subdir",)}:
-        return "The directory of the job is ${nematocyte:job_dir}."
+        return "The directory of the job is ${nematocyte:job.dir}."
     if path[1:2] == ("log",):
-        return "The level of log messages is ${nematocyte:job_log_level}."
+        return "The level of log messages is ${nematocyte:job.log_level}."
     return (
         "To share a value, put it into the config and refer to it from the "
         "setting, such as nematocyte.launcher.cpus_per_task: ${workers}."

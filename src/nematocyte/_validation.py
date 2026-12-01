@@ -281,7 +281,7 @@ class Validator:
             it does not have to supply the fields without a default.
         options: The options of the entry point, as `nematocyte.main` takes
             them. Only `flat_single_run` matters here: with it, the stand-in
-            for `${nematocyte:job_dir}` is the directory of the program
+            for `${nematocyte:job.dir}` is the directory of the program
             start, as in a single run of the program.
         check: The check of the entry point, as `nematocyte.main` takes it.
             It gets job 0 and the stand-in directory, which is not created.

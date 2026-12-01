@@ -12,7 +12,6 @@ import sys
 import tempfile
 from typing import Any, Literal, cast
 import warnings
-from warnings import deprecated
 
 from pydantic import ValidationError
 
@@ -39,10 +38,6 @@ __all__ = [
     "check_stand_in",
     "configure_logging",
     "job",
-    "job_dir",
-    "job_num",
-    "log_level",
-    "output_dir",
     "resolve_settings",
     "run_attached",
     "run_config",
@@ -334,8 +329,8 @@ def job() -> _check.Job:
     of `logging` that `nematocyte.log` sets: `logging.DEBUG`, `logging.INFO`
     or `logging.WARNING`, for `debug`, `info` and `warn`.
 
-    In the config, `${nematocyte:job_dir}` and `${nematocyte:job_num}` give
-    the same directory and number. The result is a new dict on every call,
+    In the config, `${nematocyte:job.dir}`, `${nematocyte:job.num}` and
+    `${nematocyte:job.log_level}` give the same values. The result is a new dict on every call,
     which can be changed freely. Outside a run, such as after
     `nematocyte.compose(...)`, this is an error.
     """
@@ -345,23 +340,6 @@ def job() -> _check.Job:
         num=context.job.number,
         log_level=context.job.log_level,
     )
-
-
-@deprecated('nematocyte.job_dir() is replaced by nematocyte.job()["dir"].')
-def job_dir() -> Path:
-    """Return the directory of the current job; replaced by `job()["dir"]`."""
-    return _context("job_dir").directory
-
-
-@deprecated('nematocyte.output_dir() is replaced by nematocyte.job()["dir"].')
-def output_dir() -> Path:
-    """Return the directory of the current job; replaced by `job()["dir"]`.
-
-    It was renamed to `job_dir` first: the name was confusing next to the
-    setting `nematocyte.output_dir`, which is the directory of the program
-    start.
-    """
-    return _context("output_dir").directory
 
 
 def run_config() -> dict[str, JSONValue]:
@@ -381,20 +359,8 @@ def run_config() -> dict[str, JSONValue]:
     return cast("dict[str, JSONValue]", json.loads(config))
 
 
-@deprecated('nematocyte.job_num() is replaced by nematocyte.job()["num"].')
-def job_num() -> int:
-    """Return the number of the current job; replaced by `job()["num"]`."""
-    return _context("job_num").job.number
-
-
 LOG_FILE = "run.log"
 LOG_FORMAT = "[%(asctime)s][%(name)s][%(levelname)s] - %(message)s"
-
-
-@deprecated('nematocyte.log_level() is replaced by nematocyte.job()["log_level"].')
-def log_level() -> int:
-    """Return the level of `logging` of the current job; replaced by `job()["log_level"]`."""
-    return _context("log_level").job.log_level
 
 
 def configure_logging(*, file: bool = True) -> None:

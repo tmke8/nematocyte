@@ -290,7 +290,7 @@ def test_cfg_all(config_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "nematocyte:" in out
     # The default, as written, as every interpolation is.
     assert "output_dir: outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}" in out
-    assert "job_subdir: ${nematocyte:job_num}" in out
+    assert "job_subdir: ${nematocyte:job.num}" in out
 
 
 def test_cfg_with_an_added_config(

@@ -251,13 +251,6 @@ assert_type(nematocyte.job()["dir"], Path)
 assert_type(nematocyte.job()["num"], int)
 assert_type(nematocyte.job()["log_level"], int)
 nematocyte.job()["number"]  # type: ignore[typeddict-item]  # pyright: ignore[reportGeneralTypeIssues]  # ty: ignore[invalid-typed-dict-key]
-# Replaced by `job()`; the old functions are deprecated (PEP 702). ty reports
-# them, pyright with `reportDeprecated` and mypy with
-# `--enable-error-code deprecated`.
-assert_type(nematocyte.job_dir(), Path)  # ty: ignore[deprecated]
-assert_type(nematocyte.output_dir(), Path)  # ty: ignore[deprecated]
-assert_type(nematocyte.job_num(), int)  # ty: ignore[deprecated]
-assert_type(nematocyte.log_level(), int)  # ty: ignore[deprecated]
 assert_type(nematocyte.configure_logging(), None)
 assert_type(nematocyte.configure_logging(file=False), None)
 assert_type(

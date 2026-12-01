@@ -593,8 +593,8 @@ See [cli.md](design/cli.md).
 
 ### `now` and `nematocyte` are the only resolvers
 
-`${a.b}`, `${now:...}`, `${nematocyte:job_num}`, `${nematocyte:job_dir}`
-and `${nematocyte:job_log_level}` work. There are no custom resolvers, no
+`${a.b}`, `${now:...}`, `${nematocyte:job.num}`, `${nematocyte:job.dir}`
+and `${nematocyte:job.log_level}` work. There are no custom resolvers, no
 `oc.env` and the other `oc.*` resolvers, and no other values of
 `${hydra:...}`. See [interpolation.md](design/interpolation.md).
 
@@ -718,7 +718,7 @@ With `options=nematocyte.Options(existing_output_dir="error")` in
 | A single run | Has no subdirectory, `hydra.sweep.subdir` is not used | Is job `0`, and its directory is named by `nematocyte.job_subdir` too. With `flat_single_run`, it has no subdirectory, and `nematocyte.job_subdir` is ignored with a warning |
 | `/` in the name, or a name that starts with `.` | Allowed | Error |
 | Two jobs that get the same name | Share the directory | Error |
-| The job number in the name | `${hydra.job.num}` | `${nematocyte:job_num}` |
+| The job number in the name | `${hydra.job.num}` | `${nematocyte:job.num}` |
 | The overrides of the job as a name | `${hydra.job.override_dirname}` | No counterpart; refer to the swept values, such as `lr${opt.lr}` |
 
 The working directory is never changed; `hydra.job.chdir` has no
@@ -726,11 +726,11 @@ counterpart. See [outputs.md](design/outputs.md).
 
 ### Referring to the run in the config
 
-`${nematocyte:job_dir}` and `${nematocyte:job_num}` replace
+`${nematocyte:job.dir}` and `${nematocyte:job.num}` replace
 `${hydra:runtime.output_dir}` and `${hydra:job.num}`, as
 `nematocyte.job()["dir"]` and `nematocyte.job()["num"]` replace
 `HydraConfig.get().runtime.output_dir` and `HydraConfig.get().job.num`
-in Python. `${nematocyte:job_log_level}` is the level of `logging`, an
+in Python. `${nematocyte:job.log_level}` is the level of `logging`, an
 `int`, where `${hydra:verbose}` is the setting itself.
 
 In Hydra, `${hydra:...}` reads any of Hydra's settings in a run, such as

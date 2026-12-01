@@ -97,7 +97,7 @@ def main(config: Config) -> None: ...
 `__post_init__` cannot see: the job it is for. It is a `__post_init__` for
 the whole composition, and is for a check that depends on the directory or
 the number of the job. Before it, such a check needed a field set to
-`${nematocyte:job_dir}`, a second copy of the directory, which a config
+`${nematocyte:job.dir}`, a second copy of the directory, which a config
 file or an override could set to something else.
 
 - `nematocyte.Job` is a `TypedDict` with three keys, all required: `dir`,
@@ -306,7 +306,7 @@ number and the level of logging of the job that runs.
   `nematocyte.job_subdir` inside `nematocyte.output_dir`, as an absolute
   path. The directory exists: it is created when the job starts; see
   [outputs.md](outputs.md). In the config the same directory is
-  `${nematocyte:job_dir}`
+  `${nematocyte:job.dir}`
   ([interpolation.md](interpolation.md#the-nematocyte-resolver)).
 - `job()["num"]` is the number of the job as an `int`. The jobs of a
   multirun are numbered from 0, in the order described in
@@ -314,11 +314,11 @@ number and the level of logging of the job that runs.
   name of the job's directory, unless `nematocyte.job_subdir` names it
   otherwise ([outputs.md](outputs.md#two-settings)). It plays the part of
   Hydra's `HydraConfig.get().job.num`. In the config the same number is
-  `${nematocyte:job_num}`.
+  `${nematocyte:job.num}`.
 - `job()["log_level"]` is the level of `logging` that `nematocyte.log` sets:
   `logging.DEBUG`, `logging.INFO` or `logging.WARNING`
   ([below](#logging)). In the config the same level is
-  `${nematocyte:job_log_level}`.
+  `${nematocyte:job.log_level}`.
 - It is the same as the check got for the job, and as the job's
   `.nematocyte/job.json` holds, without the decorated function.
 - It returns a new dict on every call, which can be changed freely.
@@ -333,20 +333,21 @@ directory, number and config
 
 #### The functions it replaces
 
-Up to version 0.4, the directory, the number and the level had a function
+In version 0.4, the directory, the number and the level had a function
 each: `job_dir()` for `job()["dir"]`, `job_num()` for `job()["num"]` and
 `log_level()` for `job()["log_level"]`. The
 directory had been `output_dir()` before that; it was renamed because the
 setting `nematocyte.output_dir` is a different directory, the one of the
 program start, which holds the directories of the jobs. One function that
 returns the `Job` replaces them, so the check and the function read the job
-in the same way.
+in the same way. They were deprecated aliases in 0.4, and are removed in
+0.5.
 
-The four are kept as deprecated aliases, marked with `warnings.deprecated`
-(PEP 702): calling one gives a `DeprecationWarning` that names what replaces
-it, and type checkers report it. Outside a run they are an error, as
-`job()` is. In the config, `${nematocyte:job_dir}` and
-`${nematocyte:job_num}` are not deprecated.
+In the config the names follow the keys of the `Job` in the same way:
+`${nematocyte:job.dir}` is `job()["dir"]`. They were
+`${nematocyte:job_dir}`, `${nematocyte:job_num}` and
+`${nematocyte:job_log_level}` up to version 0.4, which read as if they were
+the functions; they were renamed in 0.5 without a deprecation period.
 
 ### Logging
 

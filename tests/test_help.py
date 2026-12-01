@@ -250,7 +250,7 @@ def test_own_settings_and_flags_are_shown(config_dir: Path) -> None:
     assert "nematocyte.sweeper=basic" in text
     # The default, quoted as it would be written on the command line.
     assert "nematocyte.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'" in text
-    assert "nematocyte.job_subdir='${nematocyte:job_num}'" in text
+    assert "nematocyte.job_subdir='${nematocyte:job.num}'" in text
     flags = ("--help, -h", "--cfg, -c", "--config-name, -cn", "--run, -r")
     for flag in (*flags, "--multirun, -m"):
         assert flag in text
@@ -330,7 +330,7 @@ def test_cfg_is_valid_yaml(config_dir: Path) -> None:
     assert (
         loaded["nematocyte"]["output_dir"] == "outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}"
     )
-    assert loaded["nematocyte"]["job_subdir"] == "${nematocyte:job_num}"
+    assert loaded["nematocyte"]["job_subdir"] == "${nematocyte:job.num}"
 
 
 @dataclass

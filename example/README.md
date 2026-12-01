@@ -151,7 +151,7 @@ nematocyte.sweeper.params=null          [dict[str, any] | null] Sweeps by key, w
 nematocyte.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'
                                         [path] Directory of this start of the program,
                                         which holds one directory per job.
-nematocyte.job_subdir='${nematocyte:job_num}'
+nematocyte.job_subdir='${nematocyte:job.num}'
                                         [str] Name of the directory of each job, inside
                                         output_dir. It cannot contain '/' or start with
                                         '.'.

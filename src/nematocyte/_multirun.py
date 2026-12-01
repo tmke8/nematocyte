@@ -174,7 +174,7 @@ class Multirun:
                 f"{name!r}: 'nematocyte.job_subdir', set in "
                 f"{settings.sources['job_subdir']}, gives them "
                 "the same name. Make the name differ between the jobs, for "
-                "example with ${nematocyte:job_num}."
+                "example with ${nematocyte:job.num}."
             )
         self.directories[name] = job
         return job

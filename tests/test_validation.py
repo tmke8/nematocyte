@@ -104,12 +104,12 @@ def test_run_values_get_stand_ins(config_dir: Path, tmp_path: Path) -> None:
         config_dir,
         {
             "with_run_values.yaml": (
-                "nematocyte:\n  job_subdir: ${nematocyte:job_num}-${seed}\n"
-                "seed: ${nematocyte:job_num}\n"
-                "dm:\n  root: ${nematocyte:job_dir}/data\n"
+                "nematocyte:\n  job_subdir: ${nematocyte:job.num}-${seed}\n"
+                "seed: ${nematocyte:job.num}\n"
+                "dm:\n  root: ${nematocyte:job.dir}/data\n"
             ),
             "bad_job_subdir.yaml": "nematocyte:\n  job_subdir: a/${seed}\n",
-            "presets/bad_setting.yaml": "nematocyte:\n  log: ${nematocyte:job_num}\n",
+            "presets/bad_setting.yaml": "nematocyte:\n  log: ${nematocyte:job.num}\n",
         },
     )
     found = errors(config_dir)
@@ -125,7 +125,7 @@ def test_references_to_settings(config_dir: Path) -> None:
     write_files(
         config_dir,
         {
-            "log_level.yaml": "nematocyte:\n  log: debug\nseed: ${nematocyte:job_log_level}\n",
+            "log_level.yaml": "nematocyte:\n  log: debug\nseed: ${nematocyte:job.log_level}\n",
             "within_settings.yaml": (
                 "nematocyte:\n  output_dir: runs/${nematocyte.log}\n"
             ),

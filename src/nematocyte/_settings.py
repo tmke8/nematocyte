@@ -226,7 +226,7 @@ class Settings:
     )
     job_subdir: str = field(
         # Resolved for each job, like a value that was set.
-        default="${nematocyte:job_num}",
+        default="${nematocyte:job.num}",
         doc="Name of the directory of each job, inside output_dir. It cannot "
         "contain '/' or start with '.'.",
     )

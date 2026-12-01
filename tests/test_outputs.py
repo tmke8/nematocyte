@@ -4,7 +4,7 @@ from datetime import datetime
 import json
 import logging
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import pytest
 
@@ -183,51 +183,6 @@ def test_job_is_a_new_dict_on_every_call() -> None:
     assert numbers == [0]
 
 
-@pytest.mark.parametrize(
-    ("name", "key"),
-    [
-        ("job_dir", "dir"),
-        ("output_dir", "dir"),
-        ("job_num", "num"),
-        ("log_level", "log_level"),
-    ],
-)
-def test_old_functions_are_deprecated(
-    name: str,
-    key: Literal["dir", "num", "log_level"],
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    seen: list[object] = []
-
-    @nematocyte.main(Config, config_path=empty_config_dir())
-    def main(config: Config) -> None:  # noqa: ARG001
-        old = getattr(nematocyte, name)
-        with pytest.warns(
-            DeprecationWarning,
-            match=rf'nematocyte\.{name}\(\).*nematocyte\.job\(\)\["{key}"\]',
-        ):
-            seen.append(old())
-        seen.append(nematocyte.job()[key])
-
-    main(["-m", "seed=1,2", "nematocyte.log=debug"])
-    capsys.readouterr()
-    assert seen[0] == seen[1]
-    assert seen[2] == seen[3]
-    if key == "log_level":
-        assert seen[0] == logging.DEBUG
-    else:
-        assert seen[0] != seen[2]
-
-
-@pytest.mark.parametrize("name", ["job_dir", "output_dir", "job_num", "log_level"])
-def test_old_functions_outside_a_run_are_an_error(name: str) -> None:
-    with (
-        pytest.warns(DeprecationWarning),
-        pytest.raises(ConfigError, match=rf"nematocyte\.{name}\(\).*outside a run"),
-    ):
-        getattr(nematocyte, name)()
-
-
 def test_working_directory_is_not_changed(tmp_path: Path) -> None:
     make_main([])(["flag=true"])
     assert Path.cwd() == tmp_path
@@ -249,12 +204,12 @@ def test_reference_to_the_directory_setting_is_an_error(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # The setting is what was asked for, not the directory that was
-    # created; the config refers to that with `${nematocyte:job_dir}`.
+    # created; the config refers to that with `${nematocyte:job.dir}`.
     with pytest.raises(SystemExit):
         make_main([])(["-m", "wandb.group=${nematocyte.output_dir}", "seed=1,2"])
     err = capsys.readouterr().err
     assert "wandb.group" in err
-    assert "${nematocyte:job_dir}" in err
+    assert "${nematocyte:job.dir}" in err
     assert not (tmp_path / "outputs").exists()
 
 
@@ -544,7 +499,7 @@ def run_flat(
 
 @pytest.mark.parametrize("flags", [[], ["--run"], ["-r"]])
 def test_flat_single_run_has_no_subdirectory(flags: list[str], tmp_path: Path) -> None:
-    seen = run_flat([*flags, "wandb.name=${nematocyte:job_dir}"])
+    seen = run_flat([*flags, "wandb.name=${nematocyte:job.dir}"])
     start = tmp_path / "outputs" / "2026-11-16" / "16-49-10"
     # The function and the config see the same directory.
     assert seen == [(start, str(start))]
@@ -610,7 +565,7 @@ def test_flat_single_run_allows_job_subdir_in_a_multirun(
     assert [directory.name for directory, _ in seen] == ["s1", "s2"]
 
 
-@pytest.mark.parametrize("value", ["first", "null", "${nematocyte:job_num}", "a/b"])
+@pytest.mark.parametrize("value", ["first", "null", "${nematocyte:job.num}", "a/b"])
 def test_job_subdir_in_a_flat_single_run_is_ignored_with_a_warning(
     value: str, tmp_path: Path
 ) -> None:
@@ -694,7 +649,7 @@ def test_job_subdir_of_a_single_run(tmp_path: Path) -> None:
 def test_job_subdir_refers_to_the_values_of_each_job(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    args = ["-m", "nematocyte.job_subdir=${nematocyte:job_num}-s${seed}", "seed=1,2"]
+    args = ["-m", "nematocyte.job_subdir=${nematocyte:job.num}-s${seed}", "seed=1,2"]
     assert names_of_jobs(args) == ["0-s1", "1-s2"]
     capsys.readouterr()
 
@@ -705,7 +660,7 @@ def test_job_subdir_is_always_text(capsys: pytest.CaptureFixture[str]) -> None:
         "1",
         "2",
     ]
-    assert names_of_jobs(["nematocyte.job_subdir=${nematocyte:job_num}"]) == ["0"]
+    assert names_of_jobs(["nematocyte.job_subdir=${nematocyte:job.num}"]) == ["0"]
     capsys.readouterr()
 
 
@@ -800,10 +755,10 @@ def test_job_subdir_cannot_refer_to_the_job_dir(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit):
-        names_of_jobs(["nematocyte.job_subdir=x${nematocyte:job_dir}"])
+        names_of_jobs(["nematocyte.job_subdir=x${nematocyte:job.dir}"])
     err = capsys.readouterr().err
     assert "nematocyte.job_subdir" in err
-    assert "${nematocyte:job_dir}" in err
+    assert "${nematocyte:job.dir}" in err
     assert not (tmp_path / "outputs").exists()
 
 

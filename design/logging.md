@@ -92,10 +92,10 @@ A program that sets up `logging` in its own way reads the level with
 `nematocyte.job()["log_level"]`. It is a level of `logging`: `logging.DEBUG`,
 `logging.INFO` or `logging.WARNING`, for `debug`, `info` and `warn`
 ([api.md](api.md#the-current-job)). In the config the same level is
-`${nematocyte:job_log_level}`, for a library that takes the level in its
+`${nematocyte:job.log_level}`, for a library that takes the level in its
 own config; the config cannot refer to the setting `nematocyte.log` itself
 ([interpolation.md](interpolation.md#the-nematocyte-resolver)). It was `nematocyte.log_level()` up to
-version 0.4, which is kept as a deprecated alias.
+version 0.4.
 
 `configure_logging()` works only while the decorated function is running,
 as `nematocyte.job()` does; outside a run it is an error. The level

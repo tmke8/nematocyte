@@ -151,7 +151,7 @@ def _run(
     settings = resolve_settings(root, now)
     start = _start_dir(entry, settings)
     # The directory is created before the config is resolved, since
-    # `${nematocyte:job_dir}` needs its name. A config with an error
+    # `${nematocyte:job.dir}` needs its name. A config with an error
     # leaves nothing behind.
     start.create()
     try:

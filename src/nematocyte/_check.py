@@ -16,7 +16,7 @@ class Job(TypedDict):
     checked for, and `nematocyte.job()` returns it for the job that runs.
 
     In `--cfg` and in `nematocyte.Validator`, which run no job, these are
-    the stand-ins that `${nematocyte:job_dir}` and `${nematocyte:job_num}`
+    the stand-ins that `${nematocyte:job.dir}` and `${nematocyte:job.num}`
     get there.
 
     Keys:

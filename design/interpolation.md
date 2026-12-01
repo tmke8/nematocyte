@@ -64,8 +64,8 @@ config can use instead:
 
 | Instead of | Use |
 | --- | --- |
-| `${nematocyte.output_dir}`, `${nematocyte.job_subdir}` | `${nematocyte:job_dir}`, the directory of the job ([below](#the-nematocyte-resolver)) |
-| `${nematocyte.log}` | `${nematocyte:job_log_level}`, the level of `logging` |
+| `${nematocyte.output_dir}`, `${nematocyte.job_subdir}` | `${nematocyte:job.dir}`, the directory of the job ([below](#the-nematocyte-resolver)) |
+| `${nematocyte.log}` | `${nematocyte:job.log_level}`, the level of `logging` |
 | Any other setting, such as `${nematocyte.launcher.cpus_per_task}` | The reference turned around: the value goes into the config, and the setting refers to it, `nematocyte.launcher.cpus_per_task: ${workers}` |
 
 A setting cannot refer to `nematocyte.job_subdir`: nematocyte's own
@@ -86,7 +86,7 @@ such as `submitit_folder: ${nematocyte.output_dir}/slurm`, gets the
 directory that the setting asks for, at the same time as the directory that
 is created, and `--help` and `--cfg all` show the default as it is written.
 The same holds for the default of `nematocyte.job_subdir`,
-`${nematocyte:job_num}`: it is resolved for each job, as when the setting
+`${nematocyte:job.num}`: it is resolved for each job, as when the setting
 is set ([below](#the-nematocyte-resolver)).
 
 The defaults of the program's own classes are not resolved
@@ -119,18 +119,18 @@ Three values come from the run, not from the config:
 
 | Interpolation | Value | Hydra |
 | --- | --- | --- |
-| `${nematocyte:job_num}` | The number of the job, an `int`, as `nematocyte.job()["num"]` is | `${hydra:job.num}` |
-| `${nematocyte:job_dir}` | The directory of the job, as an absolute path in a string, as `nematocyte.job()["dir"]` is | `${hydra:runtime.output_dir}` |
-| `${nematocyte:job_log_level}` | The level of log messages, as `nematocyte.job()["log_level"]` is: the `int` of `logging` for the setting `nematocyte.log`, such as `20` for `info` ([logging.md](logging.md)) | `${hydra:verbose}`, which is the setting itself |
+| `${nematocyte:job.num}` | The number of the job, an `int`, as `nematocyte.job()["num"]` is | `${hydra:job.num}` |
+| `${nematocyte:job.dir}` | The directory of the job, as an absolute path in a string, as `nematocyte.job()["dir"]` is | `${hydra:runtime.output_dir}` |
+| `${nematocyte:job.log_level}` | The level of log messages, as `nematocyte.job()["log_level"]` is: the `int` of `logging` for the setting `nematocyte.log`, such as `20` for `info` ([logging.md](logging.md)) | `${hydra:verbose}`, which is the setting itself |
 
 ```yaml
-checkpoint_dir: ${nematocyte:job_dir}/checkpoints
+checkpoint_dir: ${nematocyte:job.dir}/checkpoints
 wandb:
-  name: run${nematocyte:job_num}
+  name: run${nematocyte:job.num}
 ```
 
 Like `${now:...}`, a value that is exactly one of them keeps its type, so
-`seed: ${nematocyte:job_num}` is an `int`. `${nematocyte:job_num}` is `0` in
+`seed: ${nematocyte:job.num}` is an `int`. `${nematocyte:job.num}` is `0` in
 a single run. Any other name after `nematocyte:` is an error that lists the
 three.
 
@@ -139,8 +139,8 @@ Where they can be used:
 | Where | Result |
 | --- | --- |
 | A value of the config, in a run | The values of the job |
-| `nematocyte.job_subdir` | `${nematocyte:job_num}` only; `${nematocyte:job_dir}` is built from it, so it is an error ([outputs.md](outputs.md#two-settings)) |
-| Any other of nematocyte's own settings, such as `nematocyte.output_dir`, also through a reference to a value that uses them | Error: those settings are resolved once, before any job exists, to create the directory of the program start and to start the jobs. For `${nematocyte:job_log_level}`, the error points to the setting itself, `${nematocyte.log}` |
+| `nematocyte.job_subdir` | `${nematocyte:job.num}` only; `${nematocyte:job.dir}` is built from it, so it is an error ([outputs.md](outputs.md#two-settings)) |
+| Any other of nematocyte's own settings, such as `nematocyte.output_dir`, also through a reference to a value that uses them | Error: those settings are resolved once, before any job exists, to create the directory of the program start and to start the jobs. For `${nematocyte:job.log_level}`, the error points to the setting itself, `${nematocyte.log}` |
 | `nematocyte.compose(...)` | Error, which names the key and the file, as `nematocyte.job()` is an error outside a run. The value can be overridden |
 | `--cfg`, and `validate_configs` | Stand-ins: job `0`, and the directory that the run would get, without the number that keeps a directory from being shared. Nothing is created. The log level is that of the setting |
 
@@ -224,7 +224,7 @@ write `${dm.default_res}`.
 Up to version 0.4, the config could refer to the settings, such as
 `${nematocyte.output_dir}` or `${nematocyte.log}`, in a run and in
 `compose`. An error only in `compose` was considered, as
-`${nematocyte:job_dir}` is one there. But `${nematocyte:job_dir}` has no
+`${nematocyte:job.dir}` is one there. But `${nematocyte:job.dir}` has no
 value without a run, and `${nematocyte.output_dir}` has one that is only
 misleading in a run as well; an error only in `compose` would make a test
 compose less than the program runs. The settings that the config needs are

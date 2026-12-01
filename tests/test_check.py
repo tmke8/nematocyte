@@ -64,7 +64,7 @@ def make_main(
 def test_check_gets_the_config_and_the_job(tmp_path: Path) -> None:
     check = Recorder()
     seen: list[tuple[Path, int, str | None]] = []
-    make_main(check, seen)(["seed=3", "wandb.name=${nematocyte:job_dir}"])
+    make_main(check, seen)(["seed=3", "wandb.name=${nematocyte:job.dir}"])
     directory = tmp_path / START / "0"
     # The same directory as `job()["dir"]` in the function and in the config.
     assert seen == [(directory, 0, str(directory))]

@@ -272,9 +272,9 @@ def test_setting_refers_to_the_config() -> None:
 @pytest.mark.parametrize(
     ("reference", "hint"),
     [
-        ("${nematocyte.output_dir}/data", "${nematocyte:job_dir}"),
-        ("${nematocyte.job_subdir}", "${nematocyte:job_dir}"),
-        ("${nematocyte.log}", "${nematocyte:job_log_level}"),
+        ("${nematocyte.output_dir}/data", "${nematocyte:job.dir}"),
+        ("${nematocyte.job_subdir}", "${nematocyte:job.dir}"),
+        ("${nematocyte.log}", "${nematocyte:job.log_level}"),
         ("${nematocyte.launcher}", "nematocyte.launcher.cpus_per_task: ${workers}"),
         ("${nematocyte.nope}", "nematocyte.launcher.cpus_per_task: ${workers}"),
     ],
@@ -373,7 +373,7 @@ def run_values(args: list[str]) -> list[tuple[Config, Path, int]]:
 
 def test_job_dir_in_the_config() -> None:
     [(config, directory, _)] = run_values(
-        ["wandb.name=${nematocyte:job_dir}/ckpt", "dm.root=${nematocyte:job_dir}"]
+        ["wandb.name=${nematocyte:job.dir}/ckpt", "dm.root=${nematocyte:job.dir}"]
     )
     assert config.wandb.name == f"{directory}/ckpt"
     assert config.dm.root == directory
@@ -381,19 +381,19 @@ def test_job_dir_in_the_config() -> None:
 
 
 def test_job_num_in_the_config(capsys: pytest.CaptureFixture[str]) -> None:
-    seen = run_values(["-m", "seed=${nematocyte:job_num}", "flag=true,false"])
+    seen = run_values(["-m", "seed=${nematocyte:job.num}", "flag=true,false"])
     capsys.readouterr()
     # A single interpolation keeps the type of the number.
     assert [(config.seed, number) for config, _, number in seen] == [(0, 0), (1, 1)]
 
 
 def test_job_log_level_in_the_config(capsys: pytest.CaptureFixture[str]) -> None:
-    [(config, _, _)] = run_values(["seed=${nematocyte:job_log_level}"])
+    [(config, _, _)] = run_values(["seed=${nematocyte:job.log_level}"])
     assert config.seed == logging.INFO
     seen = run_values(
         [
             "-m",
-            "seed=${nematocyte:job_log_level}",
+            "seed=${nematocyte:job.log_level}",
             "nematocyte.log=debug",
             "flag=true,false",
         ]
@@ -409,7 +409,7 @@ def test_job_log_level_is_the_level_of_the_job() -> None:
     def main(config: Config) -> None:
         seen.append((config.wandb.name, nematocyte.job()["log_level"]))
 
-    main(["wandb.name=level${nematocyte:job_log_level}", "nematocyte.log=warn"])
+    main(["wandb.name=level${nematocyte:job.log_level}", "nematocyte.log=warn"])
     assert seen == [("level30", logging.WARNING)]
 
 
@@ -417,7 +417,7 @@ def test_job_dir_of_each_job(capsys: pytest.CaptureFixture[str]) -> None:
     seen = run_values(
         [
             "-m",
-            "wandb.name=${nematocyte:job_dir}",
+            "wandb.name=${nematocyte:job.dir}",
             "nematocyte.job_subdir=s${seed}",
             "seed=1,2",
         ]
@@ -432,7 +432,7 @@ def test_job_dir_of_each_job(capsys: pytest.CaptureFixture[str]) -> None:
 @pytest.mark.usefixtures("fixed_time")
 def test_job_dir_has_the_number_that_keeps_it_apart(tmp_path: Path) -> None:
     run_values([])
-    [(config, directory, _)] = run_values(["wandb.name=${nematocyte:job_dir}"])
+    [(config, directory, _)] = run_values(["wandb.name=${nematocyte:job.dir}"])
     expected = tmp_path / "outputs/2026-11-16/16-49-10-2/0"
     assert directory == expected
     assert config.wandb.name == str(expected)
@@ -440,7 +440,7 @@ def test_job_dir_has_the_number_that_keeps_it_apart(tmp_path: Path) -> None:
 
 def test_compose_with_a_run_value_is_an_error(tmp_path: Path) -> None:
     configs = write_files(
-        tmp_path / "configs", {"run.yaml": "wandb:\n  name: run${nematocyte:job_num}\n"}
+        tmp_path / "configs", {"run.yaml": "wandb:\n  name: run${nematocyte:job.num}\n"}
     )
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(Config, configs, config_name="run")
@@ -449,9 +449,9 @@ def test_compose_with_a_run_value_is_an_error(tmp_path: Path) -> None:
     assert "run.yaml" in message
     assert "nematocyte.compose()" in message
     with pytest.raises(ConfigError, match="no run"):
-        nematocyte.compose(Config, overrides=["dm.root=${nematocyte:job_dir}"])
+        nematocyte.compose(Config, overrides=["dm.root=${nematocyte:job.dir}"])
     with pytest.raises(ConfigError, match="no run"):
-        nematocyte.compose(Config, overrides=["seed=${nematocyte:job_log_level}"])
+        nematocyte.compose(Config, overrides=["seed=${nematocyte:job.log_level}"])
     # An override replaces the value.
     config = nematocyte.compose(
         Config, configs, config_name="run", overrides=["wandb.name=test"]
@@ -461,7 +461,7 @@ def test_compose_with_a_run_value_is_an_error(tmp_path: Path) -> None:
 
 def test_compose_leaves_job_subdir_alone() -> None:
     config = nematocyte.compose(
-        Config, overrides=["nematocyte.job_subdir=${nematocyte:job_num}"]
+        Config, overrides=["nematocyte.job_subdir=${nematocyte:job.num}"]
     )
     assert isinstance(config, Config)
 
@@ -470,7 +470,7 @@ def test_compose_leaves_job_subdir_alone() -> None:
     "override",
     [
         "nematocyte.output_dir=${nope}",
-        "nematocyte.output_dir=runs/${nematocyte:job_num}",
+        "nematocyte.output_dir=runs/${nematocyte:job.num}",
         "nematocyte.output_dir=${nematocyte.output_dir}",
     ],
 )
@@ -487,12 +487,12 @@ def test_compose_does_not_resolve_the_settings(override: str) -> None:
 @pytest.mark.parametrize(
     "args",
     [
-        ["nematocyte.output_dir=runs/${nematocyte:job_num}"],
+        ["nematocyte.output_dir=runs/${nematocyte:job.num}"],
         [
             "nematocyte.output_dir=runs/${wandb.name}",
-            "wandb.name=${nematocyte:job_num}",
+            "wandb.name=${nematocyte:job.num}",
         ],
-        ["nematocyte.log=${nematocyte:job_dir}"],
+        ["nematocyte.log=${nematocyte:job.dir}"],
     ],
 )
 def test_own_settings_cannot_use_run_values(
@@ -507,26 +507,28 @@ def test_own_settings_cannot_use_run_values(
     assert not (tmp_path / "outputs").exists()
 
 
-def test_unknown_run_value(capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("name", ["job.number", "job_dir", "job_num"])
+def test_unknown_run_value(name: str, capsys: pytest.CaptureFixture[str]) -> None:
+    # `job_dir` and `job_num` are the names up to version 0.4.
     with pytest.raises(SystemExit):
-        run_values(["wandb.name=${nematocyte:job_number}"])
+        run_values([f"wandb.name=${{nematocyte:{name}}}"])
     err = capsys.readouterr().err
-    assert "'job_number'" in err
-    assert "job_num" in err
-    assert "job_dir" in err
-    assert "job_log_level" in err
+    assert f"{name!r}" in err
+    assert "job.num" in err
+    assert "job.dir" in err
+    assert "job.log_level" in err
 
 
 def test_job_log_level_in_settings_points_to_the_setting(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit):
-        run_values(["nematocyte.output_dir=runs/${nematocyte:job_log_level}"])
+        run_values(["nematocyte.output_dir=runs/${nematocyte:job.log_level}"])
     err = capsys.readouterr().err
     assert "in 'nematocyte.output_dir'" in err
     assert "${nematocyte.log}" in err
     with pytest.raises(SystemExit):
-        run_values(["nematocyte.job_subdir=${nematocyte:job_log_level}"])
+        run_values(["nematocyte.job_subdir=${nematocyte:job.log_level}"])
     assert "${nematocyte.log}" in capsys.readouterr().err
 
 
@@ -538,14 +540,14 @@ def test_cfg_resolves_run_values_without_creating_anything(
         [
             "--cfg",
             "job",
-            "dm.root=${nematocyte:job_dir}",
-            "seed=${nematocyte:job_num}",
-            "wandb.name=${nematocyte:job_log_level}",
+            "dm.root=${nematocyte:job.dir}",
+            "seed=${nematocyte:job.num}",
+            "wandb.name=${nematocyte:job.log_level}",
         ]
     )
     out = capsys.readouterr().out
     # The interpolations are shown as written.
-    assert "${nematocyte:job_dir}" in out
+    assert "${nematocyte:job.dir}" in out
     assert not (tmp_path / "outputs").exists()
     # An error is still found.
     with pytest.raises(SystemExit):
