@@ -61,11 +61,12 @@ dm=cmnist                              The dataset to train on.
                                          celeba/male_blond           CelebA, with blond hair as the target and male as the subgroup.
                                          celeba_male_smiling         CelebA, with smiling as the target and male as the subgroup.
                                          celeba_male_smiling_small   celeba_male_smiling at a resolution of 64 pixels.
+                                         cmnist/with_map
 dm.root=/srv/galene0/shared/data       [path] Directory in which the datasets are
                                        stored.
 dm.default_res=28                      [int] Resolution of the images.
-dm.label_map=null                      [dict[int, int] | null] Mapping from the original
-                                       labels to new labels.
+dm.label_map=null                      [frozendict[int, int] | null] Mapping from the
+                                       original labels to new labels.
 dm.colors=null                         [list[int] | null] Indices of the colors to use.
 dm.num_colors=10                       [int] Number of colors.
 dm.val_prop=0.2                        [float] Proportion of the data that is used for
@@ -105,8 +106,8 @@ opt:                                   Config class for the optimisation.
 opt.lr=5e-05                           [float] Learning rate.
 opt.weight_decay=0.0                   [float] Weight decay.
 opt.optimizer_cls=torch.optim.AdamW    [str] Import path of the optimizer class.
-opt.optimizer_kwargs=null              [dict[str, any] | null] Further keyword arguments
-                                       for the optimizer.
+opt.optimizer_kwargs=null              [frozendict[str, any] | null] Further keyword
+                                       arguments for the optimizer.
 
 wandb:                                 Dictionary of the parameters for `wandb.init()`.
 wandb.name=                            [str | null] (not set)
@@ -130,40 +131,42 @@ Primary configs, for --config-name NAME or +NAME:
   good_run                     A good run: a single linear layer on CelebA, at a small resolution.
   presets/debug                Log locally and verbosely, for debugging.
 
-nematocyte:                     nematocyte's own settings.
+nematocyte:                             nematocyte's own settings.
 
-nematocyte.launcher=basic       How the jobs of a multirun are run.
-                                * basic            Runs the jobs one after another, in the process that was started.
-                                  submitit_slurm   Submits the jobs to a SLURM cluster as one job array, through submitit.
-                                From files:
-                                  slurm_dipc   One A100 GPU on the DIPC cluster, for up to 10 hours.
-                                  slurm_kyiv   One GPU on the kyiv partition.
+nematocyte.launcher=basic               How the jobs of a multirun are run.
+                                        * basic            Runs the jobs one after another, in the process that was started.
+                                          submitit_slurm   Submits the jobs to a SLURM cluster as one job array, through submitit.
+                                        From files:
+                                          slurm_dipc   One A100 GPU on the DIPC cluster, for up to 10 hours.
+                                          slurm_kyiv   One GPU on the kyiv partition.
 
-nematocyte.sweeper=basic        How a multirun turns the swept values into jobs.
-                                * basic    Runs one job for every combination of the swept values.
-                                  optuna   Searches for the best values with Optuna.
-                                From files:
-                                  fcn_params   Optuna search over the learning rate and the size of the fcn model.
-nematocyte.sweeper.params=null  [dict[str, any] | null] Sweeps by key, written as on the
-                                command line: {seed: '42,43'}.
+nematocyte.sweeper=basic                How a multirun turns the swept values into jobs.
+                                        * basic    Runs one job for every combination of the swept values.
+                                          optuna   Searches for the best values with Optuna.
+                                        From files:
+                                          fcn_params   Optuna search over the learning rate and the size of the fcn model.
+nematocyte.sweeper.params=null          [dict[str, any] | null] Sweeps by key, written
+                                        as on the command line: {seed: '42,43'}.
 
-nematocyte.output_dir=null      [path | null] Directory of this start of the program,
-                                which holds one directory per job. If not set, it is
-                                'outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'.
-nematocyte.job_subdir=null      [str | null] Name of the directory of each job, inside
-                                output_dir. If not set, it is the number of the job,
-                                '${nematocyte:job_num}'. It cannot contain '/' or start
-                                with '.'.
-nematocyte.log=info             [debug|info|warn] Level of log messages, for
-                                nematocyte.configure_logging() and
-                                nematocyte.job()['log_level'].
+nematocyte.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'
+                                        [path] Directory of this start of the program,
+                                        which holds one directory per job.
+nematocyte.job_subdir='${nematocyte:job_num}'
+                                        [str] Name of the directory of each job, inside
+                                        output_dir. It cannot contain '/' or start with
+                                        '.'.
+nematocyte.log=info                     [debug|info|warn] Level of log messages, for
+                                        nematocyte.configure_logging() and
+                                        nematocyte.job()['log_level'].
 
 Flags:
 --help, -h               Print this help. It reflects the other arguments.
 --cfg, -c {job,all}      Print the composed config instead of running.
 --config-name, -cn NAME  Use the primary config called NAME.
 +NAME                    Apply the primary config called NAME on top.
++KEY=VALUE               Set KEY, a key inside a dict, and keep the dict's other keys.
 ~KEY                     Leave out KEY, a NotRequired key of a TypedDict.
+--run, -r                Run a single job. This is the default.
 --multirun, -m           Run one job per combination of the swept values.
 ```
 

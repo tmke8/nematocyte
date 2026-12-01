@@ -169,12 +169,11 @@ class Multirun:
         earlier = self.directories.get(name)
         if earlier is not None:
             settings = root.children[RESERVED_KEY]
-            source = settings.sources.get("job_subdir")
-            where = f", set in {source}," if source is not None else ""
             raise ConfigError(
                 f"Job #{earlier.number} ({job_label(earlier)}) and job "
                 f"#{number} ({job_label(job)}) would share the directory "
-                f"{name!r}: 'nematocyte.job_subdir'{where} gives them "
+                f"{name!r}: 'nematocyte.job_subdir', set in "
+                f"{settings.sources['job_subdir']}, gives them "
                 "the same name. Make the name differ between the jobs, for "
                 "example with ${nematocyte:job_num}."
             )

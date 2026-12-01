@@ -20,10 +20,10 @@ from ._run import (
     attached_job,
     check_job,
     check_stand_in,
+    ignore_job_subdir,
     resolve_settings,
     run_attached,
     run_job,
-    warn_about_job_subdir,
     warn_about_rank_without_job,
 )
 from ._schema import RESERVED_KEY
@@ -147,7 +147,7 @@ def _run(
     root = composer.compose(config_name, overrides, added)
     _require_multirun(root)
     if flat:
-        warn_about_job_subdir(root)
+        ignore_job_subdir(root)
     settings = resolve_settings(root, now)
     start = _start_dir(entry, settings)
     # The directory is created before the config is resolved, since

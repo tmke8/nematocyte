@@ -735,6 +735,43 @@ def test_job_subdir_is_always_text(capsys: pytest.CaptureFixture[str]) -> None:
     capsys.readouterr()
 
 
+def test_reference_to_the_default_job_subdir(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # The default of the setting is resolved for each job, so a reference
+    # to it gets the name of the job's directory.
+    groups: list[str | None] = []
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        groups.append(config.wandb.group)
+        groups.append(nematocyte.job()["dir"].name)
+
+    main(["-m", "wandb.group=${nematocyte.job_subdir}", "seed=1,2"])
+    capsys.readouterr()
+    assert groups == ["0", "0", "1", "1"]
+
+
+def test_reference_to_job_subdir_in_compose_is_an_error() -> None:
+    with pytest.raises(nematocyte.ConfigError, match="nematocyte.job_subdir"):
+        nematocyte.compose(Config, overrides=["wandb.group=${nematocyte.job_subdir}"])
+
+
+@pytest.mark.parametrize("multirun", [False, True])
+def test_job_subdir_cannot_be_null(
+    multirun: bool,  # noqa: FBT001
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = ["nematocyte.job_subdir=null"]
+    with pytest.raises(SystemExit):
+        names_of_jobs(["-m", *args, "seed=1,2"] if multirun else args)
+    err = capsys.readouterr().err
+    assert "nematocyte.job_subdir" in err
+    assert "override" in err
+    assert not (tmp_path / "outputs").exists()
+
+
 def test_job_subdir_from_a_config_file(tmp_path: Path) -> None:
     configs = write_files(
         tmp_path / "configs",

@@ -207,12 +207,8 @@ class _Resolver:
 
     def _job_subdir_name(self) -> str:
         settings = self.root.children[RESERVED_KEY]
-        value = None
-        if _JOB_SUBDIR[1] in settings.values:
-            value = self.resolved_value(settings, _JOB_SUBDIR[1])
-        if value is None:
-            assert self.job is not None
-            return str(self.job.number)
+        self.resolved_value(settings, _JOB_SUBDIR[1])
+        value = settings.value_as_built(settings.fields[_JOB_SUBDIR[1]])
         if not isinstance(value, str):
             raise ConfigError(
                 f"'nematocyte.job_subdir' has to be a string, not {value!r}, "
@@ -323,8 +319,8 @@ def _take_setting_defaults(root: Node) -> None:
     """Put the defaults of nematocyte's own settings that have `${` into the tree.
 
     The defaults of the program's classes are not resolved, but these are,
-    so that the setting `nematocyte.output_dir` is the directory that it
-    stands for, also for a reference to it.
+    so that a setting such as `nematocyte.output_dir` is the directory that
+    it stands for, also for a reference to it.
     """
     todo = [root.children[RESERVED_KEY]] if RESERVED_KEY in root.children else []
     while todo:
@@ -350,9 +346,14 @@ def job_path(start: Path, subdir: str | None) -> Path:
     return start if subdir is None else start / subdir
 
 
-def job_subdir_name(root: Node, number: int) -> str:
+def job_subdir_name(root: Node) -> str:
     """The name of the directory of a job, from its resolved tree."""
     settings = root.children[RESERVED_KEY]
     # As it goes to pydantic, so that an int is the name it becomes.
     value = settings.value_as_built(settings.fields[_JOB_SUBDIR[1]])
-    return value if isinstance(value, str) else str(number)
+    if not isinstance(value, str):
+        raise ConfigError(
+            f"'nematocyte.job_subdir' has to be a string, not {value!r}, "
+            f"set in {settings.sources[_JOB_SUBDIR[1]]}."
+        )
+    return value

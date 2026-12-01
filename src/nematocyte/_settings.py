@@ -224,10 +224,10 @@ class Settings:
         doc="Directory of this start of the program, which holds one "
         "directory per job.",
     )
-    job_subdir: str | None = field(
-        default=None,
-        doc="Name of the directory of each job, inside output_dir. If not set, "
-        "it is the number of the job, '${nematocyte:job_num}'. It cannot "
+    job_subdir: str = field(
+        # Resolved for each job, like a value that was set.
+        default="${nematocyte:job_num}",
+        doc="Name of the directory of each job, inside output_dir. It cannot "
         "contain '/' or start with '.'.",
     )
     log: LogLevel = field(

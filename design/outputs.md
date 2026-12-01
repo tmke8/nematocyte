@@ -152,8 +152,12 @@ python main.py 'nematocyte.output_dir=outputs/${wandb.group}/${now:%H-%M-%S}'
 plays the part of Hydra's `hydra.sweep.subdir`, and applies to a single run
 as well, unless the program asks for a single run without a subdirectory
 ([below](#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)).
-If it is not set, it is the number of the job,
-`${nematocyte:job_num}`:
+Its default is the number of the job, `${nematocyte:job_num}`, written on
+the field and resolved for each job like a value that was set, so
+`${nematocyte.job_subdir}` in the config is the name of the job's directory
+also when it is not set. The field is typed `str`, so
+`nematocyte.job_subdir=null` is an error. It can be set with
+interpolations:
 
 ```bash
 python main.py -m 'nematocyte.job_subdir=${nematocyte:job_num}-lr${opt.lr}' opt.lr=0.1,0.01
@@ -336,7 +340,8 @@ outputs/2026-11-16/
   single run.
 - `nematocyte.job_subdir` has no meaning in such a run. If anything sets
   it, an override or a config file, it is ignored, and not resolved, so a
-  name that would be an error in a multirun is not one here. The run gives
+  name that would be an error in a multirun is not one here, and neither is
+  null: the value is left out, and the field keeps its default. The run gives
   a `nematocyte.DroppedValueWarning` that names the setting, where it was
   set, and the option ([composition.md](composition.md#a-value-that-a-selection-drops-is-warned-about)).
   `nematocyte.job_subdir=null` counts as setting it.
@@ -463,10 +468,11 @@ A reference to the setting gives what was asked for, not the directory of
 the job: the path without the number that keeps a directory from being
 shared, so that two runs started in the same second would write into the
 same place; and the directory of the program start, not of the job, which
-would need `nematocyte.job_subdir` as well, whose default is not in the
-tree. `${nematocyte:job_dir}` gives the directory as it was created. The
-reference itself works, since the default of `nematocyte.output_dir` is
-resolved; it is only not the way to find the directory of the job.
+would need `${nematocyte.job_subdir}` as well, and is still not the
+directory of a single run with `flat_single_run`. `${nematocyte:job_dir}`
+gives the directory as it was created. The references themselves work,
+since the defaults of both settings are resolved; they are only not the way
+to find the directory of the job.
 
 ### Composing again in the processes for more GPUs, with the directory pinned
 

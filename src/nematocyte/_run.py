@@ -47,7 +47,7 @@ __all__ = [
     "run_attached",
     "run_config",
     "run_job",
-    "warn_about_job_subdir",
+    "ignore_job_subdir",
     "warn_about_rank_without_job",
 ]
 
@@ -181,10 +181,14 @@ class StartDir:
         self._made = []
 
 
-def warn_about_job_subdir(root: Node) -> None:
-    """In a flat single run, `nematocyte.job_subdir` is ignored, with a warning."""
+def ignore_job_subdir(root: Node) -> None:
+    """In a flat single run, `nematocyte.job_subdir` is ignored, with a warning.
+
+    What was set is left out of the tree, so that a value that the field
+    does not take, such as null, is not an error either.
+    """
     settings = root.children[RESERVED_KEY]
-    if "job_subdir" in settings.values:
+    if "job_subdir" in settings.steps:
         warnings.warn(
             f"'{RESERVED_KEY}.job_subdir' is set in "
             f"{settings.sources['job_subdir']}, but this program sets the "
@@ -194,6 +198,9 @@ def warn_about_job_subdir(root: Node) -> None:
             DroppedValueWarning,
             skip_file_prefixes=(PACKAGE_DIR,),
         )
+        del settings.values["job_subdir"]
+        del settings.sources["job_subdir"]
+        del settings.steps["job_subdir"]
 
 
 def resolve_settings(root: Node, now: datetime) -> Settings:
@@ -217,7 +224,7 @@ def check_job(
     """
     resolve(root, now, job=job)
     instance, config = build_with_json(root, skip=RESERVED_KEY)
-    subdir = None if job.flat else job_subdir_name(root, job.number)
+    subdir = None if job.flat else job_subdir_name(root)
     directory = job_path(job.start(), subdir)
     run_check(
         check, instance, _check.Job(dir=directory, num=job.number, log_level=log_level)
@@ -235,7 +242,7 @@ def check_stand_in(
     Return nematocyte's own settings.
     """
     if flat:
-        warn_about_job_subdir(root)
+        ignore_job_subdir(root)
     settings = resolve_settings(root, now)
     stand_in = settings.output_dir.absolute()
     check_job(

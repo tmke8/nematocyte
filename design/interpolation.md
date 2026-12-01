@@ -43,6 +43,11 @@ set. This is what makes the default of `nematocyte.output_dir`,
 `None` that nematocyte replaces later: `${nematocyte.output_dir}` gives the
 directory that the setting asks for, at the same time as the directory that
 is created, and `--help` and `--cfg all` show the default as it is written.
+The same holds for the default of `nematocyte.job_subdir`,
+`${nematocyte:job_num}`: it is resolved for each job, so
+`${nematocyte.job_subdir}` gives the name of the job's directory, and only
+in a run, as when the setting is set
+([below](#the-nematocyte-resolver)).
 
 The defaults of the program's own classes are not resolved
 ([below](#interpolation-strings-as-dataclass-defaults)). The settings are
@@ -105,7 +110,7 @@ from `compose` itself. A test that composes such a config sets the value
 with an override.
 
 `nematocyte.job_subdir` is not resolved by `compose`: it only has a meaning in
-a run.
+a run. A reference to it, `${nematocyte.job_subdir}`, is an error there.
 
 ### A single interpolation is not converted to the type of the field
 
