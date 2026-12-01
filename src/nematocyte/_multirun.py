@@ -148,8 +148,7 @@ class Multirun:
                 root,
                 self.now,
                 self.entry.check,
-                JobInfo(number, self.start.create),
-                LEVELS[self.settings.log],
+                JobInfo(number, self.start.create, LEVELS[self.settings.log]),
             )
         except ConfigError as exc:
             shown = " ".join(

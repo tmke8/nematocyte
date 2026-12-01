@@ -502,6 +502,10 @@ The output directory is set under the same key, as `nematocyte.output_dir`
 and `nematocyte.job_subdir` ([outputs.md](outputs.md)), and so is the level of log messages, as
 `nematocyte.log` ([logging.md](logging.md)).
 
+The settings can refer to the user's config, and to each other, but the
+user's config cannot refer to the settings, as in Hydra
+([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-own-settings)).
+
 ### No slash in keys
 
 In Hydra a key has two spellings, for two different namespaces:

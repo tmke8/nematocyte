@@ -121,6 +121,23 @@ def test_run_values_get_stand_ins(config_dir: Path, tmp_path: Path) -> None:
     assert not (tmp_path / "outputs").exists()
 
 
+def test_references_to_settings(config_dir: Path) -> None:
+    write_files(
+        config_dir,
+        {
+            "log_level.yaml": "nematocyte:\n  log: debug\nseed: ${nematocyte:job_log_level}\n",
+            "within_settings.yaml": (
+                "nematocyte:\n  output_dir: runs/${nematocyte.log}\n"
+            ),
+            "from_the_config.yaml": "wandb:\n  group: ${nematocyte.output_dir}\n",
+        },
+    )
+    found = errors(config_dir)
+    assert sorted(found) == ["from_the_config.yaml"]
+    assert "wandb.group" in found["from_the_config.yaml"]
+    assert "${nematocyte.output_dir}" in found["from_the_config.yaml"]
+
+
 def test_named_config_for_a_nested_field_of_another_option(config_dir: Path) -> None:
     # `norm` is a field of `cnn` only, and the default option of `model` is `fcn`.
     result = nematocyte.Validator(Config, config_dir).validate(

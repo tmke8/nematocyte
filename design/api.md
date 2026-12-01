@@ -317,7 +317,8 @@ number and the level of logging of the job that runs.
   `${nematocyte:job_num}`.
 - `job()["log_level"]` is the level of `logging` that `nematocyte.log` sets:
   `logging.DEBUG`, `logging.INFO` or `logging.WARNING`
-  ([below](#logging)).
+  ([below](#logging)). In the config the same level is
+  `${nematocyte:job_log_level}`.
 - It is the same as the check got for the job, and as the job's
   `.nematocyte/job.json` holds, without the decorated function.
 - It returns a new dict on every call, which can be changed freely.

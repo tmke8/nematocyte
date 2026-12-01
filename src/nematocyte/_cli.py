@@ -159,8 +159,7 @@ def _run(
             root,
             now,
             entry.check,
-            JobInfo(0, start.create, flat=flat),
-            LEVELS[settings.log],
+            JobInfo(0, start.create, LEVELS[settings.log], flat=flat),
         )
     except ConfigError:
         start.discard()

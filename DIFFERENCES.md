@@ -593,10 +593,10 @@ See [cli.md](design/cli.md).
 
 ### `now` and `nematocyte` are the only resolvers
 
-`${a.b}`, `${now:...}`, `${nematocyte:job_num}` and
-`${nematocyte:job_dir}` work. There are no custom resolvers, no `oc.env`
-and the other `oc.*` resolvers, and no other values of `${hydra:...}`. See
-[interpolation.md](design/interpolation.md).
+`${a.b}`, `${now:...}`, `${nematocyte:job_num}`, `${nematocyte:job_dir}`
+and `${nematocyte:job_log_level}` work. There are no custom resolvers, no
+`oc.env` and the other `oc.*` resolvers, and no other values of
+`${hydra:...}`. See [interpolation.md](design/interpolation.md).
 
 ### `now` has the same value in every job
 
@@ -730,7 +730,16 @@ counterpart. See [outputs.md](design/outputs.md).
 `${hydra:runtime.output_dir}` and `${hydra:job.num}`, as
 `nematocyte.job()["dir"]` and `nematocyte.job()["num"]` replace
 `HydraConfig.get().runtime.output_dir` and `HydraConfig.get().job.num`
-in Python. Hydra composes a
+in Python. `${nematocyte:job_log_level}` is the level of `logging`, an
+`int`, where `${hydra:verbose}` is the setting itself.
+
+In Hydra, `${hydra:...}` reads any of Hydra's settings in a run, such as
+`${hydra:launcher.cpus_per_task}`. The `nematocyte` resolver has only these
+three values. As in Hydra, where `${hydra.run.dir}` is an error in the
+program's config, `${nematocyte.output_dir}` or any other reference from the
+config to nematocyte's own settings is an error; the settings can refer to
+the config, and to each other. Turn such a reference around:
+`nematocyte.launcher.cpus_per_task: ${workers}`. Hydra composes a
 config that uses them with its compose API, and the error only comes when
 the value is read. `nematocyte.compose(...)` is an error, since every value
 is resolved when the config is composed; override the value in a test. See

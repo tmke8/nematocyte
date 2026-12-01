@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
+import logging
 from pathlib import Path
 from typing import Annotated
 
@@ -233,16 +234,106 @@ def test_interpolation_in_a_dataclass_default_is_not_resolved() -> None:
     assert nematocyte.compose(WithDefault).name == "${seed}"
 
 
-def test_reference_to_the_default_of_a_setting() -> None:
+def test_setting_refers_to_the_default_of_another_setting() -> None:
     # The defaults of nematocyte's own settings are resolved, unlike the
-    # defaults of the program's classes.
+    # defaults of the program's classes, so another setting can use them.
     at = datetime(2026, 11, 16, 16, 49, 10)
-    root = compose_tree(Config, overrides=["dm.root=${nematocyte.output_dir}/data"])
+    root = compose_tree(
+        Config,
+        overrides=[
+            "nematocyte.launcher=submitit_slurm",
+            "nematocyte.launcher.submitit_folder=${nematocyte.output_dir}/slurm",
+            "nematocyte.launcher.name=log-${nematocyte.log}",
+        ],
+    )
     resolve(root, at)
-    assert root.children["dm"].values["root"] == "outputs/2026-11-16/16-49-10/data"
     settings = root.children["nematocyte"]
     assert settings.values["output_dir"] == "outputs/2026-11-16/16-49-10"
     assert not settings.touched
+    launcher = settings.children["launcher"].values
+    assert launcher["submitit_folder"] == "outputs/2026-11-16/16-49-10/slurm"
+    assert launcher["name"] == "log-info"
+
+
+def test_setting_refers_to_the_config() -> None:
+    root = compose_tree(
+        Config,
+        overrides=[
+            "nematocyte.launcher=submitit_slurm",
+            "nematocyte.launcher.cpus_per_task=${seed}",
+        ],
+    )
+    resolve(root, datetime(2026, 11, 16, 16, 49, 10))
+    assert (
+        root.children["nematocyte"].children["launcher"].values["cpus_per_task"] == 42
+    )
+
+
+@pytest.mark.parametrize(
+    ("reference", "hint"),
+    [
+        ("${nematocyte.output_dir}/data", "${nematocyte:job_dir}"),
+        ("${nematocyte.job_subdir}", "${nematocyte:job_dir}"),
+        ("${nematocyte.log}", "${nematocyte:job_log_level}"),
+        ("${nematocyte.launcher}", "nematocyte.launcher.cpus_per_task: ${workers}"),
+        ("${nematocyte.nope}", "nematocyte.launcher.cpus_per_task: ${workers}"),
+    ],
+)
+def test_config_cannot_refer_to_settings(
+    reference: str, hint: str, tmp_path: Path
+) -> None:
+    configs = write_files(
+        tmp_path / "configs", {"run.yaml": f"wandb:\n  name: {reference}\n"}
+    )
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Config, configs, config_name="run")
+    message = str(excinfo.value)
+    assert "wandb.name" in message
+    assert "run.yaml" in message
+    assert reference.partition("}")[0] + "}" in message
+    assert "nematocyte's own settings" in message
+    assert hint in message
+
+
+def test_config_cannot_refer_to_settings_in_a_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit):
+        run_values(["wandb.name=${nematocyte.output_dir}"])
+    err = capsys.readouterr().err
+    assert "wandb.name" in err
+    assert "${nematocyte.output_dir}" in err
+    assert not (tmp_path / "outputs").exists()
+
+
+def test_config_cannot_refer_to_settings_through_a_setting() -> None:
+    # The setting may refer to the config, but the config value may not
+    # refer back to the settings.
+    with pytest.raises(ConfigError, match="'wandb.name'"):
+        nematocyte.compose(
+            Config,
+            overrides=[
+                "nematocyte.output_dir=runs/${wandb.name}",
+                "wandb.name=${nematocyte.log}",
+            ],
+        )
+
+
+@pytest.mark.parametrize("multirun", [False, True])
+def test_settings_cannot_refer_to_job_subdir(
+    multirun: bool,  # noqa: FBT001
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = ["nematocyte.output_dir=runs/${nematocyte.job_subdir}"]
+    with pytest.raises(SystemExit):
+        run_values(["-m", *args, "seed=1,2"] if multirun else args)
+    err = capsys.readouterr().err
+    assert "nematocyte.output_dir" in err
+    assert "${nematocyte.job_subdir}" in err
+    assert "in 'nematocyte.output_dir':" in err
+    assert "before any job exists" in err
+    assert not (tmp_path / "runs").exists()
 
 
 def test_reference_into_a_dict_value() -> None:
@@ -296,6 +387,32 @@ def test_job_num_in_the_config(capsys: pytest.CaptureFixture[str]) -> None:
     assert [(config.seed, number) for config, _, number in seen] == [(0, 0), (1, 1)]
 
 
+def test_job_log_level_in_the_config(capsys: pytest.CaptureFixture[str]) -> None:
+    [(config, _, _)] = run_values(["seed=${nematocyte:job_log_level}"])
+    assert config.seed == logging.INFO
+    seen = run_values(
+        [
+            "-m",
+            "seed=${nematocyte:job_log_level}",
+            "nematocyte.log=debug",
+            "flag=true,false",
+        ]
+    )
+    capsys.readouterr()
+    assert [config.seed for config, _, _ in seen] == [logging.DEBUG] * 2
+
+
+def test_job_log_level_is_the_level_of_the_job() -> None:
+    seen: list[tuple[str | None, int]] = []
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        seen.append((config.wandb.name, nematocyte.job()["log_level"]))
+
+    main(["wandb.name=level${nematocyte:job_log_level}", "nematocyte.log=warn"])
+    assert seen == [("level30", logging.WARNING)]
+
+
 def test_job_dir_of_each_job(capsys: pytest.CaptureFixture[str]) -> None:
     seen = run_values(
         [
@@ -333,6 +450,8 @@ def test_compose_with_a_run_value_is_an_error(tmp_path: Path) -> None:
     assert "nematocyte.compose()" in message
     with pytest.raises(ConfigError, match="no run"):
         nematocyte.compose(Config, overrides=["dm.root=${nematocyte:job_dir}"])
+    with pytest.raises(ConfigError, match="no run"):
+        nematocyte.compose(Config, overrides=["seed=${nematocyte:job_log_level}"])
     # An override replaces the value.
     config = nematocyte.compose(
         Config, configs, config_name="run", overrides=["wandb.name=test"]
@@ -364,7 +483,9 @@ def test_own_settings_cannot_use_run_values(
     with pytest.raises(SystemExit):
         run_values(args)
     err = capsys.readouterr().err
-    assert "nematocyte's own settings" in err
+    # The error names the setting, and why.
+    assert f"in {args[0].split('=')[0]!r}:" in err
+    assert "before any job exists" in err
     assert not (tmp_path / "outputs").exists()
 
 
@@ -375,6 +496,20 @@ def test_unknown_run_value(capsys: pytest.CaptureFixture[str]) -> None:
     assert "'job_number'" in err
     assert "job_num" in err
     assert "job_dir" in err
+    assert "job_log_level" in err
+
+
+def test_job_log_level_in_settings_points_to_the_setting(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        run_values(["nematocyte.output_dir=runs/${nematocyte:job_log_level}"])
+    err = capsys.readouterr().err
+    assert "in 'nematocyte.output_dir'" in err
+    assert "${nematocyte.log}" in err
+    with pytest.raises(SystemExit):
+        run_values(["nematocyte.job_subdir=${nematocyte:job_log_level}"])
+    assert "${nematocyte.log}" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("fixed_time")
@@ -387,6 +522,7 @@ def test_cfg_resolves_run_values_without_creating_anything(
             "job",
             "dm.root=${nematocyte:job_dir}",
             "seed=${nematocyte:job_num}",
+            "wandb.name=${nematocyte:job_log_level}",
         ]
     )
     out = capsys.readouterr().out

@@ -139,8 +139,12 @@ is `outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}`, written on the field, which
 `--help` and `--cfg all` show as it is written. The default is resolved like
 a value that was set, as every default of nematocyte's own settings is
 ([interpolation.md](interpolation.md#the-defaults-of-nematocytes-own-settings-are-resolved)),
-so `${nematocyte.output_dir}` in the config is the directory that the
-setting asks for, also when it is not set. The field is typed `Path`, so
+so another setting that refers to it, such as
+`submitit_folder: ${nematocyte.output_dir}/slurm`, gets the directory that
+the setting asks for, also when it is not set. The config itself cannot
+refer to the settings, and uses `${nematocyte:job_dir}`
+([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-own-settings)).
+The field is typed `Path`, so
 `nematocyte.output_dir=null` is an error. It can be set like any other
 value, with interpolations:
 
@@ -153,9 +157,9 @@ plays the part of Hydra's `hydra.sweep.subdir`, and applies to a single run
 as well, unless the program asks for a single run without a subdirectory
 ([below](#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)).
 Its default is the number of the job, `${nematocyte:job_num}`, written on
-the field and resolved for each job like a value that was set, so
-`${nematocyte.job_subdir}` in the config is the name of the job's directory
-also when it is not set. The field is typed `str`, so
+the field and resolved for each job like a value that was set. Neither the
+config nor another setting can refer to it; the name of the job's directory
+is `nematocyte.job()["dir"].name`. The field is typed `str`, so
 `nematocyte.job_subdir=null` is an error. It can be set with
 interpolations:
 
@@ -470,9 +474,10 @@ shared, so that two runs started in the same second would write into the
 same place; and the directory of the program start, not of the job, which
 would need `${nematocyte.job_subdir}` as well, and is still not the
 directory of a single run with `flat_single_run`. `${nematocyte:job_dir}`
-gives the directory as it was created. The references themselves work,
-since the defaults of both settings are resolved; they are only not the way
-to find the directory of the job.
+gives the directory as it was created. A reference from the config to the
+settings is an error
+([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-own-settings)),
+and the error points to `${nematocyte:job_dir}`.
 
 ### Composing again in the processes for more GPUs, with the directory pinned
 

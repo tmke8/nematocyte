@@ -214,7 +214,7 @@ def resolve_settings(root: Node, now: datetime) -> Settings:
 
 
 def check_job(
-    root: Node, now: datetime, check: Check | None, job: JobInfo, log_level: int
+    root: Node, now: datetime, check: Check | None, job: JobInfo
 ) -> tuple[str, str | None]:
     """Resolve the tree for a job, build its config object, and run the check.
 
@@ -227,7 +227,9 @@ def check_job(
     subdir = None if job.flat else job_subdir_name(root)
     directory = job_path(job.start(), subdir)
     run_check(
-        check, instance, _check.Job(dir=directory, num=job.number, log_level=log_level)
+        check,
+        instance,
+        _check.Job(dir=directory, num=job.number, log_level=job.log_level),
     )
     return config, subdir
 
@@ -246,7 +248,7 @@ def check_stand_in(
     settings = resolve_settings(root, now)
     stand_in = settings.output_dir.absolute()
     check_job(
-        root, now, check, JobInfo(0, lambda: stand_in, flat=flat), LEVELS[settings.log]
+        root, now, check, JobInfo(0, lambda: stand_in, LEVELS[settings.log], flat=flat)
     )
     return settings
 

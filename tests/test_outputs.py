@@ -245,43 +245,17 @@ def test_setting_with_interpolations(tmp_path: Path) -> None:
     assert directories == [tmp_path / "runs" / "exp1" / "16-49-10" / "0"]
 
 
-def record_groups(groups: list[str | None]) -> nematocyte.EntryPoint:
-    @nematocyte.main(Config, config_path=empty_config_dir())
-    def main(config: Config) -> None:
-        groups.append(config.wandb.group)
-        groups.append(str(nematocyte.job()["dir"].parent.relative_to(Path.cwd())))
-
-    return main
-
-
-def test_reference_to_the_default_directory(tmp_path: Path) -> None:
-    # The default of the setting is resolved, so a reference to it gets the
-    # directory of the program start, at the same time as the directory.
-    groups: list[str | None] = []
-    record_groups(groups)(["wandb.group=${nematocyte.output_dir}"])
-    assert groups == ["outputs/2026-11-16/16-49-10", "outputs/2026-11-16/16-49-10"]
-    assert (tmp_path / "outputs" / "2026-11-16" / "16-49-10" / "0").is_dir()
-
-
-def test_reference_to_the_default_directory_in_a_multirun(
-    capsys: pytest.CaptureFixture[str],
+def test_reference_to_the_directory_setting_is_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    groups: list[str | None] = []
-    record_groups(groups)(["-m", "wandb.group=${nematocyte.output_dir}", "seed=1,2"])
-    capsys.readouterr()
-    assert groups == ["outputs/2026-11-16/16-49-10"] * 4
-
-
-def test_reference_to_the_default_directory_lacks_the_number(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    # As documented: the setting is what was asked for, not the directory
-    # that was created; `${nematocyte:job_dir}` is that.
-    record_groups([])([])
-    groups: list[str | None] = []
-    record_groups(groups)(["wandb.group=${nematocyte.output_dir}"])
-    capsys.readouterr()
-    assert groups == ["outputs/2026-11-16/16-49-10", "outputs/2026-11-16/16-49-10-2"]
+    # The setting is what was asked for, not the directory that was
+    # created; the config refers to that with `${nematocyte:job_dir}`.
+    with pytest.raises(SystemExit):
+        make_main([])(["-m", "wandb.group=${nematocyte.output_dir}", "seed=1,2"])
+    err = capsys.readouterr().err
+    assert "wandb.group" in err
+    assert "${nematocyte:job_dir}" in err
+    assert not (tmp_path / "outputs").exists()
 
 
 def test_directory_cannot_be_null(capsys: pytest.CaptureFixture[str]) -> None:
@@ -733,23 +707,6 @@ def test_job_subdir_is_always_text(capsys: pytest.CaptureFixture[str]) -> None:
     ]
     assert names_of_jobs(["nematocyte.job_subdir=${nematocyte:job_num}"]) == ["0"]
     capsys.readouterr()
-
-
-def test_reference_to_the_default_job_subdir(
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    # The default of the setting is resolved for each job, so a reference
-    # to it gets the name of the job's directory.
-    groups: list[str | None] = []
-
-    @nematocyte.main(Config, config_path=empty_config_dir())
-    def main(config: Config) -> None:
-        groups.append(config.wandb.group)
-        groups.append(nematocyte.job()["dir"].name)
-
-    main(["-m", "wandb.group=${nematocyte.job_subdir}", "seed=1,2"])
-    capsys.readouterr()
-    assert groups == ["0", "0", "1", "1"]
 
 
 def test_reference_to_job_subdir_in_compose_is_an_error() -> None:

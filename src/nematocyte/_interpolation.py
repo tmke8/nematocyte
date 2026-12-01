@@ -16,14 +16,15 @@ __all__ = ["JobInfo", "job_path", "job_subdir_name", "resolve"]
 
 _REFERENCE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
 _JOB_SUBDIR: KeyPath = (RESERVED_KEY, "job_subdir")
-_RUN_VALUES = ("job_num", "job_dir")
+_RUN_VALUES = ("job_num", "job_dir", "job_log_level")
 
 
 @dataclass(frozen=True)
 class JobInfo:
     """What `${nematocyte:...}` needs to know about the job.
 
-    `start` returns the directory of the program start. In a run it is the
+    `log_level` is the level of `logging` that `nematocyte.log` sets. `start`
+    returns the directory of the program start. In a run it is the
     directory that was created; for `--cfg` and the validator, a stand-in
     that is not created. With `flat`, the directory of the job is that
     directory itself: a single run with the option `flat_single_run`, in
@@ -32,6 +33,7 @@ class JobInfo:
 
     number: int
     start: Callable[[], Path]
+    log_level: int
     flat: bool = False
 
 
@@ -103,11 +105,6 @@ class _Resolver:
         is_job_subdir = path == _JOB_SUBDIR
         self.active.append((*key, where, path))
         try:
-            if is_job_subdir and self.job is None:
-                raise ConfigError(
-                    f"{where!r} is the name of the directory of a job, which "
-                    "only exists in a run."
-                )
             node.values[name] = self._resolve(node.values[name], as_text=is_job_subdir)
             if is_job_subdir and isinstance(node.values[name], str):
                 _check_job_subdir(node.values[name])
@@ -171,23 +168,52 @@ class _Resolver:
                 "dotted path to a value, such as ${dm.root}, and the "
                 "resolvers are ${now:FORMAT} and ${nematocyte:NAME}."
             )
-        return self._lookup(tuple(target.split(".")), expression)
+        path = tuple(target.split("."))
+        if path[0] == RESERVED_KEY:
+            self._check_reference_to_settings(path, expression)
+        return self._lookup(path, expression)
+
+    def _check_reference_to_settings(
+        self, path: tuple[str, ...], expression: str
+    ) -> None:
+        """Only nematocyte's own settings can refer to them."""
+        referrer = self.active[-1][3]
+        if referrer[:1] != (RESERVED_KEY,):
+            raise ConfigError(
+                f"{expression} refers to nematocyte's own settings, which only "
+                "the settings themselves can refer to, not the config. "
+                + _instead_of_setting(path)
+            )
+        if path == _JOB_SUBDIR:
+            raise ConfigError(
+                f"{expression} cannot be used in {format_path(referrer)!r}: "
+                "nematocyte's own settings are resolved once, before any job "
+                "exists, and the name of a job's directory is resolved for "
+                "each job."
+            )
 
     def _run_value(self, name: str, expression: str) -> Any:
-        """The value of `${nematocyte:NAME}`: the number or directory of the job."""
+        """The value of `${nematocyte:NAME}`: the number, directory or log level."""
         if name not in _RUN_VALUES:
             raise ConfigError(
                 f"{expression}: nematocyte has no value called {name!r}. "
-                f"It has {' and '.join(_RUN_VALUES)}."
+                f"It has {', '.join(_RUN_VALUES[:-1])} and {_RUN_VALUES[-1]}."
             )
         outermost = self.active[0][3] if self.active else ()
         if outermost[:1] == (RESERVED_KEY,):
+            if name == "job_log_level":
+                raise ConfigError(
+                    f"{expression} cannot be used in "
+                    f"{format_path(outermost)!r}, one of nematocyte's own "
+                    "settings. Refer to the setting itself, ${nematocyte.log}."
+                )
             if outermost != _JOB_SUBDIR:
                 raise ConfigError(
-                    f"{expression} cannot be used in nematocyte's own "
-                    f"settings, such as {format_path(outermost)!r}: they are "
-                    "the same for every job. Only 'nematocyte.job_subdir' can "
-                    "use ${nematocyte:job_num}."
+                    f"{expression} cannot be used in "
+                    f"{format_path(outermost)!r}: nematocyte's own settings "
+                    "are resolved once, before any job exists, and "
+                    f"{expression} is a value of each job. Only "
+                    "'nematocyte.job_subdir' can use ${nematocyte:job_num}."
                 )
             if name == "job_dir":
                 raise ConfigError(
@@ -202,6 +228,8 @@ class _Resolver:
             )
         if name == "job_num":
             return self.job.number
+        if name == "job_log_level":
+            return self.job.log_level
         subdir = None if self.job.flat else self._job_subdir_name()
         return str(job_path(self.job.start(), subdir))
 
@@ -282,6 +310,18 @@ class _Resolver:
         return value
 
 
+def _instead_of_setting(path: tuple[str, ...]) -> str:
+    """What the config can use instead of a reference to a setting."""
+    if path[1:2] in {("output_dir",), ("job_subdir",)}:
+        return "The directory of the job is ${nematocyte:job_dir}."
+    if path[1:2] == ("log",):
+        return "The level of log messages is ${nematocyte:job_log_level}."
+    return (
+        "To share a value, put it into the config and refer to it from the "
+        "setting, such as nematocyte.launcher.cpus_per_task: ${workers}."
+    )
+
+
 def _check_job_subdir(name: str) -> None:
     """Check that `nematocyte.job_subdir` is a single name, at the same depth."""
     if not name:
@@ -320,7 +360,7 @@ def _take_setting_defaults(root: Node) -> None:
 
     The defaults of the program's classes are not resolved, but these are,
     so that a setting such as `nematocyte.output_dir` is the directory that
-    it stands for, also for a reference to it.
+    it stands for, also for a reference to it from another setting.
     """
     todo = [root.children[RESERVED_KEY]] if RESERVED_KEY in root.children else []
     while todo:
