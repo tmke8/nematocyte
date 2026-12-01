@@ -43,7 +43,6 @@ __all__ = [
     "job_num",
     "log_level",
     "output_dir",
-    "requested_start_dir",
     "resolve_settings",
     "run_attached",
     "run_config",
@@ -182,16 +181,6 @@ class StartDir:
         self._made = []
 
 
-def default_start_dir(now: datetime) -> Path:
-    return Path("outputs") / now.strftime("%Y-%m-%d") / now.strftime("%H-%M-%S")
-
-
-def requested_start_dir(settings: Settings, now: datetime) -> Path:
-    """The directory of the program start that the settings ask for."""
-    requested = settings.output_dir
-    return requested if requested is not None else default_start_dir(now)
-
-
 def warn_about_job_subdir(root: Node) -> None:
     """In a flat single run, `nematocyte.job_subdir` is ignored, with a warning."""
     settings = root.children[RESERVED_KEY]
@@ -248,7 +237,7 @@ def check_stand_in(
     if flat:
         warn_about_job_subdir(root)
     settings = resolve_settings(root, now)
-    stand_in = requested_start_dir(settings, now).absolute()
+    stand_in = settings.output_dir.absolute()
     check_job(
         root, now, check, JobInfo(0, lambda: stand_in, flat=flat), LEVELS[settings.log]
     )

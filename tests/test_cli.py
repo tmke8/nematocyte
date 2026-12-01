@@ -288,7 +288,8 @@ def test_cfg_all(config_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     out = capsys.readouterr().out
     assert "seed: 42" in out
     assert "nematocyte:" in out
-    assert "output_dir: null" in out
+    # The default, as written, as every interpolation is.
+    assert "output_dir: outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}" in out
 
 
 def test_cfg_with_an_added_config(

@@ -94,6 +94,27 @@ The public API has to be understood by every type checker, not only ty:
 
 ## Releasing
 
+A pull request that makes something that worked before stop working, or
+work differently, gets the label "Breaking" when it is opened
+(`gh pr create --label Breaking`), with a "Breaking change" section in its
+description that says how to migrate. A release with a breaking change
+bumps the minor version (0.4.2 to 0.5.0); one without bumps the patch
+version. The breaking changes since the last release are the merged pull
+requests with the label whose merge commit is not in the last release's
+tag. A search by date gets a pull request merged on the day of a release
+wrong, so this checks ancestry instead:
+
+```bash
+git fetch --tags
+last=$(git describe --tags --abbrev=0 origin/main)
+gh pr list --state merged --label Breaking --limit 200 \
+  --json number,title,mergeCommit \
+  --jq '.[] | "\(.number) \(.mergeCommit.oid) \(.title)"' |
+while read -r n oid title; do
+  git merge-base --is-ancestor "$oid" "$last" || echo "#$n $title"
+done
+```
+
 A push to `main` needs CI to pass, so a release goes through a pull request:
 
 1. Bump the version with `uv version X.Y.Z --no-sync`, and update the

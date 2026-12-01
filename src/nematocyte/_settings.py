@@ -218,11 +218,11 @@ class Settings:
         default_factory=BasicSweeper,
         doc="How a multirun turns the swept values into jobs.",
     )
-    output_dir: Path | None = field(
-        default=None,
+    output_dir: Path = field(
+        # Resolved like a value that was set, as every default of the settings.
+        default=Path("outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}"),
         doc="Directory of this start of the program, which holds one "
-        "directory per job. If not set, it is "
-        "'outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'.",
+        "directory per job.",
     )
     job_subdir: str | None = field(
         default=None,

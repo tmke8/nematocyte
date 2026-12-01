@@ -134,12 +134,15 @@ every way of asking for the directory a special case, such as
 
 ### Two settings
 
-`nematocyte.output_dir` is the directory of the program start. If it is not
-set, nematocyte fills in `outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}`, and the
-doc of the field says so, which `--help` and `--cfg all` show. The default
-of the field itself is `None`, since an interpolation is not resolved in a
-dataclass default ([interpolation.md](interpolation.md)). It can be set
-like any other value, with interpolations:
+`nematocyte.output_dir` is the directory of the program start. Its default
+is `outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}`, written on the field, which
+`--help` and `--cfg all` show as it is written. The default is resolved like
+a value that was set, as every default of nematocyte's own settings is
+([interpolation.md](interpolation.md#the-defaults-of-nematocytes-own-settings-are-resolved)),
+so `${nematocyte.output_dir}` in the config is the directory that the
+setting asks for, also when it is not set. The field is typed `Path`, so
+`nematocyte.output_dir=null` is an error. It can be set like any other
+value, with interpolations:
 
 ```bash
 python main.py 'nematocyte.output_dir=outputs/${wandb.group}/${now:%H-%M-%S}'
@@ -457,12 +460,13 @@ rank 0. They do not compose a config of their own:
 ### `${nematocyte.output_dir}` instead of a resolver
 
 A reference to the setting gives what was asked for, not the directory of
-the job: `None` if the setting is not set, since the default pattern is not
-in the tree; the path without the number that keeps a directory from being
+the job: the path without the number that keeps a directory from being
 shared, so that two runs started in the same second would write into the
 same place; and the directory of the program start, not of the job, which
-would need `nematocyte.job_subdir` as well, whose default is not in the tree
-either. `${nematocyte:job_dir}` gives the directory as it was created.
+would need `nematocyte.job_subdir` as well, whose default is not in the
+tree. `${nematocyte:job_dir}` gives the directory as it was created. The
+reference itself works, since the default of `nematocyte.output_dir` is
+resolved; it is only not the way to find the directory of the job.
 
 ### Composing again in the processes for more GPUs, with the directory pinned
 

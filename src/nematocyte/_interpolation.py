@@ -315,7 +315,30 @@ def resolve(
     `job` is what `${nematocyte:...}` refers to. Without it, as in
     `compose`, those are an error, and `nematocyte.job_subdir` is left as it is.
     """
+    _take_setting_defaults(root)
     _Resolver(root, now, job).resolve_all(root if only is None else only)
+
+
+def _take_setting_defaults(root: Node) -> None:
+    """Put the defaults of nematocyte's own settings that have `${` into the tree.
+
+    The defaults of the program's classes are not resolved, but these are,
+    so that the setting `nematocyte.output_dir` is the directory that it
+    stands for, also for a reference to it.
+    """
+    todo = [root.children[RESERVED_KEY]] if RESERVED_KEY in root.children else []
+    while todo:
+        node = todo.pop()
+        todo.extend(node.children.values())
+        for info in node.fields.values():
+            if info.kind is not Kind.VALUE or info.name in node.values:
+                continue
+            value = node.value(info)
+            if isinstance(value, str) and "${" in value:
+                node.values[info.name] = value
+                node.sources[info.name] = (
+                    f"the default of {node.class_name}.{info.name}"
+                )
 
 
 def job_path(start: Path, subdir: str | None) -> Path:
