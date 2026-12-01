@@ -152,6 +152,16 @@ are written on the command line, `+NAME` included
 Unlike `config_path` in the entry point, `config_dir` is optional here;
 without it there are no config files. A relative path is relative to the working directory.
 
+nematocyte's own settings, under the key `nematocyte`, are composed with
+the config, so their structure is checked: an unknown key such as
+`nematocyte.nokey=1` or an option that does not exist such as
+`nematocyte.launcher=nope` is an error. Their values are not checked,
+because `compose` only builds the config object and not the settings:
+`nematocyte.log=bogus` is accepted here, and is an error in a run. A
+reference to a setting, such as `${nematocyte.output_dir}`, is resolved as
+in a run, except for `${nematocyte.job_subdir}`
+([interpolation.md](interpolation.md#the-nematocyte-resolver)).
+
 ### A dict for logging
 
 ```python

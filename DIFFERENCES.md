@@ -598,6 +598,17 @@ See [cli.md](design/cli.md).
 and the other `oc.*` resolvers, and no other values of `${hydra:...}`. See
 [interpolation.md](design/interpolation.md).
 
+### nematocyte's settings can be referred to
+
+In Hydra, `${hydra.job.name}` is an error, because the `hydra` node is
+taken out of the config before the task function gets it; values from it
+are read with the resolver, `${hydra:job.name}`. nematocyte's settings stay
+in the tree, so `${nematocyte.output_dir}`, or `${nematocyte.job_subdir}`
+in a run, works like any other reference. What changes from job to job is
+read with the resolver, `${nematocyte:job_num}` and `${nematocyte:job_dir}`.
+See
+[interpolation.md](design/interpolation.md#the-defaults-of-nematocytes-own-settings-are-resolved).
+
 ### `now` has the same value in every job
 
 In a multirun, Hydra gives every job the same `${now:%Y-%m-%d}` and

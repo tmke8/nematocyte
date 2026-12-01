@@ -45,6 +45,40 @@ def test_compose_returns_an_instance_of_the_class(config_dir: Path) -> None:
     assert config.seed == 1
 
 
+@pytest.mark.parametrize(
+    ("override", "names"),
+    [
+        ("nematocyte.nokey=1", ["nokey", "launcher"]),
+        ("nematocyte.launcher=nope", ["nope", "submitit_slurm"]),
+    ],
+)
+def test_compose_checks_the_structure_of_the_settings(
+    override: str, names: list[str]
+) -> None:
+    with pytest.raises(ConfigError) as info:
+        nematocyte.compose(Config, overrides=[override])
+    for name in names:
+        assert name in str(info.value)
+
+
+def test_compose_does_not_check_the_values_of_the_settings() -> None:
+    # Only the config object is built, so a value that a run rejects is
+    # accepted here.
+    config = nematocyte.compose(Config, overrides=["nematocyte.log=bogus"])
+    assert isinstance(config, Config)
+
+
+def test_compose_resolves_a_reference_to_a_setting() -> None:
+    config = nematocyte.compose(
+        Config,
+        overrides=[
+            "nematocyte.output_dir=out/x",
+            "wandb.group=${nematocyte.output_dir}",
+        ],
+    )
+    assert config.wandb.group == "out/x"
+
+
 def test_config_path_is_relative_to_the_file_of_the_function(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
