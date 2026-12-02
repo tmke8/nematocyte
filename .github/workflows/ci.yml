@@ -11,6 +11,9 @@ on:
   # The release workflow runs all of CI before it publishes.
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest

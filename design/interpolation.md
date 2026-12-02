@@ -58,7 +58,7 @@ The settings are for nematocyte, and their values are not what the config
 needs from them. `${run.output_dir}` would be the directory that was
 asked for, not the directory of the job, which has the number that keeps
 it from being shared, and the job's subdirectory
-([outputs.md](outputs.md#nematocyteoutput_dir-instead-of-a-resolver)); in
+([outputs.md](outputs.md#runoutput_dir-instead-of-a-resolver)); in
 `compose` it would be a relative path that is never created. What the
 config can use instead:
 
