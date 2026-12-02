@@ -93,7 +93,9 @@ class DataclassRoot:
     opt: Opt = field(default_factory=lambda: Opt(lr=0.1))
 
 
-def compose_root(cls: Any, files: dict[str, str] | None = None, **kwargs: Any) -> Any:
+def compose_root[T](
+    cls: te.TypeForm[T], files: dict[str, str] | None = None, **kwargs: Any
+) -> T:
     config_dir = Path.cwd() / "configs"
     config_dir.mkdir(exist_ok=True)
     write_files(config_dir, files or {})
@@ -450,7 +452,7 @@ def test_select_a_typeddict_option_by_name() -> None:
         WithOptimizer, overrides=["optimizer=adam", "optimizer.beta1=0.8"]
     )
     assert config.optimizer == {"_option_": "adam", "beta1": 0.8}
-    # The option comes first, as in the output of `to_dict`.
+    # The option comes first, as in the output of `run_config`.
     assert next(iter(config.optimizer)) == "_option_"
 
 
@@ -688,107 +690,6 @@ def test_tilde_takes_a_key_out_of_the_params_of_the_sweeper(
     ]
 
 
-# -- to_dict -------------------------------------------------------------------
-
-
-@dataclass(kw_only=True)
-class Logged:
-    model: Model = field(default_factory=Cnn)
-    opt: Opt = field(default_factory=lambda: Opt(lr=0.1))
-    optimizer: Optimizer = field(
-        default_factory=lambda: Adam(_option_="adam", beta1=0.9)
-    )
-
-
-def test_to_dict_keeps_typeddicts_as_they_are() -> None:
-    config = compose_root(Logged)
-    assert nematocyte.to_dict(config) == {
-        "model": {"_option_": "cnn", "kernel_size": 5},
-        "opt": {"lr": 0.1},
-        "optimizer": {"_option_": "adam", "beta1": 0.9},
-    }
-    config = compose_root(Logged, overrides=["opt.wd=0.5", "optimizer.eps=1e-8"])
-    result = nematocyte.to_dict(config)
-    assert result["opt"] == {"lr": 0.1, "wd": 0.5}
-    assert result["optimizer"] == {"_option_": "adam", "beta1": 0.9, "eps": 1e-8}
-
-
-def test_to_dict_converts_the_values_of_a_typeddict() -> None:
-    class Paths(TypedDict):
-        root: Path
-        sizes: tuple[int, ...]
-
-    @dataclass
-    class Config:
-        paths: Paths = field(
-            default_factory=lambda: Paths(root=Path("/data"), sizes=(1, 2))
-        )
-
-    assert nematocyte.to_dict(compose_root(Config)) == {
-        "paths": {"root": "/data", "sizes": [1, 2]}
-    }
-
-
-def test_to_dict_refuses_a_typeddict_root() -> None:
-    config = compose_root(Root, overrides=["seed=1", "opt.lr=0.1", "model=fcn"])
-    with pytest.raises(TypeError, match="TypedDict as the root"):
-        nematocyte.to_dict(config)
-
-
-class WithGroup(TypedDict):
-    model: Model
-
-
-class WithSubconfig(TypedDict):
-    opt: Opt
-
-
-class Nested(TypedDict):
-    _option_: Literal["nested"]
-    inner: WithSubconfig
-
-
-@dataclass(kw_only=True)
-class GroupInTypedDict:
-    section: WithGroup = field(default_factory=lambda: WithGroup(model=Cnn()))
-
-
-@dataclass(kw_only=True)
-class SubconfigInTypedDict:
-    section: WithSubconfig = field(
-        default_factory=lambda: WithSubconfig(opt=Opt(lr=0.1))
-    )
-
-
-@dataclass(kw_only=True)
-class DeeplyNested:
-    model: Model = field(default_factory=Cnn)
-    thing: Nested = field(
-        default_factory=lambda: Nested(
-            _option_="nested", inner=WithSubconfig(opt=Opt(lr=0.1))
-        )
-    )
-
-
-@pytest.mark.parametrize(
-    ("cls", "where", "kind"),
-    [
-        (GroupInTypedDict, "WithGroup.model", "group"),
-        (SubconfigInTypedDict, "WithSubconfig.opt", "subconfig"),
-        (DeeplyNested, "Nested.inner", "subconfig"),
-    ],
-)
-def test_to_dict_refuses_a_typeddict_that_holds_more_than_values(
-    cls: type, where: str, kind: str
-) -> None:
-    config = compose_root(cls)
-    with pytest.raises(TypeError) as info:
-        nematocyte.to_dict(config)
-    message = str(info.value)
-    assert where in message
-    assert f"is a {kind}" in message
-
-
 # -- --help and --cfg ------------------------------------------------------------
 
 
@@ -879,16 +780,12 @@ def test_typing_extensions_typeddicts_are_config_classes() -> None:
     ]
 
 
-def test_build_and_to_dict_with_typing_extensions_typeddicts() -> None:
+def test_build_with_typing_extensions_typeddicts() -> None:
     config = compose_root(
         WithClosed, overrides=["opt.wd=0.5", "optimizer=adam", "optimizer.beta1=0.9"]
     )
     assert config.opt == {"lr": 0.1, "wd": 0.5}
     assert config.optimizer == {"_option_": "adam", "beta1": 0.9}
-    assert nematocyte.to_dict(config) == {
-        "opt": {"lr": 0.1, "wd": 0.5},
-        "optimizer": {"_option_": "adam", "beta1": 0.9},
-    }
     assert compose_root(WithClosed).optimizer == {"_option_": "sgd"}
 
 

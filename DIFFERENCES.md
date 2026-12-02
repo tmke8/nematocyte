@@ -852,6 +852,4 @@ enums as their values and paths as strings. Hydra's `compose` returns a
 `DictConfig`, which `OmegaConf.to_container` turns into dicts;
 `nematocyte.compose` returns the config object, and
 `nematocyte.compose_with_dict` returns the object together with the dict
-that `run_config()` would give. For a config object that is already there,
-such as a subconfig handed to a component, `nematocyte.to_dict` converts
-it. See [api.md](design/api.md).
+that `run_config()` would give. See [api.md](design/api.md).

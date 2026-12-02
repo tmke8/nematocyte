@@ -14,6 +14,7 @@ import nematocyte
 from nematocyte import ConfigError, SchemaError
 from nematocyte._json_form import to_json_form
 
+from .helpers import empty_config_dir
 from .test_typeddict import Opt, Optimizer, Sgd, _texts, compose_root
 
 # The tests are in a version check, which every type checker understands, so that
@@ -114,13 +115,14 @@ else:
         assert type(plain) is dict
         assert type(plain["a"]) is dict
 
-    def test_to_dict_with_a_frozendict_default() -> None:
+    def test_compose_with_dict_with_a_frozendict_default() -> None:
         @dataclass
         class Config:
             opt: Opt = cast("Opt", frozendict(lr=0.1))
             optimizer: Optimizer = cast("Sgd", frozendict(_option_="sgd", momentum=0.9))
 
-        assert nematocyte.to_dict(compose_root(Config)) == {
+        _, data = nematocyte.compose_with_dict(Config, empty_config_dir())
+        assert data == {
             "opt": {"lr": 0.1},
             "optimizer": {"_option_": "sgd", "momentum": 0.9},
         }

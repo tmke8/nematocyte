@@ -160,11 +160,11 @@ def test_pick_reads_the_option_key(value: object, expected: str | None) -> None:
     assert nematocyte.pick(value) == expected
 
 
-def test_to_dict_is_valid_json_for_pydantic_alone() -> None:
+def test_the_dict_of_a_config_is_valid_json_for_pydantic_alone() -> None:
     # The groups name their option as nematocyte passes it to pydantic, so
     # the dict of a config builds it again without nematocyte.
-    config = nematocyte.compose(
+    config, data = nematocyte.compose_with_dict(
         Config, overrides=["model=fcn", "encoder=cnn", "encoder.stride=1"]
     )
-    text = json.dumps(nematocyte.to_dict(config))
+    text = json.dumps(data)
     assert TypeAdapter(Config).validate_json(text, strict=True) == config

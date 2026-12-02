@@ -896,12 +896,6 @@ def test_interpolation_under_a_subconfig_that_is_on() -> None:
     assert compose(overrides=("seed=${on.every}", "on.every=3")).seed == 3
 
 
-def test_to_dict_writes_null() -> None:
-    data = nematocyte.to_dict(compose())
-    assert data["ema"] is None
-    assert data["on"] == {"decay": 0.8, "every": 1, "inner": {"size": 1}}
-
-
 def test_run_config_holds_null() -> None:
     _, data = nematocyte.compose_with_dict(Config)
     assert data["ema"] is None
@@ -910,8 +904,9 @@ def test_run_config_holds_null() -> None:
 
 def test_from_run_config_reads_null(tmp_path: Path) -> None:
     config_dir = configs(tmp_path, {"ema/two.yaml": "every: 2\n"})
-    config = compose(config_dir, ("on=null", "ema=two"))
-    data = nematocyte.to_dict(config)
+    config, data = nematocyte.compose_with_dict(
+        Config, config_dir, config_name=None, overrides=("on=null", "ema=two")
+    )
     assert nematocyte.from_run_config(Config, data) == config
 
 

@@ -289,35 +289,6 @@ that JSON holds as text can come back as text (see below).
   that fails does the job rebuild the tree in the same way as here, for the
   error messages ([multirun.md](multirun.md)).
 
-### Converting a config object
-
-```python
-nematocyte.to_dict(config)
-```
-
-Converts a config object that is already there to plain dicts, in the form
-of `run_config()`. It is for an object that did not come from a
-composition as it is: one built in code, such as `Config(seed=1)` in a test,
-one changed after it was composed, or a subconfig handed to a component,
-such as a model that logs its own config. For a whole composed config,
-`run_config()` and `compose_with_dict` give the dict without the limits of a
-conversion:
-
-- The root has to be a dataclass; a TypedDict root is a `TypeError`. The
-  root gets no `_option_`, even if it is an option of a group.
-- A TypedDict below the root is kept as it is, apart from converting its
-  values. So every TypedDict that can be reached from the root may hold
-  only values; one with a subconfig or a group is a `TypeError` that names
-  the TypedDict and the key, checked on the schema before anything is
-  converted.
-- An object does not keep the values of its `InitVar` fields, so they are
-  not in the dict. `from_run_config` takes the dict, and gives them the
-  defaults in the class.
-- The option of a group is the one of the instance's class; an instance of
-  a subclass of an option gets the name of that option.
-- A value of a type that JSON does not have and the table above does not
-  convert is left as it is. The result is typed as `dict[str, Any]`.
-
 ### The current job
 
 ```python

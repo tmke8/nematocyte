@@ -158,8 +158,7 @@ def test_run_config_holds_json_values() -> None:
     assert saved["day"] == "2026-11-16"
     assert saved["moment"] == "2026-11-16T16:49:10"
     assert saved["label_map"] == {"1": 2}
-    # Unlike `to_dict`, it has the value of an `InitVar`, and not the
-    # `init=False` field.
+    # It has the value of an `InitVar`, and not the `init=False` field.
     assert saved["scale"] == 3
     assert "scaled" not in saved
 
@@ -199,9 +198,10 @@ def test_run_config_is_a_copy() -> None:
         seen.append(json.loads((internal / "config.json").read_text()))
 
     main(["seed=1"])
+    _, default = nematocyte.compose_with_dict(Config)
     for config in seen:
         assert config["seed"] == 1
-        assert config["model"] == nematocyte.to_dict(Config())["model"]
+        assert config["model"] == default["model"]
 
 
 def test_run_config_outside_a_run_is_an_error() -> None:
@@ -242,18 +242,32 @@ def test_compose_with_dict_gives_what_the_run_saves(
     assert nematocyte.from_run_config(cls, data) == config
 
 
-def test_compose_with_dict_keeps_what_to_dict_cannot() -> None:
-    config, data = nematocyte.compose_with_dict(Values, overrides=["scale=3"])
-    # The value of an `InitVar`, which the object does not keep.
-    assert data["scale"] == 3
-    assert "scale" not in nematocyte.to_dict(config)
-    # A TypedDict root, and TypedDicts with subconfigs and groups.
-    args = ["seed=1", "optimizer=sgd", "optimizer.momentum=0.9", "model=fcn"]
-    _, typed = nematocyte.compose_with_dict(
-        TypedConfig, overrides=[*args, "plain.lr=1"]
+def test_compose_with_dict_records_the_option_of_a_group() -> None:
+    _, result = nematocyte.compose_with_dict(Config)
+    assert result["model"] == {
+        "_option_": "fcn",
+        "num_hidden": 1,
+        "hidden_dim": None,
+        "activation": "gelu",
+        "dropout_prob": 0.0,
+    }
+    # A plain subconfig gets no `_option_` key.
+    assert result["opt"] == {"lr": 5e-05, "weight_decay": 0.0, "optimizer_kwargs": None}
+    assert result["seed"] == 42
+    assert list(result) == ["dm", "model", "opt", "wandb", "seed", "gpu", "flag"]
+
+
+def test_compose_with_dict_records_nested_groups(config_dir: Path) -> None:
+    _, as_dict = nematocyte.compose_with_dict(
+        Config, config_dir, overrides=["model=my_cnn"]
     )
-    assert typed["model"] == {"_option_": "fcn", **nematocyte.to_dict(Fcn())}
-    assert typed["optimizer"] == {"_option_": "sgd", "momentum": 0.9}
+    assert as_dict["model"] == {
+        "_option_": "cnn",
+        "kernel_size": 5,
+        "stride": 1,
+        "activation": "relu",
+        "norm": {"_option_": "layernorm", "eps": 1e-05},
+    }
 
 
 def test_compose_with_dict_composes_as_compose_does(config_dir: Path) -> None:
@@ -293,11 +307,6 @@ def test_compose_with_dict_leaves_out_the_settings() -> None:
 
 
 # -- plain dicts -------------------------------------------------------------------
-
-
-def test_round_trip_through_to_dict(config_dir: Path) -> None:
-    config = nematocyte.compose(Config, config_dir, config_name="good_run")
-    assert nematocyte.from_run_config(Config, nematocyte.to_dict(config)) == config
 
 
 def test_left_out_keys_take_the_defaults_of_the_class() -> None:

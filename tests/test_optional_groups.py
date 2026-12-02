@@ -503,13 +503,6 @@ def test_interpolation_under_a_group_that_is_on() -> None:
     assert compose(overrides=("seed=${on.kernel}",)).seed == 5
 
 
-def test_to_dict_writes_null() -> None:
-    data = nematocyte.to_dict(compose())
-    assert data["model"] is None
-    assert data["norm"] is None
-    assert data["on"]["_option_"] == "cnn"
-
-
 def test_run_config_holds_null() -> None:
     _, data = nematocyte.compose_with_dict(Config)
     assert data["model"] is None
@@ -518,8 +511,9 @@ def test_run_config_holds_null() -> None:
 
 
 def test_from_run_config_reads_null() -> None:
-    config = compose(overrides=("on=null", "model=fcn"))
-    data = nematocyte.to_dict(config)
+    config, data = nematocyte.compose_with_dict(
+        Config, overrides=("on=null", "model=fcn")
+    )
     assert nematocyte.from_run_config(Config, data) == config
 
 

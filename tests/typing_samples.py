@@ -252,7 +252,6 @@ nematocyte.from_run_config(Config, {"opt": Opt()})  # type: ignore[dict-item]  #
 
 # -- the other functions -------------------------------------------------------------
 
-assert_type(nematocyte.to_dict(nematocyte.compose(Config)), dict[str, Any])
 assert_type(nematocyte.job(), nematocyte.Job)
 assert_type(nematocyte.job()["dir"], Path)
 assert_type(nematocyte.job()["num"], int)
@@ -375,7 +374,6 @@ class WithTypedDicts:
 
 
 assert_type(nematocyte.compose(WithTypedDicts).optimizer, Sgd | Adam)
-assert_type(nematocyte.to_dict(nematocyte.compose(WithTypedDicts)), dict[str, Any])
 
 # Experimental: on Python 3.15, a `frozendict` default needs no `default_factory`.
 # No checker accepts it as a TypedDict, so it is given through `cast`. ty warns

@@ -8,25 +8,9 @@ import math
 from pathlib import PurePath
 from typing import Any, cast
 
-from ._errors import ConfigError
-from ._schema import (
-    OPTION_KEY,
-    Kind,
-    class_fields,
-    is_config_class,
-    is_dict_or_frozendict,
-    is_exact_dict_or_frozendict,
-    is_typeddict_class,
-    reachable_classes,
-)
+from ._schema import is_dict_or_frozendict, is_exact_dict_or_frozendict
 
-__all__ = [
-    "first_difference",
-    "is_json_form",
-    "to_dict",
-    "to_json_form",
-    "without_json_form",
-]
+__all__ = ["first_difference", "is_json_form", "to_json_form", "without_json_form"]
 
 
 def _json_set(value: set[Any] | frozenset[Any]) -> list[Any]:
@@ -217,90 +201,3 @@ def _equal(expected: Any, actual: Any) -> bool:
     if isinstance(expected, float) and math.isnan(expected):
         return math.isnan(actual)
     return bool(expected == actual)
-
-
-def _check_flat_typeddicts(cls: type) -> None:
-    """Refuse a TypedDict that holds a subconfig or a group.
-
-    Checked on the schema, before anything is converted.
-    """
-    for current in reachable_classes(cls):
-        if not is_typeddict_class(current):
-            continue
-        for info in class_fields(current).values():
-            if info.kind is not Kind.VALUE:
-                raise TypeError(
-                    f"to_dict() needs every TypedDict in the config to hold only "
-                    f"values, but {current.__name__}.{info.name} is a "
-                    f"{'group' if info.kind is Kind.GROUP else 'subconfig'}."
-                )
-
-
-def to_dict(config: object) -> dict[str, Any]:
-    """Convert a config object that is already there to plain dicts.
-
-    It is for an object that did not come from a composition as it is: one
-    built in code, one changed after it was composed, or a subconfig handed
-    to a component. For a whole composed config, `run_config` and
-    `compose_with_dict` give the dict without the limits of a conversion.
-
-    The dict for a group field records the option under the key
-    ``_option_``. Paths become strings, dates and times become ISO strings,
-    tuples and sets become lists, and enum members become their values, so
-    that the result can be dumped as YAML or JSON.
-
-    The root has to be a dataclass. A TypedDict below it can be a subconfig
-    or an option of a group, but may only hold values: it is kept as it is,
-    apart from the conversion of its values. An option already holds its
-    ``_option_``.
-
-    The values of `InitVar` fields are not kept on an object, so they are not
-    in the dict. `from_run_config` takes the dict, and gives them the
-    defaults in the class.
-    """
-    cls = type(config)
-    if isinstance(config, dict):
-        raise TypeError(
-            "to_dict() does not support a TypedDict as the root of the config; "
-            "it expects an instance of a config dataclass."
-        )
-    if isinstance(config, type) or not is_config_class(cls):
-        raise TypeError(
-            f"to_dict() expects an instance of a config dataclass, not {config!r}."
-        )
-    _check_flat_typeddicts(cls)
-    return _to_dict(cls, config)
-
-
-def _to_dict(cls: type, config: Any) -> dict[str, Any]:
-    result: dict[str, Any] = {}
-    for info in class_fields(cls).values():
-        if info.initvar:
-            # The value of an `InitVar` is not kept on the instance.
-            continue
-        value = getattr(config, info.name)
-        if info.kind is Kind.VALUE or isinstance(value, dict) or value is None:
-            # A value, a TypedDict, which holds only values, or an optional
-            # subconfig that is off.
-            result[info.name] = to_json_form(value)
-        elif info.kind is Kind.CONFIG:
-            result[info.name] = _to_dict(type(value), value)
-        else:
-            name = info.option_of(type(value))
-            if name is None:
-                name = next(
-                    (
-                        option_name
-                        for option_name, option_cls in info.options.items()
-                        if isinstance(value, option_cls)
-                    ),
-                    None,
-                )
-            if name is None:
-                raise ConfigError(
-                    f"{cls.__name__}.{info.name} holds an instance of "
-                    f"{type(value).__name__}, which is not an option of the group. "
-                    f"Options: {', '.join(info.options)}."
-                )
-            result[info.name] = {OPTION_KEY: name, **_to_dict(type(value), value)}
-    return result
