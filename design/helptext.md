@@ -143,7 +143,7 @@ the docs as comments.
   ([below](#docs-of-config-files)). The configs in the directory of an
   option are among them, as `celeba/male_blond`. The presets of a plain
   subconfig are listed the same way, under `Presets:`.
-- `--help` also shows nematocyte's own settings and the flags (with
+- `--help` also shows nematocyte's own settings (`run`) and the flags (with
   `+NAME`, `+KEY=VALUE` and `~KEY`), after the
   program's keys, as a block of their own, so that their keys do not widen
   the left column. The left column is at most 40 characters wide, and the
@@ -210,7 +210,7 @@ num_hidden: 0
 - `_doc_` is not a value of the config. It has to be a string; anything else
   is an error that names the file. It is allowed only at the top level of a
   file, in every kind of config file: a primary config, a named config of a
-  group, a preset, and a file under `configs/nematocyte/`. A `_doc_` below
+  group, a preset, and a file under `configs/run/`. A `_doc_` below
   the top level is an error that says where it belongs.
 - `_doc_` is reserved: no config class can have a field of that name
   ([deserializer.md](deserializer.md#reserved-names)).

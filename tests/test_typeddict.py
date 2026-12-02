@@ -288,9 +288,9 @@ def test_option_key_cannot_be_set() -> None:
 
 def test_reserved_key_at_a_typeddict_root() -> None:
     class Config(TypedDict):
-        nematocyte: int
+        run: int
 
-    with pytest.raises(SchemaError, match=r"Config\.nematocyte"):
+    with pytest.raises(SchemaError, match=r"Config\.run"):
         nematocyte.compose(Config)
 
 
@@ -312,9 +312,9 @@ def test_compose_gives_plain_dicts() -> None:
 
 def test_a_notrequired_key_is_present_once_set() -> None:
     files = {
-        "run.yaml": "_defaults_:\n  model: fcn\nseed: 1\nname: x\nopt:\n  lr: 1e-3\n  wd: 0\n"
+        "my_run.yaml": "_defaults_:\n  model: fcn\nseed: 1\nname: x\nopt:\n  lr: 1e-3\n  wd: 0\n"
     }
-    config = compose_root(Root, files, config_name="run")
+    config = compose_root(Root, files, config_name="my_run")
     assert config == {
         "seed": 1,
         "name": "x",
@@ -334,12 +334,12 @@ def test_a_missing_required_key_names_the_key_and_the_class() -> None:
 
 
 def test_an_invalid_value_names_the_key_the_file_and_the_class() -> None:
-    files = {"run.yaml": "_defaults_:\n  model: fcn\nseed: abc\nopt:\n  lr: 0.1\n"}
+    files = {"my_run.yaml": "_defaults_:\n  model: fcn\nseed: abc\nopt:\n  lr: 0.1\n"}
     with pytest.raises(ConfigError) as info:
-        compose_root(Root, files, config_name="run")
+        compose_root(Root, files, config_name="my_run")
     message = str(info.value)
     assert "seed:" in message
-    assert "run.yaml" in message
+    assert "my_run.yaml" in message
     assert "Root.seed (int)" in message
 
 
@@ -476,7 +476,7 @@ def test_main_with_a_typeddict_root(tmp_path: Path) -> None:
     def main(config: Root) -> None:
         seen.append((config, nematocyte.job()["log_level"]))
 
-    main(["seed=3", "opt.lr=0.1", "model=fcn", "nematocyte.log=debug"])
+    main(["seed=3", "opt.lr=0.1", "model=fcn", "run.log=debug"])
     assert seen == [({"seed": 3, "opt": {"lr": 0.1}, "model": Fcn()}, logging.DEBUG)]
 
 
@@ -553,7 +553,7 @@ class WithWd:
 
 
 ROOT_RUN = {
-    "run.yaml": "_defaults_:\n  model: fcn\nseed: 1\nname: x\nopt:\n  lr: 1e-3\n  wd: 0\n"
+    "my_run.yaml": "_defaults_:\n  model: fcn\nseed: 1\nname: x\nopt:\n  lr: 1e-3\n  wd: 0\n"
 }
 
 
@@ -564,7 +564,7 @@ def test_tilde_leaves_out_a_key_of_the_default() -> None:
 
 def test_tilde_leaves_out_keys_of_a_primary_config() -> None:
     config = compose_root(
-        Root, ROOT_RUN, config_name="run", overrides=["~name", "~opt.wd"]
+        Root, ROOT_RUN, config_name="my_run", overrides=["~name", "~opt.wd"]
     )
     assert config == {"seed": 1, "opt": {"lr": 0.001}, "model": Fcn()}
 
@@ -668,7 +668,7 @@ def test_tilde_takes_a_key_out_of_the_params_of_the_sweeper(
     write_files(
         tmp_path,
         {
-            "nematocyte/sweeper/wds.yaml": (
+            "run/sweeper/wds.yaml": (
                 "_defaults_:\n  _self_: basic\n\nparams:\n  opt.wd: 0.1,0.2\n"
                 "  seed: 1,2\n"
             )
@@ -680,7 +680,7 @@ def test_tilde_takes_a_key_out_of_the_params_of_the_sweeper(
     def main(config: WithWd) -> None:
         seen.append(config)
 
-    main(["-m", "nematocyte.sweeper=wds", "~opt.wd"])
+    main(["-m", "run.sweeper=wds", "~opt.wd"])
     capsys.readouterr()
     assert [(config.seed, config.opt) for config in seen] == [
         (1, {"lr": 0.1}),

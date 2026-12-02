@@ -21,6 +21,6 @@ class DroppedValueWarning(UserWarning):
     """A value that was set is dropped, so it has no effect.
 
     A selection dropped a value that a lower layer had set under its node, or
-    `nematocyte.job_subdir` is set in a single run of a program with the
+    `run.job_subdir` is set in a single run of a program with the
     option `flat_single_run`.
     """

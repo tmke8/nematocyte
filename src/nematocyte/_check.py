@@ -23,7 +23,7 @@ class Job(TypedDict):
         dir: The directory of the job, as an absolute path. It does not
             exist yet when the check runs.
         num: The number of the job: `0` in a single run.
-        log_level: The level of `logging` that `nematocyte.log` sets:
+        log_level: The level of `logging` that `run.log` sets:
             `logging.DEBUG`, `logging.INFO` or `logging.WARNING`, for
             `debug`, `info` and `warn`.
 

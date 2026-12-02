@@ -261,7 +261,7 @@ def test_params_of_the_basic_sweeper(
     write_files(
         config_dir,
         {
-            "nematocyte/sweeper/seeds.yaml": """\
+            "run/sweeper/seeds.yaml": """\
 _defaults_:
   _self_: basic
 
@@ -273,7 +273,7 @@ params:
         },
     )
     seen: list[Config] = []
-    args = ["-m", "nematocyte.sweeper=seeds"]
+    args = ["-m", "run.sweeper=seeds"]
     assert run(make_main(config_dir, seen), args) == 0
     assert [(c.seed, fcn(c).num_hidden, c.gpu) for c in seen] == [
         (42, 1, 0),
@@ -294,14 +294,14 @@ def test_params_are_checked_at_the_start(
     config_dir: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     seen: list[Config] = []
-    args = ["-m", "nematocyte.sweeper.params={sed:'1,2'}"]
+    args = ["-m", "run.sweeper.params={sed:'1,2'}"]
     assert run(make_main(config_dir, seen), args) == 1
     assert not seen
     assert "'sed'" in capsys.readouterr().err
 
 
 def test_own_settings_cannot_be_swept(capsys: pytest.CaptureFixture[str]) -> None:
-    args = ["-m", "nematocyte.launcher=basic,submitit_slurm"]
+    args = ["-m", "run.launcher=basic,submitit_slurm"]
     assert run(make_main(empty_config_dir(), []), args) == 1
     assert "cannot be swept" in capsys.readouterr().err
 
@@ -426,7 +426,7 @@ def test_slurm_launcher_submits_one_array(
     fake_slurm: type[FakeExecutor],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    args = ["-m", "seed=1,2,3", "nematocyte.launcher=slurm_test"]
+    args = ["-m", "seed=1,2,3", "run.launcher=slurm_test"]
     assert run(slurm_main(config_dir), args) == 0
     err = capsys.readouterr().err
     assert "Submitting 3 jobs to SLURM" in err
@@ -455,7 +455,7 @@ def test_slurm_job_name_defaults_to_the_script(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr("sys.argv", ["/some/where/train_model.py"])
-    args = ["-m", "seed=1", "nematocyte.launcher=slurm_test"]
+    args = ["-m", "seed=1", "run.launcher=slurm_test"]
     assert run(slurm_main(config_dir), args) == 0
     capsys.readouterr()
     assert fake_slurm.instances[0].parameters["job_name"] == "train_model"
@@ -470,12 +470,12 @@ def test_slurm_settings_from_the_command_line(
     args = [
         "-m",
         "seed=1",
-        "nematocyte.launcher=submitit_slurm",
-        "nematocyte.launcher.name=my-job",
-        "nematocyte.launcher.submitit_folder=logs/%j",
-        "nematocyte.launcher.max_num_timeout=2",
-        "nematocyte.launcher.additional_parameters={mail-user:me}",
-        "nematocyte.output_dir=sweeps/a",
+        "run.launcher=submitit_slurm",
+        "run.launcher.name=my-job",
+        "run.launcher.submitit_folder=logs/%j",
+        "run.launcher.max_num_timeout=2",
+        "run.launcher.additional_parameters={mail-user:me}",
+        "run.output_dir=sweeps/a",
     ]
     assert run(slurm_main(config_dir), args) == 0
     capsys.readouterr()
@@ -497,12 +497,12 @@ def test_slurm_tasks_per_node_cannot_be_null(
     args = [
         "-m",
         "seed=1",
-        "nematocyte.launcher=submitit_slurm",
-        "nematocyte.launcher.tasks_per_node=null",
+        "run.launcher=submitit_slurm",
+        "run.launcher.tasks_per_node=null",
     ]
     assert run(slurm_main(config_dir), args) == 1
     err = capsys.readouterr().err
-    assert "nematocyte.launcher.tasks_per_node=null" in err
+    assert "run.launcher.tasks_per_node=null" in err
     assert "SubmititSlurmLauncher.tasks_per_node (int)" in err
 
 
@@ -512,7 +512,7 @@ def test_slurm_failures_are_reported(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     del fake_slurm
-    args = ["-m", "seed=1,13,2", "nematocyte.launcher=slurm_test"]
+    args = ["-m", "seed=1,13,2", "run.launcher=slurm_test"]
     assert run(slurm_main(config_dir), args) == 1
     err = capsys.readouterr().err
     assert "Job #1 (seed=13) failed" in err
@@ -537,7 +537,7 @@ def test_slurm_job_does_not_read_the_config_files(
         return task_values
 
     monkeypatch.setattr(FakeJob, "results", results_after_edit)
-    args = ["-m", "-cn", "good_run", "nematocyte.launcher=slurm_test"]
+    args = ["-m", "-cn", "good_run", "run.launcher=slurm_test"]
     assert run(slurm_main(config_dir), args) == 0
     capsys.readouterr()
     assert [value[0] for value in values] == [1]
@@ -580,9 +580,9 @@ def test_slurm_job_with_several_tasks_has_the_value_of_task_0(
     args = [
         "-m",
         "seed=1,2",
-        "nematocyte.launcher=slurm_test",
-        "nematocyte.launcher.nodes=2",
-        "nematocyte.launcher.tasks_per_node=2",
+        "run.launcher=slurm_test",
+        "run.launcher.nodes=2",
+        "run.launcher.tasks_per_node=2",
     ]
     assert run(task_main(config_dir), args) == 0
     err = capsys.readouterr().err
@@ -605,8 +605,8 @@ def test_slurm_job_fails_when_a_task_other_than_0_fails(
     args = [
         "-m",
         "seed=1,13",
-        "nematocyte.launcher=slurm_test",
-        "nematocyte.launcher.tasks_per_node=2",
+        "run.launcher=slurm_test",
+        "run.launcher.tasks_per_node=2",
     ]
     assert run(task_main(config_dir), args) == 1
     err = capsys.readouterr().err
@@ -630,14 +630,14 @@ def test_slurm_parameters_match_submitit() -> None:
 
 
 def test_slurm_launcher_has_all_of_hydras_settings() -> None:
-    settings = compose_settings(overrides=["nematocyte.launcher=submitit_slurm"])
+    settings = compose_settings(overrides=["run.launcher=submitit_slurm"])
     assert isinstance(settings.launcher, SubmititSlurmLauncher)
     assert len(SubmititSlurmLauncher.__dataclass_fields__) == 28
 
 
 def test_launcher_file_of_the_example() -> None:
     directory = Path(__file__).parent.parent / "example" / "configs"
-    settings = compose_settings(directory, ["nematocyte.launcher=slurm_dipc"])
+    settings = compose_settings(directory, ["run.launcher=slurm_dipc"])
     assert isinstance(settings.launcher, SubmititSlurmLauncher)
     parameters = slurm_parameters(settings.launcher, "main")
     assert parameters["partition"] == "general"
@@ -660,7 +660,7 @@ def test_optuna_sweeper(
         assert isinstance(config.model, Fcn)
         return -abs(config.opt.lr - 1e-4) - config.model.num_hidden
 
-    args = ["-m", "nematocyte.sweeper=search", "seed=7"]
+    args = ["-m", "run.sweeper=search", "seed=7"]
     assert run(make_main(config_dir, seen, objective), args) == 0
     err = capsys.readouterr().err
     # `n_trials: 6` in batches of `n_jobs: 3`.
@@ -706,10 +706,10 @@ def test_optuna_gets_the_objective_of_task_0_of_a_slurm_job(
 
     args = [
         "-m",
-        "nematocyte.sweeper=search",
-        "nematocyte.launcher=slurm_test",
-        "nematocyte.launcher.tasks_per_node=4",
-        "nematocyte.launcher.gpus_per_node=4",
+        "run.sweeper=search",
+        "run.launcher=slurm_test",
+        "run.launcher.tasks_per_node=4",
+        "run.launcher.gpus_per_node=4",
     ]
     assert run(main, args) == 0
     err = capsys.readouterr().err
@@ -734,10 +734,10 @@ def test_optuna_search_space_from_the_command_line(
     seen: list[Config] = []
     args = [
         "-m",
-        "nematocyte.sweeper=optuna",
-        "nematocyte.sweeper.n_trials=4",
-        "nematocyte.sweeper.sampler=random",
-        "nematocyte.sweeper.sampler.seed=1",
+        "run.sweeper=optuna",
+        "run.sweeper.n_trials=4",
+        "run.sweeper.sampler=random",
+        "run.sweeper.sampler.seed=1",
         "seed=interval(1, 12)",
         "model=choice(fcn,cnn)",
         "opt.weight_decay=range(0, 1, 0.25)",
@@ -757,7 +757,7 @@ def test_optuna_keys_are_checked_at_the_start(
 ) -> None:
     seen: list[Config] = []
     # `num_hidden` exists for one option of `model`, but not the selected one.
-    args = ["-m", "nematocyte.sweeper=search", "model=cnn"]
+    args = ["-m", "run.sweeper=search", "model=cnn"]
     assert run(make_main(config_dir, seen), args) == 1
     assert not seen
     err = capsys.readouterr().err
@@ -788,8 +788,8 @@ def test_optuna_sweeps_a_key_in_a_dict(
     seen: list[Config] = []
     args = [
         "-m",
-        "nematocyte.sweeper=optuna",
-        "nematocyte.sweeper.n_trials=2",
+        "run.sweeper=optuna",
+        "run.sweeper.n_trials=2",
         "opt.optimizer_kwargs={amsgrad:true}",
         "+opt.optimizer_kwargs.eps=interval(1e-8, 1e-6)",
     ]
@@ -810,7 +810,7 @@ def test_optuna_checks_a_key_in_a_dict_at_the_start(
     # `opt.optimizer_kwargs` is null, so it has no key to set.
     args = [
         "-m",
-        "nematocyte.sweeper=optuna",
+        "run.sweeper=optuna",
         "+opt.optimizer_kwargs.eps=interval(1e-8, 1e-6)",
     ]
     assert run(make_main(config_dir, seen), args) == 1
@@ -833,9 +833,9 @@ def test_optuna_failures_and_max_failure_rate(
 
     base = [
         "-m",
-        "nematocyte.sweeper=optuna",
-        "nematocyte.sweeper.n_trials=8",
-        "nematocyte.sweeper.n_jobs=4",
+        "run.sweeper=optuna",
+        "run.sweeper.n_trials=8",
+        "run.sweeper.n_jobs=4",
         "opt.lr=interval(0.1, 0.9)",
     ]
     # One of the four trials of a batch fails. The default tolerates none,
@@ -847,7 +847,7 @@ def test_optuna_failures_and_max_failure_rate(
     assert "failed trial" in err
 
     seen.clear()
-    tolerant = [*base, "nematocyte.sweeper.max_failure_rate=0.25"]
+    tolerant = [*base, "run.sweeper.max_failure_rate=0.25"]
     assert run(make_main(config_dir, seen, objective), tolerant) == 0
     assert len(seen) == 8
     assert "Best value: 1.0" in capsys.readouterr().err
@@ -861,9 +861,9 @@ def test_optuna_without_a_completed_trial(
 
     args = [
         "-m",
-        "nematocyte.sweeper=optuna",
-        "nematocyte.sweeper.n_trials=2",
-        "nematocyte.sweeper.max_failure_rate=1.0",
+        "run.sweeper=optuna",
+        "run.sweeper.n_trials=2",
+        "run.sweeper.max_failure_rate=1.0",
         "opt.lr=interval(0.1, 0.9)",
     ]
     assert run(make_main(config_dir, [], objective), args) == 0
@@ -876,9 +876,9 @@ def test_optuna_with_several_directions(
     seen: list[Config] = []
     args = [
         "-m",
-        "nematocyte.sweeper=optuna",
-        "nematocyte.sweeper.n_trials=4",
-        "nematocyte.sweeper.direction=[minimize,maximize]",
+        "run.sweeper=optuna",
+        "run.sweeper.n_trials=4",
+        "run.sweeper.direction=[minimize,maximize]",
         "opt.lr=interval(0.1, 0.9)",
     ]
     main = make_main(
@@ -897,8 +897,8 @@ def test_optuna_objective_has_to_be_a_number(
 ) -> None:
     args = [
         "-m",
-        "nematocyte.sweeper=optuna",
-        "nematocyte.sweeper.n_trials=1",
+        "run.sweeper=optuna",
+        "run.sweeper.n_trials=1",
         "opt.lr=interval(0.1, 0.9)",
     ]
     assert run(make_main(config_dir, [], lambda config: None), args) == 1  # noqa: ARG005
@@ -906,7 +906,7 @@ def test_optuna_objective_has_to_be_a_number(
 
 
 def test_sampler_is_a_group_of_the_optuna_sweeper(config_dir: Path) -> None:
-    settings = compose_settings(config_dir, ["nematocyte.sweeper=search"])
+    settings = compose_settings(config_dir, ["run.sweeper=search"])
     assert optuna_sweeper(settings).sampler == TpeSampler(seed=0)
     assert optuna_sweeper(settings).direction == ["maximize"]
     assert optuna_sweeper(settings).n_trials == 6
@@ -914,7 +914,7 @@ def test_sampler_is_a_group_of_the_optuna_sweeper(config_dir: Path) -> None:
 
 def test_sweeper_file_of_the_example() -> None:
     directory = Path(__file__).parent.parent / "example" / "configs"
-    settings = compose_settings(directory, ["nematocyte.sweeper=fcn_params"])
+    settings = compose_settings(directory, ["run.sweeper=fcn_params"])
     sweeper = optuna_sweeper(settings)
     assert sweeper.sampler == TpeSampler(warn_independent_sampling=True)
     assert sweeper.study_name == "fcn_params"

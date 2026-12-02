@@ -102,7 +102,7 @@ file or an override could set to something else.
 
 - `nematocyte.Job` is a `TypedDict` with three keys, all required: `dir`,
   the directory of the job as a `Path`; `num`, its number as an `int`; and
-  `log_level`, the level of `logging` that `nematocyte.log` sets, as an
+  `log_level`, the level of `logging` that `run.log` sets, as an
   `int`: `logging.DEBUG`, `logging.INFO` or `logging.WARNING`, for `debug`,
   `info` and `warn`. The job's `.nematocyte/job.json` holds the same, with
   the directory as a string, and the decorated function as well
@@ -227,7 +227,7 @@ has been written yet.
 - It is typed as `dict[str, JSONValue]`, which says just that. A nested
   value has to be narrowed before it is used, or the result cast to
   `dict[str, Any]`.
-- nematocyte's own settings, the key `nematocyte`, are not part of it.
+- nematocyte's own settings, the key `run`, are not part of it.
 - It returns a new copy on every call, which can be changed freely. Changing
   it changes neither the config of the job nor `config.json`, even if the
   file is written later.
@@ -262,7 +262,7 @@ fields; those then take the default in the class.
   would without any config file: a value its class default, and a subconfig
   or a group the default of the field. A group that is left out and has no
   default is an error. An unknown key is an error, as in a
-  config file, and so is the key `nematocyte`: the settings are not part of
+  config file, and so is the key `run`: the settings are not part of
   the saved config.
 - Every value is checked and converted as a value from a config file is, and
   every `__post_init__` runs. The values that the JSON file holds as text,
@@ -303,7 +303,7 @@ check of the entry point gets
 number and the level of logging of the job that runs.
 
 - `job()["dir"]` is the directory of the job as a `Path`:
-  `nematocyte.job_subdir` inside `nematocyte.output_dir`, as an absolute
+  `run.job_subdir` inside `run.output_dir`, as an absolute
   path. The directory exists: it is created when the job starts; see
   [outputs.md](outputs.md). In the config the same directory is
   `${nematocyte:job.dir}`
@@ -311,11 +311,11 @@ number and the level of logging of the job that runs.
 - `job()["num"]` is the number of the job as an `int`. The jobs of a
   multirun are numbered from 0, in the order described in
   [multirun.md](multirun.md), and a single run is job 0. The number is the
-  name of the job's directory, unless `nematocyte.job_subdir` names it
+  name of the job's directory, unless `run.job_subdir` names it
   otherwise ([outputs.md](outputs.md#two-settings)). It plays the part of
   Hydra's `HydraConfig.get().job.num`. In the config the same number is
   `${nematocyte:job.num}`.
-- `job()["log_level"]` is the level of `logging` that `nematocyte.log` sets:
+- `job()["log_level"]` is the level of `logging` that `run.log` sets:
   `logging.DEBUG`, `logging.INFO` or `logging.WARNING`
   ([below](#logging)). In the config the same level is
   `${nematocyte:job.log_level}`.
@@ -337,7 +337,7 @@ In version 0.4, the directory, the number and the level had a function
 each: `job_dir()` for `job()["dir"]`, `job_num()` for `job()["num"]` and
 `log_level()` for `job()["log_level"]`. The
 directory had been `output_dir()` before that; it was renamed because the
-setting `nematocyte.output_dir` is a different directory, the one of the
+setting `run.output_dir` is a different directory, the one of the
 program start, which holds the directories of the jobs. One function that
 returns the `Job` replaces them, so the check and the function read the job
 in the same way. They were deprecated aliases in 0.4, and are removed in
@@ -357,7 +357,7 @@ level = nematocyte.job()["log_level"]
 ```
 
 `configure_logging(*, file=True)` sets up `logging` for the current job,
-with the level of `nematocyte.log`; `job()["log_level"]` is that level as a
+with the level of `run.log`; `job()["log_level"]` is that level as a
 level of `logging`. Both are only for use inside a run; see
 [logging.md](logging.md).
 
@@ -383,7 +383,7 @@ See [validation.md](validation.md).
   for a config class that is declared in an unsupported way,
   `nematocyte.DroppedValueWarning` for a value that a selection drops
   ([composition.md](composition.md)), or that is ignored, as
-  `nematocyte.job_subdir` in a single run with `flat_single_run`
+  `run.job_subdir` in a single run with `flat_single_run`
   ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)),
   `nematocyte.ValidationResult` with `path`, `error` and `ok`,
   and `nematocyte.EntryPoint` for the type of the decorated function.

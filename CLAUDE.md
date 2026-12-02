@@ -15,14 +15,14 @@ changing code.
 | `design/deserializer.md` | Building config instances from the config tree with one call to pydantic, and TypedDict configs |
 | `design/unions.md` | Config groups as tagged unions with `nematocyte.pick`, and how defaults work |
 | `design/composition.md` | How config files are found and merged into one tree |
-| `design/cli.md` | The override grammar, the flags, and the reserved `nematocyte` key |
+| `design/cli.md` | The override grammar, the flags, and the reserved `nematocyte` TODO key |
 | `design/interpolation.md` | `${...}` references and the `now` resolver |
 | `design/api.md` | The public Python API |
 | `design/validation.md` | `validate_configs`, for checking every YAML file in a test |
 | `design/helptext.md` | `--help` and `--cfg` output, from `field(doc=...)` |
 | `design/multirun.md` | `--multirun`, sweepers and launchers (submitit, Optuna) |
 | `design/outputs.md` | Per-run output directories |
-| `design/logging.md` | `nematocyte.log` and the opt-in `nematocyte.configure_logging()` |
+| `design/logging.md` | `nematocyte.job()["log_level"]` and the opt-in `nematocyte.configure_logging()` |
 
 - **"Decided"** sections are binding.
 - **"Not in the first version"** means do not implement it, and do not build

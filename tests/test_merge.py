@@ -84,10 +84,10 @@ def test_a_dict_in_a_file_replaces_the_default(text: str, expected: Any) -> None
 
 def test_a_dict_is_replaced_in_the_order_of_the_layers() -> None:
     files = {
-        "run.yaml": "opt:\n  kwargs:\n    sched:\n      gamma: 0.5\n",
+        "my_run.yaml": "opt:\n  kwargs:\n    sched:\n      gamma: 0.5\n",
         "presets/step.yaml": "opt:\n  kwargs:\n    sched:\n      step: 9\n",
     }
-    config = compose(files, config_name="run", overrides=["+presets/step"])
+    config = compose(files, config_name="my_run", overrides=["+presets/step"])
     assert config.opt.kwargs == {"sched": {"step": 9}}
 
 
@@ -105,8 +105,8 @@ def test_a_mapping_over_something_else_replaces_it() -> None:
 
 
 def test_a_mapping_over_an_interpolation_replaces_it() -> None:
-    files = {"run.yaml": "anything: ${opt.kwargs}\n"}
-    config = compose(files, config_name="run", overrides=["anything={b:1}"])
+    files = {"my_run.yaml": "anything: ${opt.kwargs}\n"}
+    config = compose(files, config_name="my_run", overrides=["anything={b:1}"])
     assert config.anything == {"b": 1}
 
 
@@ -138,8 +138,8 @@ def test_a_config_class_inside_a_dict_is_replaced_with_it() -> None:
 def test_a_dict_on_the_command_line_replaces_the_value(
     overrides: list[str], expected: dict[str, Any]
 ) -> None:
-    files = {"run.yaml": "opt:\n  kwargs:\n    extra: 1\n"}
-    config = compose(files, config_name="run", overrides=overrides)
+    files = {"my_run.yaml": "opt:\n  kwargs:\n    extra: 1\n"}
+    config = compose(files, config_name="my_run", overrides=overrides)
     assert config.opt.kwargs == expected
 
 
@@ -162,7 +162,7 @@ def test_the_command_line_replaces_the_params_of_a_sweeper(
     write_files(
         tmp_path,
         {
-            "nematocyte/sweeper/kw.yaml": (
+            "run/sweeper/kw.yaml": (
                 "_defaults_:\n  _self_: basic\n\nparams:\n  opt.kwargs: '{a:1},{a:2}'\n"
             )
         },
@@ -173,7 +173,7 @@ def test_the_command_line_replaces_the_params_of_a_sweeper(
     def main(config: Config) -> None:
         seen.append(config)
 
-    main(["-m", "nematocyte.sweeper=kw", "opt.kwargs={b:1}"])
+    main(["-m", "run.sweeper=kw", "opt.kwargs={b:1}"])
     capsys.readouterr()
     assert [config.opt.kwargs for config in seen] == [{"b": 1}]
 
@@ -211,11 +211,11 @@ def test_replace_in_a_value_changes_nothing(
 
 def test_the_values_of_a_file_replace_a_dict_that_it_selects() -> None:
     files = {
-        "run.yaml": "opt:\n  kwargs:\n    old: 1\n",
+        "my_run.yaml": "opt:\n  kwargs:\n    old: 1\n",
         "opt/heavy.yaml": "kwargs:\n  heavy: 1\n",
         "presets/x.yaml": "_defaults_:\n  opt: heavy\nopt:\n  kwargs:\n    x: 1\n",
     }
-    config = compose(files, config_name="run", overrides=["+presets/x"])
+    config = compose(files, config_name="my_run", overrides=["+presets/x"])
     assert config.opt.kwargs == {"x": 1}
 
 
@@ -295,10 +295,10 @@ def test_replace_false_in_a_json5_file() -> None:
 
 def test_replace_false_merges_in_the_order_of_the_layers() -> None:
     files = {
-        "run.yaml": "opt:\n  kwargs:\n    old: 1\n",
+        "my_run.yaml": "opt:\n  kwargs:\n    old: 1\n",
         "presets/x.yaml": "opt:\n  kwargs:\n    _replace_: false\n    new: 2\n",
     }
-    config = compose(files, config_name="run", overrides=["+presets/x"])
+    config = compose(files, config_name="my_run", overrides=["+presets/x"])
     assert config.opt.kwargs == {"old": 1, "new": 2}
 
 
@@ -315,14 +315,14 @@ def test_replace_false_merges_into_what_the_chain_of_self_set() -> None:
 def test_replace_false_merges_into_what_the_file_selects() -> None:
     # The selection is applied before the values of the file.
     files = {
-        "run.yaml": "opt:\n  kwargs:\n    old: 1\n",
+        "my_run.yaml": "opt:\n  kwargs:\n    old: 1\n",
         "opt/heavy.yaml": "kwargs:\n  heavy: 1\n",
         "presets/x.yaml": (
             "_defaults_:\n  opt: heavy\nopt:\n  kwargs:\n    _replace_: false\n"
             "    x: 1\n"
         ),
     }
-    config = compose(files, config_name="run", overrides=["+presets/x"])
+    config = compose(files, config_name="my_run", overrides=["+presets/x"])
     assert config.opt.kwargs == {"heavy": 1, "x": 1}
 
 
@@ -397,9 +397,9 @@ def test_a_dict_on_the_command_line_replaces_what_replace_false_merged() -> None
 def test_replace_false_over_an_interpolation_is_an_error(
     run: str, preset: str, key: str
 ) -> None:
-    files = {"run.yaml": run, "presets/x.yaml": preset}
+    files = {"my_run.yaml": run, "presets/x.yaml": preset}
     with pytest.raises(ConfigError) as info:
-        compose(files, config_name="run", overrides=["+presets/x"])
+        compose(files, config_name="my_run", overrides=["+presets/x"])
     message = str(info.value)
     assert key in message
     assert "presets/x.yaml" in message

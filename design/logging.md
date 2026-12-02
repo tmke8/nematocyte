@@ -39,11 +39,11 @@ nematocyte's own settings ([cli.md](cli.md)):
 
 | Key | Values | Default |
 | --- | --- | --- |
-| `nematocyte.log` | `debug`, `info`, `warn` | `info` |
+| `run.log` | `debug`, `info`, `warn` | `info` |
 
-`python main.py nematocyte.log=debug` is then an ordinary override, the key
+`python main.py run.log=debug` is then an ordinary override, the key
 is shown by `--help` with its doc ([helptext.md](helptext.md)), and a
-config file can set it under `nematocyte:`. Like the other settings, it is
+config file can set it under `run:`. Like the other settings, it is
 the same for every job of a multirun and cannot be swept.
 
 nematocyte does not set up `logging` by itself. A program that wants the
@@ -60,12 +60,13 @@ def main(config: Config) -> float:
 `nematocyte.configure_logging()` does what this does:
 
 ```python
+job = nematocyte.job()
 logging.basicConfig(
-    level=nematocyte.job()["log_level"],
+    level=job["log_level"],
     format="[%(asctime)s][%(name)s][%(levelname)s] - %(message)s",
     handlers=[
         logging.StreamHandler(sys.stdout),
-        logging.FileHandler(nematocyte.job()["dir"] / "run.log"),
+        logging.FileHandler(job["dir"] / "run.log"),
     ],
     force=True,
 )
@@ -93,7 +94,7 @@ A program that sets up `logging` in its own way reads the level with
 `logging.INFO` or `logging.WARNING`, for `debug`, `info` and `warn`
 ([api.md](api.md#the-current-job)). In the config the same level is
 `${nematocyte:job.log_level}`, for a library that takes the level in its
-own config; the config cannot refer to the setting `nematocyte.log` itself
+own config; the config cannot refer to the setting `run.log` itself
 ([interpolation.md](interpolation.md#the-nematocyte-resolver)). It was `nematocyte.log_level()` up to
 version 0.4.
 
@@ -109,6 +110,6 @@ also to a job on SLURM.
   `hydra/job_logging`: the format, the handlers and the name of the file.
   Perhaps later.
 - **`DEBUG` for named loggers only**, as with `hydra.verbose=[train]`.
-  `nematocyte.log=debug` also shows the debug messages of every library.
+  `run.log=debug` also shows the debug messages of every library.
   A program that needs this can call `logging.getLogger(name).setLevel(...)`
   itself.

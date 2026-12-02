@@ -88,7 +88,7 @@ class Config:
 
         device = self.device
         log.info("Starting a run with seed %d on %s.", self.seed, device)
-        # Debug messages are only shown with `nematocyte.log=debug`.
+        # Debug messages are only shown with `run.log=debug`.
         log.debug("The config of this run: %s", config_for_logging)
         # Set the seed for reproducibility.
         torch.manual_seed(self.seed)

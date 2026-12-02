@@ -81,7 +81,7 @@ class Small:
 
 def user_part(text: str) -> str:
     """The help without nematocyte's own settings and the flags."""
-    return text.split("\nnematocyte:", maxsplit=1)[0]
+    return text.split("\nrun:", maxsplit=1)[0]
 
 
 def test_one_override_per_line() -> None:
@@ -171,9 +171,7 @@ def test_primary_configs_are_listed_with_their_docs(config_dir: Path) -> None:
         "  presets/debug_cnn",
     ]
     # Before nematocyte's own settings, after the program's keys.
-    assert (
-        text.index("gpu=") < text.index("Primary configs") < text.index("nematocyte:")
-    )
+    assert text.index("gpu=") < text.index("Primary configs") < text.index("run:")
 
 
 def test_no_primary_configs_no_block(tmp_path: Path) -> None:
@@ -244,21 +242,21 @@ def test_kw_only_marker_is_not_shown() -> None:
 
 def test_own_settings_and_flags_are_shown(config_dir: Path) -> None:
     text = help_text(Config, config_dir)
-    assert "nematocyte.launcher=basic" in text
+    assert "run.launcher=basic" in text
     assert "* basic " in text
     assert "submitit_slurm " in text
-    assert "nematocyte.sweeper=basic" in text
+    assert "run.sweeper=basic" in text
     # The default, quoted as it would be written on the command line.
-    assert "nematocyte.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'" in text
-    assert "nematocyte.job_subdir='${nematocyte:job.num}'" in text
+    assert "run.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'" in text
+    assert "run.job_subdir='${nematocyte:job.num}'" in text
     flags = ("--help, -h", "--cfg, -c", "--config-name, -cn", "--run, -r")
     for flag in (*flags, "--multirun, -m"):
         assert flag in text
 
 
 def test_launcher_settings_get_help_the_same_way(config_dir: Path) -> None:
-    text = help_text(Config, config_dir, ("nematocyte.launcher=slurm_test",))
-    assert "nematocyte.launcher.partition=test" in text
+    text = help_text(Config, config_dir, ("run.launcher=slurm_test",))
+    assert "run.launcher.partition=test" in text
     assert "SLURM partition to submit to." in text
 
 
@@ -325,12 +323,10 @@ def test_cfg_is_valid_yaml(config_dir: Path) -> None:
         assert loaded["opt"]["optimizer_kwargs"] == {"eps": 1e-8}
         assert loaded["dm"]["label_map"] == {1: 2}
         assert loaded["dm"]["root"] == "/data"
-        assert ("nematocyte" in loaded) is own_settings
-    assert loaded["nematocyte"]["launcher"] == {}
-    assert (
-        loaded["nematocyte"]["output_dir"] == "outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}"
-    )
-    assert loaded["nematocyte"]["job_subdir"] == "${nematocyte:job.num}"
+        assert ("run" in loaded) is own_settings
+    assert loaded["run"]["launcher"] == {}
+    assert loaded["run"]["output_dir"] == "outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}"
+    assert loaded["run"]["job_subdir"] == "${nematocyte:job.num}"
 
 
 @dataclass

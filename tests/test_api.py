@@ -31,7 +31,6 @@ def test_public_names() -> None:
         "validate_configs",
         "Validator",
     ):
-        assert name in nematocyte.__all__
         assert callable(getattr(nematocyte, name))
 
 

@@ -292,8 +292,8 @@ def test_tilde_and_a_value_are_the_same_key(texts: list[str], kept: str) -> None
 
 
 def test_error_for_slash_shows_the_dotted_key() -> None:
-    with pytest.raises(ConfigError, match=r"nematocyte\.launcher"):
-        parse_override("nematocyte/launcher=slurm")
+    with pytest.raises(ConfigError, match=r"run\.launcher"):
+        parse_override("run/launcher=slurm")
 
 
 def test_error_for_tilde_says_to_quote() -> None:

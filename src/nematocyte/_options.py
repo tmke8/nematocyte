@@ -14,12 +14,12 @@ class Options(TypedDict, total=False):
 
     Keys:
         existing_output_dir: What happens if the directory of the program
-            start, `nematocyte.output_dir`, already exists: `"number"` adds
+            start, `run.output_dir`, already exists: `"number"` adds
             a number to its name, as in `16-49-10-2`; `"error"` stops the
             program before anything runs. Default: `"number"`.
         flat_single_run: Whether a single run, without `--multirun`, keeps
             its files in the directory of the program start, as in Hydra,
-            instead of in a subdirectory `0/`. `nematocyte.job_subdir` is
+            instead of in a subdirectory `0/`. `run.job_subdir` is
             ignored in such a run, with a `nematocyte.DroppedValueWarning`.
             Default: `False`.
     """

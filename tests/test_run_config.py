@@ -226,8 +226,8 @@ def test_unknown_key() -> None:
 
 
 def test_settings_are_not_part_of_the_dict() -> None:
-    with pytest.raises(ConfigError, match="'nematocyte' is not a field of Config"):
-        nematocyte.from_run_config(Config, {"nematocyte": {"log": "debug"}})
+    with pytest.raises(ConfigError, match="'run' is not a field of Config"):
+        nematocyte.from_run_config(Config, {"run": {"log": "debug"}})
 
 
 def test_group_without_option_key() -> None:

@@ -1,4 +1,4 @@
-"""nematocyte's own settings, which live under the reserved key `nematocyte`."""
+"""nematocyte's own settings, which live under the reserved key `run`."""
 
 from dataclasses import dataclass, field
 import logging
@@ -199,7 +199,7 @@ LEVELS: dict[LogLevel, int] = {
     "info": logging.INFO,
     "warn": logging.WARNING,
 }
-"""The level of `logging` for each value of `nematocyte.log`."""
+"""The level of `logging` for each value of `run.log`."""
 
 
 @dataclass(kw_only=True)

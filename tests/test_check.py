@@ -74,7 +74,7 @@ def test_check_gets_the_config_and_the_job(tmp_path: Path) -> None:
 
 def test_check_gets_the_log_level(tmp_path: Path) -> None:
     check = Recorder()
-    make_main(check)(["nematocyte.log=debug"])
+    make_main(check)(["run.log=debug"])
     assert check.calls == [
         (42, {"dir": tmp_path / START / "0", "num": 0, "log_level": logging.DEBUG})
     ]
@@ -87,7 +87,7 @@ def test_job_json_is_the_job_of_the_check() -> None:
         del config
         jobs.append(job)
 
-    make_main(check)(["nematocyte.log=warn"])
+    make_main(check)(["run.log=warn"])
     saved = json.loads((jobs[0]["dir"] / ".nematocyte" / "job.json").read_text())
     entry = saved.pop("entry")
     # With the directory as a string; the level is the level of `logging`.
@@ -185,10 +185,10 @@ def test_the_directory_from_the_name_of_a_generation(
             raise ValueError(f"the output directory must be named 'g{config.seed}'")
 
     main = make_main(check, options=nematocyte.Options(flat_single_run=True))
-    main(["seed=2", "nematocyte.output_dir=runs/g${seed}"])
+    main(["seed=2", "run.output_dir=runs/g${seed}"])
     assert (tmp_path / "runs/g2/.nematocyte").is_dir()
     with pytest.raises(SystemExit):
-        main(["seed=3", "nematocyte.output_dir=runs/g2"])
+        main(["seed=3", "run.output_dir=runs/g2"])
     assert "must be named 'g3'" in capsys.readouterr().err
     # The directory of the run that passed is kept; nothing else is made.
     assert sorted(path.name for path in (tmp_path / "runs").iterdir()) == ["g2"]
@@ -202,7 +202,7 @@ def test_check_runs_for_each_job_of_a_multirun(
 ) -> None:
     check = Recorder()
     seen: list[tuple[Path, int, str | None]] = []
-    make_main(check, seen)(["-m", "nematocyte.job_subdir=s${seed}", "seed=1,2"])
+    make_main(check, seen)(["-m", "run.job_subdir=s${seed}", "seed=1,2"])
     capsys.readouterr()
     start = tmp_path / START
     assert check.calls == [
@@ -311,7 +311,7 @@ def test_validator_with_the_output_dir_as_an_override(tmp_path: Path) -> None:
     results = nematocyte.validate_configs(
         Config,
         configs,
-        overrides=["nematocyte.output_dir=runs/g${seed}"],
+        overrides=["run.output_dir=runs/g${seed}"],
         options={"flat_single_run": True},
         check=check,
     )
@@ -321,13 +321,13 @@ def test_validator_with_the_output_dir_as_an_override(tmp_path: Path) -> None:
 def test_validator_of_a_flat_single_run_warns_about_job_subdir(tmp_path: Path) -> None:
     # As a single run of the program would.
     configs = write_files(
-        tmp_path / "configs", {"run.yaml": "nematocyte:\n  job_subdir: first\n"}
+        tmp_path / "configs", {"my_run.yaml": "run:\n  job_subdir: first\n"}
     )
     validator = nematocyte.Validator(
         Config, configs, options=nematocyte.Options(flat_single_run=True)
     )
     with pytest.warns(nematocyte.DroppedValueWarning, match="flat_single_run"):
-        assert validator.validate("run.yaml").ok
+        assert validator.validate("my_run.yaml").ok
 
 
 def test_validator_checks_its_options(tmp_path: Path) -> None:

@@ -362,8 +362,8 @@ class WithDefaultsField:
 
 
 def test_a_field_called_defaults_is_set_from_a_file(tmp_path: Path) -> None:
-    write_files(tmp_path, {"run.yaml": "defaults: [a, b]\n"})
-    config = nematocyte.compose(WithDefaultsField, tmp_path, config_name="run")
+    write_files(tmp_path, {"my_run.yaml": "defaults: [a, b]\n"})
+    config = nematocyte.compose(WithDefaultsField, tmp_path, config_name="my_run")
     assert config.defaults == ["a", "b"]
 
 
@@ -436,9 +436,9 @@ def test_no_drop_warning_when_set_again_after_a_preset(config_dir: Path) -> None
 
 
 def test_preset_for_the_settings_replaces_them(config_dir: Path) -> None:
-    write_files(config_dir, {"nematocyte/quiet.yaml": "output_dir: out\n"})
-    with pytest.warns(DroppedValueWarning, match="nematocyte.log=debug"):
-        settings = compose_settings(config_dir, ["+presets/debug", "nematocyte=quiet"])
+    write_files(config_dir, {"run/quiet.yaml": "output_dir: out\n"})
+    with pytest.warns(DroppedValueWarning, match="run.log=debug"):
+        settings = compose_settings(config_dir, ["+presets/debug", "run=quiet"])
     assert settings.log == "info"
 
 
@@ -529,9 +529,7 @@ def test_primary_config_for_a_dict_replaces_it(config_dir: Path) -> None:
     assert config.opt.optimizer_kwargs == {"eps": 1e-6}
 
 
-@pytest.mark.parametrize(
-    "name", ["model.yaml", "opt.yml", "nematocyte.yaml", "model.json5"]
-)
+@pytest.mark.parametrize("name", ["model.yaml", "opt.yml", "run.yaml", "model.json5"])
 def test_file_at_the_top_named_after_a_subconfig_or_group_is_an_error(
     config_dir: Path, name: str
 ) -> None:
@@ -699,12 +697,12 @@ def test_name_of_a_config_from_a_file_is_a_file_name(config_dir: Path) -> None:
         config_dir,
         {
             "blond.yaml": _BLOND,
-            "run.yaml": "_defaults_:\n  dm: ../blond\n",
+            "my_run.yaml": "_defaults_:\n  dm: ../blond\n",
             "dm/up.yaml": "_defaults_:\n  _self_: ..\\blond\n",
         },
     )
-    with pytest.raises(ConfigError, match=r"(?s)run\.yaml.*'\.\./blond'"):
-        nematocyte.compose(Config, config_dir, config_name="run")
+    with pytest.raises(ConfigError, match=r"(?s)my_run\.yaml.*'\.\./blond'"):
+        nematocyte.compose(Config, config_dir, config_name="my_run")
     with pytest.raises(ConfigError, match=r"(?s)dm/up\.yaml.*backslash"):
         nematocyte.compose(Config, config_dir, overrides=["dm=up"])
 
@@ -782,8 +780,8 @@ def test_files_that_no_name_selects_are_not_listed(config_dir: Path) -> None:
     write_files(
         config_dir,
         {
-            "x:run.yaml": "seed: 1\n",
-            "old\\run.yaml": "seed: 1\n",
+            "x:my_run.yaml": "seed: 1\n",
+            "old\\my_run.yaml": "seed: 1\n",
             "dm/x:blond.yaml": _BLOND,
             "dm/celeba/y:blond.yaml": _BLOND,
         },
@@ -804,7 +802,12 @@ def test_files_that_no_name_selects_are_not_listed(config_dir: Path) -> None:
         if not result.ok
     }
     assert sorted(found) == sorted(
-        ["x:run.yaml", "old\\run.yaml", "dm/x:blond.yaml", "dm/celeba/y:blond.yaml"]
+        [
+            "x:my_run.yaml",
+            "old\\my_run.yaml",
+            "dm/x:blond.yaml",
+            "dm/celeba/y:blond.yaml",
+        ]
     )
     assert all("drive" in message for message in found.values())
 
@@ -1222,9 +1225,9 @@ def test_added_config_that_extends_the_primary_config_itself(
 
 def test_added_config_can_set_nematocytes_settings(config_dir: Path) -> None:
     assert compose_settings(config_dir, ["+presets/debug"]).log == "debug"
-    assert compose_settings(
-        config_dir, ["+presets/debug", "nematocyte.log=warn"]
-    ).log == ("warn")
+    assert compose_settings(config_dir, ["+presets/debug", "run.log=warn"]).log == (
+        "warn"
+    )
 
 
 def test_added_config_from_a_field_directory_is_an_error(config_dir: Path) -> None:

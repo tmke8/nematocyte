@@ -63,7 +63,7 @@ __all__ = [
     "validate_schema",
 ]
 
-RESERVED_KEY = "nematocyte"
+RESERVED_KEY = "run"
 """The top-level key under which nematocyte's own settings live."""
 
 SELF_KEY = "_self_"

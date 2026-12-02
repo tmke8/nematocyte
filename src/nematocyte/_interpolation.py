@@ -23,12 +23,12 @@ _RUN_VALUES = ("job.num", "job.dir", "job.log_level")
 class JobInfo:
     """What `${nematocyte:...}` needs to know about the job.
 
-    `log_level` is the level of `logging` that `nematocyte.log` sets. `start`
+    `log_level` is the level of `logging` that `run.log` sets. `start`
     returns the directory of the program start. In a run it is the
     directory that was created; for `--cfg` and the validator, a stand-in
     that is not created. With `flat`, the directory of the job is that
     directory itself: a single run with the option `flat_single_run`, in
-    which `nematocyte.job_subdir` is ignored and not resolved.
+    which `run.job_subdir` is ignored and not resolved.
     """
 
     number: int
@@ -151,7 +151,7 @@ class _Resolver:
             name = name.strip()
             if name == "now":
                 return self.now.strftime(argument)
-            if name == RESERVED_KEY:
+            if name == "nematocyte":
                 return self._run_value(argument.strip(), expression)
             raise ConfigError(
                 f"{expression}: there is no resolver called {name!r}. The "
@@ -207,7 +207,7 @@ class _Resolver:
                 raise ConfigError(
                     f"{expression} cannot be used in "
                     f"{format_path(outermost)!r}, one of nematocyte's own "
-                    "settings. Refer to the setting itself, ${nematocyte.log}."
+                    "settings. Refer to the setting itself, ${run.log}."
                 )
             if outermost != _JOB_SUBDIR:
                 raise ConfigError(
@@ -215,11 +215,11 @@ class _Resolver:
                     f"{format_path(outermost)!r}: nematocyte's own settings "
                     "are resolved once, before any job exists, and "
                     f"{expression} is a value of each job. Only "
-                    "'nematocyte.job_subdir' can use ${nematocyte:job.num}."
+                    "'run.job_subdir' can use ${nematocyte:job.num}."
                 )
             if name == "job.dir":
                 raise ConfigError(
-                    f"{expression} cannot be used in 'nematocyte.job_subdir', "
+                    f"{expression} cannot be used in 'run.job_subdir', "
                     "since the directory of the job is built from it."
                 )
         if self.job is None:
@@ -241,7 +241,7 @@ class _Resolver:
         value = settings.value_as_built(settings.fields[_JOB_SUBDIR[1]])
         if not isinstance(value, str):
             raise ConfigError(
-                f"'nematocyte.job_subdir' has to be a string, not {value!r}, "
+                f"'run.job_subdir' has to be a string, not {value!r}, "
                 f"set in {settings.sources[_JOB_SUBDIR[1]]}."
             )
         return value
@@ -320,12 +320,12 @@ def _instead_of_setting(path: tuple[str, ...]) -> str:
         return "The level of log messages is ${nematocyte:job.log_level}."
     return (
         "To share a value, put it into the config and refer to it from the "
-        "setting, such as nematocyte.launcher.cpus_per_task: ${workers}."
+        "setting, such as run.launcher.cpus_per_task: ${workers}."
     )
 
 
 def _check_job_subdir(name: str) -> None:
-    """Check that `nematocyte.job_subdir` is a single name, at the same depth."""
+    """Check that `run.job_subdir` is a single name, at the same depth."""
     if not name:
         raise ConfigError("The name of the directory of a job is empty.")
     if "/" in name:
@@ -358,7 +358,7 @@ def resolve(
     as they are: the config cannot refer to them, so it does not need them.
 
     `job` is what `${nematocyte:...}` refers to. Without it, as in
-    `compose`, those are an error, and `nematocyte.job_subdir` is left as it is.
+    `compose`, those are an error, and `run.job_subdir` is left as it is.
     """
     resolver = _Resolver(root, now, job)
     if not settings:
@@ -372,7 +372,7 @@ def _take_setting_defaults(root: Node) -> None:
     """Put the defaults of nematocyte's own settings that have `${` into the tree.
 
     The defaults of the program's classes are not resolved, but these are,
-    so that a setting such as `nematocyte.output_dir` is the directory that
+    so that a setting such as `run.output_dir` is the directory that
     it stands for, also for a reference to it from another setting.
     """
     todo = [root.children[RESERVED_KEY]] if RESERVED_KEY in root.children else []
@@ -406,7 +406,7 @@ def job_subdir_name(root: Node) -> str:
     value = settings.value_as_built(settings.fields[_JOB_SUBDIR[1]])
     if not isinstance(value, str):
         raise ConfigError(
-            f"'nematocyte.job_subdir' has to be a string, not {value!r}, "
+            f"'run.job_subdir' has to be a string, not {value!r}, "
             f"set in {settings.sources[_JOB_SUBDIR[1]]}."
         )
     return value

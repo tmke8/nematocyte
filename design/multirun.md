@@ -92,8 +92,8 @@ as the place for model checkpoints; see [outputs.md](outputs.md).
 | --- | --- |
 | `--multirun` enables sweeps; a sweep value without it is an error | [cli.md](cli.md) |
 | Sweeps are written `a,b`, `choice(...)`, `range(...)`, `interval(...)` and `tag(log, ...)` | [cli.md](cli.md) |
-| Launcher and sweeper are set with `nematocyte.launcher` and `nematocyte.sweeper` | [cli.md](cli.md) |
-| Their named configs are in `configs/nematocyte/launcher/` and `configs/nematocyte/sweeper/` | [composition.md](composition.md) |
+| Launcher and sweeper are set with `run.launcher` and `run.sweeper` | [cli.md](cli.md) |
+| Their named configs are in `configs/run/launcher/` and `configs/run/sweeper/` | [composition.md](composition.md) |
 | The options are built in: `basic` and `submitit_slurm`, `basic` and `optuna`. There are no plugins | [unions.md](unions.md) |
 | submitit and Optuna are optional extras | [unions.md](unions.md) |
 | The return value of the entry point is the objective | [api.md](api.md) |
@@ -144,7 +144,7 @@ directory in it. The working directory is not changed. The details are in
 
 The function reads the number of its job with `nematocyte.job()["num"]`
 ([api.md](api.md)). It is also the name of the job's directory, unless
-`nematocyte.job_subdir` names it otherwise.
+`run.job_subdir` names it otherwise.
 
 ### The `basic` sweeper
 
@@ -182,9 +182,9 @@ The loop and the mapping of sweeps to distributions are Hydra's. Hydra's
 `custom_search_space`, which names a Python function, is left out.
 
 The sampler is a group field of the `optuna` option, so it follows the
-ordinary rules: `nematocyte.sweeper.sampler=random` selects one,
-`nematocyte.sweeper.sampler.seed=1` sets a value, and named configs would be
-in `configs/nematocyte/sweeper/sampler/`
+ordinary rules: `run.sweeper.sampler=random` selects one,
+`run.sweeper.sampler.seed=1` sets a value, and named configs would be
+in `configs/run/sweeper/sampler/`
 ([composition.md](composition.md)). In `fcn_params.yaml` from the example,
 `sampler: {warn_independent_sampling: true}` sets a value of the default
 sampler.
@@ -268,13 +268,13 @@ nematocyte:
 
 ### A launcher without `--multirun` is an error
 
-`python main.py nematocyte.launcher=slurm_kyiv` is an error that asks for
+`python main.py run.launcher=slurm_kyiv` is an error that asks for
 `--multirun`. The same goes for a sweeper. Hydra ignores both silently, and
 the job that was meant for the cluster runs on the login node.
 
 It is an error whenever anything is selected or set under
-`nematocyte.launcher` or `nematocyte.sweeper`, by an override or by a config
-file. That includes `nematocyte.launcher=basic`.
+`run.launcher` or `run.sweeper`, by an override or by a config
+file. That includes `run.launcher=basic`.
 
 ### A failed job does not stop the others
 
@@ -299,7 +299,7 @@ is in the launching process.
   the command line, with the last one varying fastest.
 - A value under `params` that is not a string (`seed: 1`) is a fixed value
   for every job.
-- nematocyte's own settings cannot be swept (`nematocyte.launcher=a,b`).
+- nematocyte's own settings cannot be swept (`run.launcher=a,b`).
 - A key inside a dict, given with `+` on the command line
   ([cli.md](cli.md#keyvalue-sets-a-key-inside-a-dict)), can be swept as any
   value: `-m +opt.kwargs.eps=1e-8,1e-6`, or an `interval(...)` for Optuna.
@@ -307,7 +307,7 @@ is in the launching process.
   first value. The keys under `params` are those of declared fields, and
   take no `+`.
 - An added config (`+presets/debug`, see [cli.md](cli.md)) is applied in
-  every job, and its values under `nematocyte` count for the launcher and the
+  every job, and its values under `run` count for the launcher and the
   sweeper. Added configs cannot be swept.
 - Exit code of a multirun: with the basic sweeper, 1 if any job failed; the
   traceback of each is printed at the end. With Optuna, 0 while the failures

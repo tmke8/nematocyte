@@ -1,4 +1,4 @@
-"""`nematocyte.log`, `job()["log_level"]` and `configure_logging` (`design/logging.md`)."""
+"""`run.log`, `job()["log_level"]` and `configure_logging` (`design/logging.md`)."""
 
 from collections.abc import Iterator
 import logging
@@ -43,9 +43,9 @@ def run(args: list[str], config_dir: Path | None = None) -> list[int]:
     ("args", "level"),
     [
         ([], logging.INFO),
-        (["nematocyte.log=debug"], logging.DEBUG),
-        (["nematocyte.log=info"], logging.INFO),
-        (["nematocyte.log=warn"], logging.WARNING),
+        (["run.log=debug"], logging.DEBUG),
+        (["run.log=info"], logging.INFO),
+        (["run.log=warn"], logging.WARNING),
     ],
 )
 def test_log_level_follows_the_setting(args: list[str], level: int) -> None:
@@ -53,16 +53,14 @@ def test_log_level_follows_the_setting(args: list[str], level: int) -> None:
 
 
 def test_log_level_from_a_config_file(tmp_path: Path) -> None:
-    directory = write_files(
-        tmp_path / "conf", {"quiet.yaml": "nematocyte:\n  log: warn\n"}
-    )
+    directory = write_files(tmp_path / "conf", {"quiet.yaml": "run:\n  log: warn\n"})
     assert run(["--config-name", "quiet"], directory) == [logging.WARNING]
 
 
 def test_log_level_in_every_job_of_a_multirun(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    levels = run(["-m", "nematocyte.log=debug", "seed=1,2"])
+    levels = run(["-m", "run.log=debug", "seed=1,2"])
     capsys.readouterr()
     assert levels == [logging.DEBUG, logging.DEBUG]
 
@@ -80,10 +78,10 @@ def test_log_level_other_than_the_three_is_an_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit) as excinfo:
-        run(["nematocyte.log=error"])
+        run(["run.log=error"])
     assert excinfo.value.code == 1
     err = capsys.readouterr().err
-    assert "nematocyte.log" in err
+    assert "run.log" in err
     assert "'debug', 'info' or 'warn'" in err
 
 
@@ -95,7 +93,7 @@ def test_outside_a_run_is_an_error() -> None:
 def test_help_shows_the_setting(capsys: pytest.CaptureFixture[str]) -> None:
     run(["--help"])
     out = capsys.readouterr().out
-    assert "nematocyte.log=info" in out
+    assert "run.log=info" in out
     assert "Level of log messages" in out
 
 
@@ -135,9 +133,9 @@ def test_configure_logging_with_the_level_of_the_setting(
         logging.getLogger("train").debug("details")
         logging.getLogger("train").info("progress")
 
-    main(["nematocyte.log=debug"])
+    main(["run.log=debug"])
     assert "details" in capsys.readouterr().out
-    main(["nematocyte.log=warn"])
+    main(["run.log=warn"])
     assert "progress" not in capsys.readouterr().out
 
 

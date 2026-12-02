@@ -163,7 +163,7 @@ def test_job_gives_the_directory_the_number_and_the_level(tmp_path: Path) -> Non
     def main(config: Config) -> None:  # noqa: ARG001
         jobs.append(nematocyte.job())
 
-    main(["nematocyte.log=debug"])
+    main(["run.log=debug"])
     directory = tmp_path / "outputs/2026-11-16/16-49-10/0"
     assert jobs == [{"dir": directory, "num": 0, "log_level": logging.DEBUG}]
     # The same as `job.json`, with the directory as a string.
@@ -193,7 +193,7 @@ def test_setting_with_interpolations(tmp_path: Path) -> None:
     make_main(directories)(
         [
             "flag=true",
-            "nematocyte.output_dir=runs/${wandb.group}/${now:%H-%M-%S}",
+            "run.output_dir=runs/${wandb.group}/${now:%H-%M-%S}",
             "wandb.group=exp1",
         ]
     )
@@ -206,7 +206,7 @@ def test_reference_to_the_directory_setting_is_an_error(
     # The setting is what was asked for, not the directory that was
     # created; the config refers to that with `${nematocyte:job.dir}`.
     with pytest.raises(SystemExit):
-        make_main([])(["-m", "wandb.group=${nematocyte.output_dir}", "seed=1,2"])
+        make_main([])(["-m", "wandb.group=${run.output_dir}", "seed=1,2"])
     err = capsys.readouterr().err
     assert "wandb.group" in err
     assert "${nematocyte:job.dir}" in err
@@ -215,9 +215,9 @@ def test_reference_to_the_directory_setting_is_an_error(
 
 def test_directory_cannot_be_null(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
-        make_main([])(["nematocyte.output_dir=null"])
+        make_main([])(["run.output_dir=null"])
     err = capsys.readouterr().err
-    assert "nematocyte.output_dir" in err
+    assert "run.output_dir" in err
     assert "override" in err
 
 
@@ -360,7 +360,7 @@ def test_existing_directory_is_an_error_with_the_option(
     assert directories == [start / "0", Path("called")]
     err = capsys.readouterr().err
     assert str(start) in err
-    assert "nematocyte.output_dir" in err
+    assert "run.output_dir" in err
     assert "existing_output_dir" in err
     assert not (start.parent / "16-49-10-2").exists()
 
@@ -372,12 +372,12 @@ def test_existing_directory_that_was_set_is_an_error(
     directories: list[Path] = []
     with pytest.raises(SystemExit):
         make_strict_main(directories)(
-            ["nematocyte.output_dir=runs/${wandb.group}", "wandb.group=exp1"]
+            ["run.output_dir=runs/${wandb.group}", "wandb.group=exp1"]
         )
     # The error names the resolved directory.
     assert str(tmp_path / "runs" / "exp1") in capsys.readouterr().err
     assert directories == []
-    make_strict_main(directories)(["nematocyte.output_dir=runs/exp2"])
+    make_strict_main(directories)(["run.output_dir=runs/exp2"])
     assert directories == [tmp_path / "runs" / "exp2" / "0", Path("called")]
 
 
@@ -560,7 +560,7 @@ def test_flat_single_run_keeps_the_subdirectories_of_a_multirun(
 def test_flat_single_run_allows_job_subdir_in_a_multirun(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    seen = run_flat(["-m", "nematocyte.job_subdir=s${seed}", "seed=1,2"])
+    seen = run_flat(["-m", "run.job_subdir=s${seed}", "seed=1,2"])
     capsys.readouterr()
     assert [directory.name for directory, _ in seen] == ["s1", "s2"]
 
@@ -570,14 +570,14 @@ def test_job_subdir_in_a_flat_single_run_is_ignored_with_a_warning(
     value: str, tmp_path: Path
 ) -> None:
     # Ignored without being resolved: also a name that would be an error.
-    override = f"nematocyte.job_subdir={value}"
+    override = f"run.job_subdir={value}"
     with pytest.warns(nematocyte.DroppedValueWarning) as record:
         seen = run_flat([override])
     start = tmp_path / "outputs" / "2026-11-16" / "16-49-10"
     assert [directory for directory, _ in seen] == [start]
     [warning] = record
     message = str(warning.message)
-    assert "nematocyte.job_subdir" in message
+    assert "run.job_subdir" in message
     assert override in message
     assert "flat_single_run" in message
     assert "--multirun" in message
@@ -589,15 +589,15 @@ def test_job_subdir_from_a_file_in_a_flat_single_run_is_ignored(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configs = write_files(
-        tmp_path / "configs", {"run.yaml": "nematocyte:\n  job_subdir: first\n"}
+        tmp_path / "configs", {"my_run.yaml": "run:\n  job_subdir: first\n"}
     )
-    with pytest.warns(nematocyte.DroppedValueWarning, match="run.yaml") as record:
-        seen = run_flat([], configs, "run")
-    assert "nematocyte.job_subdir" in str(record[0].message)
+    with pytest.warns(nematocyte.DroppedValueWarning, match="my_run.yaml") as record:
+        seen = run_flat([], configs, "my_run")
+    assert "run.job_subdir" in str(record[0].message)
     start = tmp_path / "outputs" / "2026-11-16" / "16-49-10"
     assert [directory for directory, _ in seen] == [start]
     # With --multirun, the same file names the directories, without a warning.
-    seen = run_flat(["-m", "seed=1"], configs, "run")
+    seen = run_flat(["-m", "seed=1"], configs, "my_run")
     capsys.readouterr()
     assert [directory.name for directory, _ in seen] == ["first"]
 
@@ -606,9 +606,9 @@ def test_cfg_of_a_flat_single_run_warns_about_job_subdir(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.warns(nematocyte.DroppedValueWarning, match="flat_single_run"):
-        run_flat(["--cfg", "job", "nematocyte.job_subdir=first"])
+        run_flat(["--cfg", "job", "run.job_subdir=first"])
     # With --multirun, --cfg shows the config of the jobs, which can set it.
-    run_flat(["-m", "--cfg", "job", "nematocyte.job_subdir=first"])
+    run_flat(["-m", "--cfg", "job", "run.job_subdir=first"])
     run_flat(["--run", "--cfg", "job"])
     capsys.readouterr()
     assert not (tmp_path / "outputs").exists()
@@ -626,7 +626,7 @@ def test_flat_single_run_has_to_be_a_bool() -> None:
         nematocyte.main(Config, config_path=empty_config_dir(), options=options)
 
 
-# -- nematocyte.job_subdir ------------------------------------------------------
+# -- run.job_subdir ------------------------------------------------------
 
 
 def names_of_jobs(args: list[str]) -> list[str]:
@@ -642,31 +642,31 @@ def names_of_jobs(args: list[str]) -> list[str]:
 
 
 def test_job_subdir_of_a_single_run(tmp_path: Path) -> None:
-    assert names_of_jobs(["nematocyte.job_subdir=first"]) == ["first"]
+    assert names_of_jobs(["run.job_subdir=first"]) == ["first"]
     assert (tmp_path / "outputs/2026-11-16/16-49-10/first/.nematocyte").is_dir()
 
 
 def test_job_subdir_refers_to_the_values_of_each_job(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    args = ["-m", "nematocyte.job_subdir=${nematocyte:job.num}-s${seed}", "seed=1,2"]
+    args = ["-m", "run.job_subdir=${nematocyte:job.num}-s${seed}", "seed=1,2"]
     assert names_of_jobs(args) == ["0-s1", "1-s2"]
     capsys.readouterr()
 
 
 def test_job_subdir_is_always_text(capsys: pytest.CaptureFixture[str]) -> None:
     # A single interpolation of an int still gives a name.
-    assert names_of_jobs(["-m", "nematocyte.job_subdir=${seed}", "seed=1,2"]) == [
+    assert names_of_jobs(["-m", "run.job_subdir=${seed}", "seed=1,2"]) == [
         "1",
         "2",
     ]
-    assert names_of_jobs(["nematocyte.job_subdir=${nematocyte:job.num}"]) == ["0"]
+    assert names_of_jobs(["run.job_subdir=${nematocyte:job.num}"]) == ["0"]
     capsys.readouterr()
 
 
 def test_reference_to_job_subdir_in_compose_is_an_error() -> None:
-    with pytest.raises(nematocyte.ConfigError, match="nematocyte.job_subdir"):
-        nematocyte.compose(Config, overrides=["wandb.group=${nematocyte.job_subdir}"])
+    with pytest.raises(nematocyte.ConfigError, match="run.job_subdir"):
+        nematocyte.compose(Config, overrides=["wandb.group=${run.job_subdir}"])
 
 
 @pytest.mark.parametrize("multirun", [False, True])
@@ -675,11 +675,11 @@ def test_job_subdir_cannot_be_null(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    args = ["nematocyte.job_subdir=null"]
+    args = ["run.job_subdir=null"]
     with pytest.raises(SystemExit):
         names_of_jobs(["-m", *args, "seed=1,2"] if multirun else args)
     err = capsys.readouterr().err
-    assert "nematocyte.job_subdir" in err
+    assert "run.job_subdir" in err
     assert "override" in err
     assert not (tmp_path / "outputs").exists()
 
@@ -687,11 +687,11 @@ def test_job_subdir_cannot_be_null(
 def test_job_subdir_from_a_config_file(tmp_path: Path) -> None:
     configs = write_files(
         tmp_path / "configs",
-        {"run.yaml": "nematocyte:\n  job_subdir: seed${seed}\nseed: 3\n"},
+        {"my_run.yaml": "run:\n  job_subdir: seed${seed}\nseed: 3\n"},
     )
     names: list[str] = []
 
-    @nematocyte.main(Config, config_path=configs, config_name="run")
+    @nematocyte.main(Config, config_path=configs, config_name="my_run")
     def main(config: Config) -> None:  # noqa: ARG001
         names.append(nematocyte.job()["dir"].name)
 
@@ -703,18 +703,18 @@ def test_error_in_job_subdir_names_the_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     configs = write_files(
-        tmp_path / "configs", {"run.yaml": "nematocyte:\n  job_subdir: a/${seed}\n"}
+        tmp_path / "configs", {"my_run.yaml": "run:\n  job_subdir: a/${seed}\n"}
     )
 
-    @nematocyte.main(Config, config_path=configs, config_name="run")
+    @nematocyte.main(Config, config_path=configs, config_name="my_run")
     def main(config: Config) -> None:  # noqa: ARG001
         pass
 
     with pytest.raises(SystemExit):
         main([])
     err = capsys.readouterr().err
-    assert "nematocyte.job_subdir" in err
-    assert "run.yaml" in err
+    assert "run.job_subdir" in err
+    assert "my_run.yaml" in err
     assert "'a/42'" in err
 
 
@@ -732,20 +732,20 @@ def test_job_subdir_has_to_be_a_single_name(
     value: str, message: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit):
-        names_of_jobs([f"nematocyte.job_subdir={value}", "wandb.name=''"])
+        names_of_jobs([f"run.job_subdir={value}", "wandb.name=''"])
     err = capsys.readouterr().err
-    assert "nematocyte.job_subdir" in err
+    assert "run.job_subdir" in err
     assert message in err
     assert not (tmp_path / "outputs").exists()
 
 
 def test_job_subdir_takes_an_int_as_text() -> None:
-    assert names_of_jobs(["nematocyte.job_subdir=5"]) == ["5"]
+    assert names_of_jobs(["run.job_subdir=5"]) == ["5"]
 
 
 def test_job_subdir_has_to_be_a_string(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
-        names_of_jobs(["nematocyte.job_subdir=1.5"])
+        names_of_jobs(["run.job_subdir=1.5"])
     err = capsys.readouterr().err
     assert "job_subdir" in err
     assert "string" in err
@@ -755,9 +755,9 @@ def test_job_subdir_cannot_refer_to_the_job_dir(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     with pytest.raises(SystemExit):
-        names_of_jobs(["nematocyte.job_subdir=x${nematocyte:job.dir}"])
+        names_of_jobs(["run.job_subdir=x${nematocyte:job.dir}"])
     err = capsys.readouterr().err
-    assert "nematocyte.job_subdir" in err
+    assert "run.job_subdir" in err
     assert "${nematocyte:job.dir}" in err
     assert not (tmp_path / "outputs").exists()
 
@@ -768,15 +768,15 @@ def test_jobs_with_the_same_directory_are_an_error(
     names: list[str] = []
     with pytest.raises(SystemExit):
         names = names_of_jobs(
-            ["-m", "nematocyte.job_subdir=lr${opt.lr}", "seed=1,2", "opt.lr=0.1,0.2"]
+            ["-m", "run.job_subdir=lr${opt.lr}", "seed=1,2", "opt.lr=0.1,0.2"]
         )
     err = capsys.readouterr().err
     # Both jobs, the name, and the setting; nothing has run.
     assert "#0 (seed=1 opt.lr=0.1)" in err
     assert "#2 (seed=2 opt.lr=0.1)" in err
     assert "'lr0.1'" in err
-    assert "nematocyte.job_subdir" in err
-    assert "override 'nematocyte.job_subdir=lr${opt.lr}'" in err
+    assert "run.job_subdir" in err
+    assert "override 'run.job_subdir=lr${opt.lr}'" in err
     assert names == []
     assert not (tmp_path / "outputs").exists()
 
@@ -795,10 +795,10 @@ def test_optuna_trials_with_the_same_directory_are_an_error(
         main(
             [
                 "-m",
-                "nematocyte.sweeper=optuna",
-                "nematocyte.sweeper.n_trials=2",
-                "nematocyte.sweeper.n_jobs=1",
-                "nematocyte.job_subdir=same",
+                "run.sweeper=optuna",
+                "run.sweeper.n_trials=2",
+                "run.sweeper.n_jobs=1",
+                "run.job_subdir=same",
                 "opt.lr=interval(1e-5, 1e-3)",
             ]
         )

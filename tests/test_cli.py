@@ -150,7 +150,7 @@ def test_sweep_without_multirun_is_an_error() -> None:
 def test_launcher_value(config_dir: Path) -> None:
     settings = compose_settings(
         config_dir,
-        ["nematocyte.launcher=slurm_test", "nematocyte.launcher.partition=general"],
+        ["run.launcher=slurm_test", "run.launcher.partition=general"],
     )
     assert slurm_launcher(settings).partition == "general"
 
@@ -158,7 +158,7 @@ def test_launcher_value(config_dir: Path) -> None:
 def test_unknown_launcher_is_an_error(config_dir: Path) -> None:
     # In Hydra, `hydra.launcher=nope` sets the node to a string, silently.
     with pytest.raises(ConfigError) as excinfo:
-        compose_settings(config_dir, ["nematocyte.launcher=nope"])
+        compose_settings(config_dir, ["run.launcher=nope"])
     message = str(excinfo.value)
     assert "basic, submitit_slurm" in message
     assert "slurm_test" in message
@@ -170,10 +170,10 @@ def test_settings_in_a_primary_config(config_dir: Path) -> None:
         {
             "cluster.yaml": """\
 _defaults_:
-  nematocyte:
+  run:
     launcher: slurm_test
 
-nematocyte:
+run:
   output_dir: runs/${seed}
   launcher:
     qos: high
@@ -280,14 +280,14 @@ def test_cfg_job(config_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "seed: 42" in out
     # Interpolations are printed as written.
     assert "group: ${now:%Y}-${seed}" in out
-    assert "nematocyte:" not in out
+    assert "run:" not in out
 
 
 def test_cfg_all(config_dir: Path, capsys: pytest.CaptureFixture[str]) -> None:
     make_main(config_dir, [])(["-c", "all"])
     out = capsys.readouterr().out
     assert "seed: 42" in out
-    assert "nematocyte:" in out
+    assert "run:" in out
     # The default, as written, as every interpolation is.
     assert "output_dir: outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}" in out
     assert "job_subdir: ${nematocyte:job.num}" in out
@@ -380,10 +380,10 @@ def test_unknown_flag(config_dir: Path) -> None:
 @pytest.mark.parametrize(
     "override",
     [
-        "nematocyte.launcher=slurm_test",
-        "nematocyte.launcher=basic",
-        "nematocyte.sweeper=optuna",
-        "nematocyte.sweeper.params={seed:'1,2'}",
+        "run.launcher=slurm_test",
+        "run.launcher=basic",
+        "run.sweeper=optuna",
+        "run.sweeper.params={seed:'1,2'}",
     ],
 )
 def test_launcher_or_sweeper_without_multirun_is_an_error(

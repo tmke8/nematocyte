@@ -553,17 +553,17 @@ command line still win, as in Hydra. Several of them are applied in the
 order given. `+NAME` only exists on the command line; in a file, `_self_`
 says what it builds on. See [cli.md](design/cli.md).
 
-### No slash in keys, and `hydra` is `nematocyte`
+### No slash in keys, and `hydra` is `run`
 
 A selection is written with dots at every depth, and nematocyte's own
-settings are under the key `nematocyte`:
+settings are under the key `run`:
 
 | Hydra | nematocyte |
 | --- | --- |
-| `hydra/launcher=slurm_kyiv` | `nematocyte.launcher=slurm_kyiv` |
-| `hydra/sweeper=fcn_params` | `nematocyte.sweeper=fcn_params` |
-| `hydra.launcher.partition=general` | `nematocyte.launcher.partition=general` |
-| `configs/hydra/launcher/` | `configs/nematocyte/launcher/` |
+| `hydra/launcher=slurm_kyiv` | `run.launcher=slurm_kyiv` |
+| `hydra/sweeper=fcn_params` | `run.sweeper=fcn_params` |
+| `hydra.launcher.partition=general` | `run.launcher.partition=general` |
+| `configs/hydra/launcher/` | `configs/run/launcher/` |
 
 In Hydra, `hydra.launcher=slurm_kyiv` silently sets the string; in
 nematocyte it is the selection. See [cli.md](design/cli.md).
@@ -644,7 +644,7 @@ keep Hydra's names: `basic` and `submitit_slurm` for the launcher, `basic` and
 `optuna` for the sweeper. A launcher file extends one with `_self_`:
 
 ```yaml
-# configs/nematocyte/launcher/slurm_kyiv.yaml
+# configs/run/launcher/slurm_kyiv.yaml
 _defaults_:
   _self_: submitit_slurm
 
@@ -678,7 +678,7 @@ exception in another task is lost when task 0 succeeds. See
 
 ### nematocyte's settings cannot be swept
 
-`nematocyte.launcher=a,b` is an error. See
+`run.launcher=a,b` is an error. See
 [multirun.md](design/multirun.md).
 
 ## Output directories
@@ -710,12 +710,12 @@ With `options=nematocyte.Options(existing_output_dir="error")` in
 
 ### Two settings
 
-`nematocyte.output_dir` replaces `hydra.run.dir` and `hydra.sweep.dir`.
-`nematocyte.job_subdir` replaces `hydra.sweep.subdir`, and differs from it:
+`run.output_dir` replaces `hydra.run.dir` and `hydra.sweep.dir`.
+`run.job_subdir` replaces `hydra.sweep.subdir`, and differs from it:
 
 | | Hydra | nematocyte |
 | --- | --- | --- |
-| A single run | Has no subdirectory, `hydra.sweep.subdir` is not used | Is job `0`, and its directory is named by `nematocyte.job_subdir` too. With `flat_single_run`, it has no subdirectory, and `nematocyte.job_subdir` is ignored with a warning |
+| A single run | Has no subdirectory, `hydra.sweep.subdir` is not used | Is job `0`, and its directory is named by `run.job_subdir` too. With `flat_single_run`, it has no subdirectory, and `run.job_subdir` is ignored with a warning |
 | `/` in the name, or a name that starts with `.` | Allowed | Error |
 | Two jobs that get the same name | Share the directory | Error |
 | The job number in the name | `${hydra.job.num}` | `${nematocyte:job.num}` |
@@ -736,10 +736,10 @@ in Python. `${nematocyte:job.log_level}` is the level of `logging`, an
 In Hydra, `${hydra:...}` reads any of Hydra's settings in a run, such as
 `${hydra:launcher.cpus_per_task}`. The `nematocyte` resolver has only these
 three values. As in Hydra, where `${hydra.run.dir}` is an error in the
-program's config, `${nematocyte.output_dir}` or any other reference from the
+program's config, `${run.output_dir}` or any other reference from the
 config to nematocyte's own settings is an error; the settings can refer to
 the config, and to each other. Turn such a reference around:
-`nematocyte.launcher.cpus_per_task: ${workers}`. Hydra composes a
+`run.launcher.cpus_per_task: ${workers}`. Hydra composes a
 config that uses them with its compose API, and the error only comes when
 the value is read. `nematocyte.compose(...)` is an error, since every value
 is resolved when the config is composed; override the value in a test. See
@@ -777,7 +777,7 @@ Hydra configures `logging` before each job. nematocyte does so only when the
 program calls `nematocyte.configure_logging()`, and then:
 
 - the log file is `run.log`, not `NAME.log`;
-- the level is set with `nematocyte.log=debug`, in place of
+- the level is set with `run.log=debug`, in place of
   `hydra.verbose=true`. There is no level for named loggers only
   (`hydra.verbose=[train]`).
 

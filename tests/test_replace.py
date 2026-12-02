@@ -116,8 +116,8 @@ def test_without_replace_the_mapping_is_merged() -> None:
 
 
 def test_replace_drops_what_a_primary_config_set() -> None:
-    files = {**PLAIN, "run.yaml": "opt:\n  lr: 0.5\n  wd: 0.5\n"}
-    config = compose(files, config_name="run", overrides=["+presets/plain"])
+    files = {**PLAIN, "my_run.yaml": "opt:\n  lr: 0.5\n  wd: 0.5\n"}
+    config = compose(files, config_name="my_run", overrides=["+presets/plain"])
     assert config.opt == {"lr": 0.001}
 
 
@@ -232,12 +232,12 @@ def test_replace_false_in_a_group_of_typeddicts() -> None:
 
 def test_replace_in_a_nested_mapping() -> None:
     files = {
-        "run.yaml": "training:\n  optimizer:\n    momentum: 0.5\n",
+        "my_run.yaml": "training:\n  optimizer:\n    momentum: 0.5\n",
         "presets/nested.yaml": (
             "training:\n  optimizer:\n    _replace_: true\n    momentum: 0.1\n"
         ),
     }
-    config = compose(files, config_name="run", overrides=["+presets/nested"])
+    config = compose(files, config_name="my_run", overrides=["+presets/nested"])
     assert config.training["optimizer"] == {"_option_": "sgd", "momentum": 0.1}
     assert config.training.get("steps") == 10
 
@@ -257,7 +257,7 @@ def test_an_interpolation_to_a_replaced_key() -> None:
 
 
 DROP_FILES = {
-    "run.yaml": "optimizer:\n  eps: 1e-6\n",
+    "my_run.yaml": "optimizer:\n  eps: 1e-6\n",
     "presets/adam.yaml": "_defaults_:\n  optimizer: adam\noptimizer:\n  beta1: 0.8\n",
     "presets/plain.yaml": "optimizer:\n  _replace_: true\n  beta1: 0.7\n",
 }
@@ -265,7 +265,7 @@ DROP_FILES = {
 
 def test_a_selection_warns_about_a_dropped_value() -> None:
     with pytest.warns(DroppedValueWarning, match="optimizer.eps"):
-        compose(DROP_FILES, config_name="run", overrides=["+presets/adam"])
+        compose(DROP_FILES, config_name="my_run", overrides=["+presets/adam"])
 
 
 def test_replace_forgets_what_a_selection_below_dropped() -> None:
@@ -273,7 +273,7 @@ def test_replace_forgets_what_a_selection_below_dropped() -> None:
         warnings.simplefilter("error", DroppedValueWarning)
         config = compose(
             DROP_FILES,
-            config_name="run",
+            config_name="my_run",
             overrides=["+presets/adam", "+presets/plain"],
         )
     assert config.optimizer == {"_option_": "adam", "beta1": 0.7}
@@ -283,8 +283,8 @@ def test_replace_forgets_what_a_selection_below_dropped() -> None:
 
 
 def test_a_dict_replaces_a_typeddict() -> None:
-    files = {"run.yaml": "opt:\n  wd: 0.5\n"}
-    config = compose(files, config_name="run", overrides=["opt={lr:0.001}"])
+    files = {"my_run.yaml": "opt:\n  wd: 0.5\n"}
+    config = compose(files, config_name="my_run", overrides=["opt={lr:0.001}"])
     assert config.opt == {"lr": 0.001}
 
 
@@ -316,8 +316,12 @@ def test_a_dict_and_a_selection_are_the_same_key(
 def test_a_dict_replaces_the_selected_option_of_a_typeddict_group() -> None:
     config = compose(overrides=["optimizer={beta1:0.5}"])
     assert config.optimizer == {"_option_": "adam", "beta1": 0.5}
-    files = {"run.yaml": "_defaults_:\n  optimizer: sgd\noptimizer:\n  momentum: 0.5\n"}
-    config = compose(files, config_name="run", overrides=["optimizer={momentum:0.1}"])
+    files = {
+        "my_run.yaml": "_defaults_:\n  optimizer: sgd\noptimizer:\n  momentum: 0.5\n"
+    }
+    config = compose(
+        files, config_name="my_run", overrides=["optimizer={momentum:0.1}"]
+    )
     assert config.optimizer == {"_option_": "sgd", "momentum": 0.1}
 
 
@@ -326,7 +330,7 @@ def test_a_dict_does_not_drop_a_selection_with_a_warning() -> None:
         warnings.simplefilter("error", DroppedValueWarning)
         config = compose(
             DROP_FILES,
-            config_name="run",
+            config_name="my_run",
             overrides=["+presets/adam", "optimizer={beta1:0.7}"],
         )
     assert config.optimizer == {"_option_": "adam", "beta1": 0.7}
@@ -340,10 +344,10 @@ def test_a_group_inside_a_dict_has_no_option() -> None:
     assert "No option is selected for the group 'training.optimizer'" in message
     assert "Options: sgd, adam" in message
     # Selected with a dotted key, which comes after the dict.
-    files = {"run.yaml": "training:\n  steps: 3\n"}
+    files = {"my_run.yaml": "training:\n  steps: 3\n"}
     config = compose(
         files,
-        config_name="run",
+        config_name="my_run",
         overrides=[
             "training.optimizer.beta1=0.5",
             "training={steps:1}",
@@ -384,7 +388,7 @@ def test_multirun_keeps_the_params_of_the_sweeper(
     write_files(
         tmp_path,
         {
-            "nematocyte/sweeper/wds.yaml": (
+            "run/sweeper/wds.yaml": (
                 "_defaults_:\n  _self_: basic\n\nparams:\n  opt.wd: 0.1,0.2\n"
             )
         },
@@ -395,7 +399,7 @@ def test_multirun_keeps_the_params_of_the_sweeper(
     def main(config: Config) -> None:
         seen.append(config)
 
-    main(["-m", "nematocyte.sweeper=wds", "opt={lr:0.5}"])
+    main(["-m", "run.sweeper=wds", "opt={lr:0.5}"])
     capsys.readouterr()
     assert [config.opt for config in seen] == [
         {"lr": 0.5, "wd": 0.1},
@@ -542,11 +546,11 @@ def test_errors_name_the_key_the_file_and_the_class(
 
 @pytest.mark.parametrize("flag", ["true", "false"])
 def test_replace_at_the_top_of_the_primary_config_is_an_error(flag: str) -> None:
-    files = {"run.yaml": f"_replace_: {flag}\nseed: 1\n"}
+    files = {"my_run.yaml": f"_replace_: {flag}\nseed: 1\n"}
     with pytest.raises(ConfigError) as info:
-        compose(files, config_name="run")
+        compose(files, config_name="my_run")
     message = str(info.value)
-    for part in ["'_replace_'", "top level", "Config", "run.yaml"]:
+    for part in ["'_replace_'", "top level", "Config", "my_run.yaml"]:
         assert part in message
 
 

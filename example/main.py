@@ -17,8 +17,8 @@ from src.run import Config
 def main(config: Config) -> float:
     # Set up Python's `logging` module: messages go to standard output and to
     # `run.log` in the output directory of the run. The level comes from the
-    # setting `nematocyte.log`, which is `info` unless you change it, for
-    # example with `nematocyte.log=debug` on the command line.
+    # setting `run.log`, which is `info` unless you change it, for
+    # example with `run.log=debug` on the command line.
     nematocyte.configure_logging()
 
     # `run_config` returns the config of this run as plain dicts, lists, strings

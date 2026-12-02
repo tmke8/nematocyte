@@ -1,6 +1,6 @@
 ---
 _doc_: One GPU on the kyiv partition.
-# usage: nematocyte.launcher=slurm_kyiv
+# usage: run.launcher=slurm_kyiv
 
 _defaults_:
   _self_: submitit_slurm
