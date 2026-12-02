@@ -152,6 +152,25 @@ are written on the command line, `+NAME` included
 Unlike `config_path` in the entry point, `config_dir` is optional here;
 without it there are no config files. A relative path is relative to the working directory.
 
+```python
+config, data = nematocyte.compose_with_dict(Config, config_dir, overrides=["seed=1"])
+```
+
+Composes as `compose` does, and returns the config object together with the
+config as plain dicts: what `run_config()` would return in a run with the
+same config ([below](#the-config-of-a-run-as-plain-dicts)), with everything
+said there about it, apart from being called in a run.
+
+- It is a function of its own, not a flag of `compose`: a flag needs three
+  overloads, each with the whole signature, for the checkers to know what
+  is returned, and the result of a flag that is not a literal has to be
+  narrowed by hand.
+- It returns both, not only the dict: the object and the dict come from one
+  composition, so `${now:...}` has the same value in both, and every
+  `__post_init__` runs once.
+- It is typed as `tuple[C, dict[str, JSONValue]]` for `compose_with_dict(C,
+  ...)`.
+
 ### A dict for logging
 
 ```python
@@ -231,8 +250,10 @@ has been written yet.
 - It returns a new copy on every call, which can be changed freely. Changing
   it changes neither the config of the job nor `config.json`, even if the
   file is written later.
-- Outside a run it is an error, as for `job()`. `to_dict` is for a
-  config outside a run, such as one from `compose`.
+- Outside a run it is an error, as for `job()`. Outside a run,
+  `compose_with_dict` returns the same dict together with the config object
+  ([above](#composing-without-the-command-line)), and `to_dict` converts a
+  config object that is already there.
 
 ### Reading the config of a run back
 
@@ -242,7 +263,8 @@ config = nematocyte.from_run_config(Config, data)
 ```
 
 Returns the config object that the function of the run received, from the
-`config.json` that the run saved, or from what `run_config()` returned, for
+`config.json` that the run saved, or from what `run_config()` or
+`compose_with_dict` returned, for
 example to load a checkpoint with the model it was trained with. A value
 that JSON holds as text can come back as text (see below). It also
 takes the output of `to_dict`, which leaves out the values of `InitVar`

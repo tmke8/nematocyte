@@ -350,7 +350,8 @@ def run_config() -> dict[str, JSONValue]:
     `.nematocyte/config.json` holds, whether or not that file has been
     written. `from_run_config` turns it back into the config object. The
     result is a copy, which can be changed freely. Outside a run this is an
-    error.
+    error; `compose_with_dict` gives the same dict there, with the config
+    object.
 
     The values are typed as `JSONValue`, so a nested value has to be narrowed
     before it is used, or the result cast to `dict[str, Any]`.

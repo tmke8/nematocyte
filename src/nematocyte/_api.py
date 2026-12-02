@@ -3,13 +3,14 @@
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 import functools
+import json
 import os
 from pathlib import Path
 import sys
 from typing import Any, Protocol, cast
 from typing_extensions import TypeForm
 
-from ._build import build
+from ._build import build, build_with_json
 from ._check import Job
 from ._cli import run_cli
 from ._compose import Composer
@@ -19,10 +20,10 @@ from ._overrides import split_arguments
 from ._run import ENTRY_ATTRIBUTE, Entry
 from ._schema import RESERVED_KEY, config_class, validate_schema
 from ._settings import Settings
-from ._tree import node_from_json_tree
+from ._tree import Node, node_from_json_tree
 from ._types import JSONValue
 
-__all__ = ["EntryPoint", "compose", "from_run_config", "main"]
+__all__ = ["EntryPoint", "compose", "compose_with_dict", "from_run_config", "main"]
 
 
 class EntryPoint(Protocol):
@@ -120,12 +121,50 @@ def compose[C](
     Returns:
         An instance of `config_cls`; a dict for a TypedDict.
     """
+    root = _composed_tree(config_cls, config_dir, config_name, overrides)
+    return cast("C", build(root, skip=RESERVED_KEY))
+
+
+def compose_with_dict[C](
+    config_cls: TypeForm[C],
+    config_dir: str | os.PathLike[str] | None = None,
+    *,
+    config_name: str | None = None,
+    overrides: Sequence[str] = (),
+) -> tuple[C, dict[str, JSONValue]]:
+    """Compose a config as `compose` does; also return it as plain dicts.
+
+    The dict is what `nematocyte.run_config()` would return in a run with
+    the same config: the resolved tree that the object was built from, with
+    the option of each group under ``_option_`` and the values of `InitVar`
+    fields, as JSON values. Unlike `to_dict`, it works for every config,
+    including a TypedDict root. The object and the dict come from one
+    composition, so a `${now:...}` has the same value in both.
+
+    The arguments are those of `compose`.
+
+    Returns:
+        An instance of `config_cls`, as `compose` returns it, and the dict.
+        The dict is a new one, which can be changed freely.
+    """
+    root = _composed_tree(config_cls, config_dir, config_name, overrides)
+    instance, text = build_with_json(root, skip=RESERVED_KEY)
+    return cast("C", instance), cast("dict[str, JSONValue]", json.loads(text))
+
+
+def _composed_tree(
+    config_cls: TypeForm[Any],
+    config_dir: str | os.PathLike[str] | None,
+    config_name: str | None,
+    overrides: Sequence[str],
+) -> Node:
+    """Compose and resolve the tree for `compose` and `compose_with_dict`."""
     directory = Path(config_dir) if config_dir is not None else None
     composer = Composer(config_class(config_cls), directory, Settings)
     added, parsed = split_arguments(overrides)
     root = composer.compose(config_name, parsed, added)
     resolve(root, datetime.now(), settings=False)
-    return cast("C", build(root, skip=RESERVED_KEY))
+    return root
 
 
 def from_run_config[C](config_cls: TypeForm[C], data: Mapping[str, JSONValue]) -> C:

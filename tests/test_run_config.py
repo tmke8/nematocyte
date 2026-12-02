@@ -186,6 +186,86 @@ def test_run_config_outside_a_run_is_an_error() -> None:
         nematocyte.run_config()
 
 
+# -- compose_with_dict -------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("cls", "args"),
+    [
+        (Values, ["scale=3", "color=red"]),
+        (
+            TypedConfig,
+            [
+                "seed=1",
+                "optimizer=adam",
+                "optimizer.beta1=0.9",
+                "model=cnn",
+                "plain.lr=0.1",
+            ],
+        ),
+    ],
+)
+def test_compose_with_dict_gives_what_the_run_saves(
+    cls: Any, args: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    [(received, saved)] = saved_configs(cls, args)
+    capsys.readouterr()
+    config, data = nematocyte.compose_with_dict(cls, overrides=args)
+    assert data == saved
+    assert config == received
+    assert nematocyte.from_run_config(cls, data) == config
+
+
+def test_compose_with_dict_keeps_what_to_dict_cannot() -> None:
+    config, data = nematocyte.compose_with_dict(Values, overrides=["scale=3"])
+    # The value of an `InitVar`, which the object does not keep.
+    assert data["scale"] == 3
+    assert "scale" not in nematocyte.to_dict(config)
+    # A TypedDict root, and TypedDicts with subconfigs and groups.
+    args = ["seed=1", "optimizer=sgd", "optimizer.momentum=0.9", "model=fcn"]
+    _, typed = nematocyte.compose_with_dict(
+        TypedConfig, overrides=[*args, "plain.lr=1"]
+    )
+    assert typed["model"] == {"_option_": "fcn", **nematocyte.to_dict(Fcn())}
+    assert typed["optimizer"] == {"_option_": "sgd", "momentum": 0.9}
+
+
+def test_compose_with_dict_composes_as_compose_does(config_dir: Path) -> None:
+    args = ["seed=3"]
+    config, data = nematocyte.compose_with_dict(
+        Config, config_dir, config_name="good_run", overrides=args
+    )
+    assert config == nematocyte.compose(
+        Config, config_dir, config_name="good_run", overrides=args
+    )
+    assert cast("dict[str, Any]", data)["model"]["activation"] == "selu"
+    assert data["seed"] == 3
+
+
+def test_compose_with_dict_resolves_once() -> None:
+    # The object and the dict come from one composition, so they agree on
+    # the time.
+    config, data = nematocyte.compose_with_dict(
+        Config, overrides=["wandb.group=${now:%H:%M:%S.%f}"]
+    )
+    assert config.wandb.group is not None
+    assert "${" not in config.wandb.group
+    assert cast("dict[str, Any]", data)["wandb"]["group"] == config.wandb.group
+
+
+def test_compose_with_dict_reports_errors_as_compose_does(config_dir: Path) -> None:
+    with pytest.raises(ConfigError) as info:
+        nematocyte.compose_with_dict(Config, config_dir, overrides=["opt.lr=fast"])
+    message = str(info.value)
+    assert "opt.lr" in message
+    assert "Opt.lr (float)" in message
+
+
+def test_compose_with_dict_leaves_out_the_settings() -> None:
+    _, data = nematocyte.compose_with_dict(Config, overrides=["run.log=debug"])
+    assert "run" not in data
+
+
 # -- plain dicts -------------------------------------------------------------------
 
 

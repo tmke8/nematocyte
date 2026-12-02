@@ -2,6 +2,7 @@
 
 from ._api import EntryPoint as EntryPoint
 from ._api import compose as compose
+from ._api import compose_with_dict as compose_with_dict
 from ._api import from_run_config as from_run_config
 from ._api import main as main
 from ._check import Job as Job

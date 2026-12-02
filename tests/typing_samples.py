@@ -215,6 +215,13 @@ assert_type(
     nematocyte.compose(Config, "configs", overrides=["model=cnn", "seed=1"]), Config
 )
 assert_type(nematocyte.compose(Opt, Path("configs"), config_name="primary"), Opt)
+assert_type(
+    nematocyte.compose_with_dict(Config, "configs", overrides=["model=cnn"]),
+    tuple[Config, dict[str, nematocyte.JSONValue]],
+)
+composed, composed_dict = nematocyte.compose_with_dict(Opt, config_name="primary")
+assert_type(composed, Opt)
+assert_type(composed_dict, dict[str, nematocyte.JSONValue])
 
 # -- the config of a run -----------------------------------------------------------
 
