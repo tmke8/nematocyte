@@ -654,10 +654,10 @@ def test_preset_starts_an_optional_subconfig_that_is_on_again(tmp_path: Path) ->
     # sets `decay` again. A preset starts from the class defaults, as an
     # option of a group does, and warns about the value that it drops.
     config_dir = configs(
-        tmp_path, {"on/fast.yaml": "every: 5\n", "run.yaml": "on:\n  decay: 0.5\n"}
+        tmp_path, {"on/fast.yaml": "every: 5\n", "my_run.yaml": "on:\n  decay: 0.5\n"}
     )
     with pytest.warns(nematocyte.DroppedValueWarning, match="on.decay=0.5"):
-        config = compose(config_dir, ("on=fast",), config_name="run")
+        config = compose(config_dir, ("on=fast",), config_name="my_run")
     assert config.on == EmaCfg(every=5)
 
 
@@ -992,7 +992,7 @@ def test_sweep_under_a_subconfig_that_is_off_is_an_error(
 def test_optuna_key_under_a_subconfig_that_is_off_is_an_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    args = ["-m", "nematocyte.sweeper=optuna", "ema.decay=interval(0.5, 0.9)"]
+    args = ["-m", "run.sweeper=optuna", "ema.decay=interval(0.5, 0.9)"]
     code, seen = run_main(empty_config_dir(), args)
     assert code == 1
     assert not seen

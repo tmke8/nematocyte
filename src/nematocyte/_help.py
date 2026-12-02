@@ -84,7 +84,7 @@ class _Help:
     def node(self, node: Node, prefix: str, *, only: str | None = None) -> None:
         """Add the rows for the fields of `node`.
 
-        At the root, nematocyte's own settings are left out, or with `only`
+        At the root, nematocyte's run settings are left out, or with `only`
         they are the one field that is shown.
         """
         for info in node.fields.values():
@@ -168,7 +168,7 @@ def format_help(composer: Composer, root: Node, width: int | None = None) -> str
             "",
             *_listing("Primary configs, for --config-name NAME or +NAME:", primary),
         ]
-    # nematocyte's own settings are a block of their own, so that their keys
+    # nematocyte's run settings are a block of their own, so that their keys
     # do not widen the column of the program's keys.
     own = _Help(composer, width)
     own.node(root, "", only=RESERVED_KEY)

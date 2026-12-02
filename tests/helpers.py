@@ -193,7 +193,7 @@ seed: 0
 opt:
   lr: 0.1
 
-nematocyte:
+run:
   log: debug
 """,
     "presets/debug_cnn.yaml": """\
@@ -256,7 +256,7 @@ _defaults_:
 
 weight_decay: 0.1
 """,
-    "nematocyte/launcher/slurm_test.yaml": """\
+    "run/launcher/slurm_test.yaml": """\
 _doc_: The test partition, with one GPU.
 _defaults_:
   _self_: submitit_slurm
@@ -268,7 +268,7 @@ gres: "gpu:1"
 setup:
   - "source .venv/bin/activate"
 """,
-    "nematocyte/sweeper/search.yaml": """\
+    "run/sweeper/search.yaml": """\
 _defaults_:
   _self_: optuna
 
@@ -321,10 +321,10 @@ def compose_settings(
     overrides: Sequence[str] = (),
     config_name: str | None = None,
 ) -> Settings:
-    """nematocyte's own settings for the test config."""
+    """nematocyte's run settings for the test config."""
     root = compose_tree(Config, config_dir, overrides, config_name)
     resolve(root, datetime(2026, 11, 16, 16, 49, 10))
-    settings = build(root.children["nematocyte"])
+    settings = build(root.children["run"])
     assert isinstance(settings, Settings)
     return settings
 

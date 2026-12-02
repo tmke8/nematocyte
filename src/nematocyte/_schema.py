@@ -63,8 +63,8 @@ __all__ = [
     "validate_schema",
 ]
 
-RESERVED_KEY = "nematocyte"
-"""The top-level key under which nematocyte's own settings live."""
+RESERVED_KEY = "run"
+"""The top-level key under which nematocyte's run settings live."""
 
 SELF_KEY = "_self_"
 DEFAULTS_KEY = "_defaults_"
@@ -606,7 +606,7 @@ def validate_schema(cls: type, *, root: bool = True) -> None:
     if root and RESERVED_KEY in class_fields(cls):
         raise SchemaError(
             f"{cls.__name__}.{RESERVED_KEY}: {RESERVED_KEY!r} is reserved for "
-            "nematocyte's own settings and cannot be the name of a field of the "
+            "nematocyte's run settings and cannot be the name of a field of the "
             "root config class."
         )
     for current in reachable_classes(cls):

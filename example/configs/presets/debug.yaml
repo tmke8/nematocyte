@@ -5,5 +5,5 @@ wandb:
   mode: offline
   dir: /tmp
 
-nematocyte:
+run:
   log: debug

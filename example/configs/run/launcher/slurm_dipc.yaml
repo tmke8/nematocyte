@@ -1,6 +1,6 @@
 ---
 _doc_: One A100 GPU on the DIPC cluster, for up to 10 hours.
-# usage: nematocyte.launcher=slurm_dipc
+# usage: run.launcher=slurm_dipc
 
 _defaults_:
   _self_: submitit_slurm

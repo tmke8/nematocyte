@@ -131,31 +131,30 @@ Primary configs, for --config-name NAME or +NAME:
   good_run                     A good run: a single linear layer on CelebA, at a small resolution.
   presets/debug                Log locally and verbosely, for debugging.
 
-nematocyte:                             nematocyte's own settings.
+run:                                    nematocyte's run settings.
 
-nematocyte.launcher=basic               How the jobs of a multirun are run.
+run.launcher=basic                      How the jobs of a multirun are run.
                                         * basic            Runs the jobs one after another, in the process that was started.
                                           submitit_slurm   Submits the jobs to a SLURM cluster as one job array, through submitit.
                                         From files:
                                           slurm_dipc   One A100 GPU on the DIPC cluster, for up to 10 hours.
                                           slurm_kyiv   One GPU on the kyiv partition.
 
-nematocyte.sweeper=basic                How a multirun turns the swept values into jobs.
+run.sweeper=basic                       How a multirun turns the swept values into jobs.
                                         * basic    Runs one job for every combination of the swept values.
                                           optuna   Searches for the best values with Optuna.
                                         From files:
                                           fcn_params   Optuna search over the learning rate and the size of the fcn model.
-nematocyte.sweeper.params=null          [dict[str, any] | null] Sweeps by key, written
+run.sweeper.params=null                 [dict[str, any] | null] Sweeps by key, written
                                         as on the command line: {seed: '42,43'}.
 
-nematocyte.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'
+run.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'
                                         [path] Directory of this start of the program,
                                         which holds one directory per job.
-nematocyte.job_subdir='${nematocyte:job.num}'
-                                        [str] Name of the directory of each job, inside
+run.job_subdir='${nematocyte:job.num}'  [str] Name of the directory of each job, inside
                                         output_dir. It cannot contain '/' or start with
                                         '.'.
-nematocyte.log=info                     [debug|info|warn] Level of log messages, for
+run.log=info                            [debug|info|warn] Level of log messages, for
                                         nematocyte.configure_logging() and
                                         nematocyte.job()['log_level'].
 
@@ -172,7 +171,7 @@ Flags:
 
 </details>
 
-Every line shows a key with its current value, in the form in which you would set it on the command line, followed by the type of the value and a description. The descriptions come from the dataclasses in `src/` (see [Describing config values](#describing-config-values) below). The lines `From files:` and `Presets:` list the configs that are defined in YAML files, and `Primary configs` lists the configs for the whole program ([see below](#global-experiment-configs)); their descriptions come from the files themselves (see [Describing config files](#describing-config-files)). At the end come nematocyte's own settings, which are used for [multiruns](#multiruns) and for the output directory and logging, and the flags.
+Every line shows a key with its current value, in the form in which you would set it on the command line, followed by the type of the value and a description. The descriptions come from the dataclasses in `src/` (see [Describing config values](#describing-config-values) below). The lines `From files:` and `Presets:` list the configs that are defined in YAML files, and `Primary configs` lists the configs for the whole program ([see below](#global-experiment-configs)); their descriptions come from the files themselves (see [Describing config files](#describing-config-files)). At the end come nematocyte's run settings, which are used for [multiruns](#multiruns) and for the output directory and logging, and the flags.
 
 We can see that `seed` and `gpu` are "top-level" config values, but there are also a lot of values in subconfigs. For example, we can change the `num_hidden` value in the `model` config:
 ```bash
@@ -280,11 +279,11 @@ log.info("Starting a run with seed %d on %s.", self.seed, device)
 
 `main.py` sets up `logging` at the start of the run, by calling `nematocyte.configure_logging()`. The messages then go to standard output, and to the file `run.log` in the output directory of the run, such as `outputs/2026-11-17/11-50-24/0/run.log`. If you don't want the file, call `nematocyte.configure_logging(file=False)`. If you don't call `configure_logging()` at all, nematocyte leaves `logging` alone.
 
-How much is logged is not part of the experiment, so it is not a field of `Config`. It is one of nematocyte's own settings, `nematocyte.log`, which is `info` by default. To also see the debug messages, such as the full config of the run:
+How much is logged is not part of the experiment, so it is not a field of `Config`. It is one of nematocyte's run settings, `run.log`, which is `info` by default. To also see the debug messages, such as the full config of the run:
 ```bash
-python main.py nematocyte.log=debug
+python main.py run.log=debug
 ```
-This also shows the debug messages of the libraries that the program uses. With `nematocyte.log=warn`, only warnings and errors are shown.
+This also shows the debug messages of the libraries that the program uses. With `run.log=warn`, only warnings and errors are shown.
 
 If you set up `logging` in your own way, `nematocyte.job()["log_level"]` gives you the level, as `logging.DEBUG`, `logging.INFO` or `logging.WARNING`.
 
@@ -386,9 +385,9 @@ Sequential(
 
 Each job writes its log messages to its own `run.log`, in `outputs/DATE/TIME/0/` and `outputs/DATE/TIME/1/`.
 
-By default, nematocyte simply runs the code with the different config values sequentially. But if you have access to a SLURM cluster, you can also run the jobs in parallel. To do this, we need to set `nematocyte.launcher=...` to the appropriate value. nematocyte's own settings live under the key `nematocyte`, next to the settings of your program, and are set in the same way. In this code base, there is a config file at `configs/nematocyte/launcher/slurm_kyiv.yaml` that has the correct settings for the Kyiv machine. To use it, we can run:
+By default, nematocyte simply runs the code with the different config values sequentially. But if you have access to a SLURM cluster, you can also run the jobs in parallel. To do this, we need to set `run.launcher=...` to the appropriate value. The settings for how nematocyte runs your program live under the key `run`, next to the settings of your program, and are set in the same way. In this code base, there is a config file at `configs/run/launcher/slurm_kyiv.yaml` that has the correct settings for the Kyiv machine. To use it, we can run:
 ```bash
-python main.py --multirun seed=42,43 nematocyte.launcher=slurm_kyiv
+python main.py --multirun seed=42,43 run.launcher=slurm_kyiv
 ```
 
 You are not limited to iterating over just one parameter. You can also iterate over multiple parameters. For example, to run the code with seeds 42 and 43 and `model.num_hidden` set to 1, 2 and 3, you can do:
@@ -402,7 +401,7 @@ If you don't want to just blindly try out model parameters, you can also perform
 
 In order to do this, you need to return a value from the function decorated with `@nematocyte.main(...)` (located in `main.py`). The value should be a `float` and should represent the metric you want to optimize. For example, if you want to optimize the accuracy of the model, you can return the validation accuracy. If you want to minimize the loss, you can return the validation loss.
 
-Create a config file in `configs/nematocyte/sweeper/`. The name doesn't matter, but we'll choose `fcn_params.yaml` and fill the content like this:
+Create a config file in `configs/run/sweeper/`. The name doesn't matter, but we'll choose `fcn_params.yaml` and fill the content like this:
 ```yaml
 _defaults_:
   # Select here which hyperparameter optimization library to use.
@@ -517,7 +516,7 @@ wandb:
   mode: offline
   dir: /tmp
 
-nematocyte:
+run:
   log: debug
 ```
 and is applied on top of any experiment with:
@@ -689,7 +688,7 @@ wandb:
   - `model/`: Contains the config files for the different model architectures.
     - `norm/`: Contains the config files for the normalization layer of the FCN.
   - `opt/`: Contains the presets for the optimiser.
-  - `nematocyte/`
+  - `run/`
     - `launcher/`: Contains the SLURM launcher config files.
     - `sweeper/`: Contains the Optuna sweeper config files.
 - `tests/test_configs.py`: Checks that all config files in `configs/` are valid, without running any experiments (run with `pytest`).

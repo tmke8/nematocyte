@@ -244,12 +244,12 @@ def test_hydras_name_defaults_is_a_field_like_any_other() -> None:
     assert class_fields(C)["defaults"].kind is Kind.VALUE
 
 
-def test_root_cannot_have_a_field_called_nematocyte() -> None:
+def test_root_cannot_have_a_field_called_run() -> None:
     @dataclass
     class C:
-        nematocyte: int = 1
+        run: int = 1
 
-    with pytest.raises(SchemaError, match="nematocyte"):
+    with pytest.raises(SchemaError, match="run"):
         validate_schema(C)
 
 

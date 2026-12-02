@@ -1,7 +1,4 @@
-"""nematocyte: configuration for Python programs, as a tree of dataclasses.
-
-A node of the tree can also be a `TypedDict`.
-"""
+"""nematocyte: configuration for Python programs, as a tree of dataclasses."""
 
 from ._api import EntryPoint as EntryPoint
 from ._api import compose as compose
@@ -21,24 +18,3 @@ from ._types import JSONValue as JSONValue
 from ._validation import ValidationResult as ValidationResult
 from ._validation import Validator as Validator
 from ._validation import validate_configs as validate_configs
-
-__all__ = [
-    "ConfigError",
-    "DroppedValueWarning",
-    "EntryPoint",
-    "JSONValue",
-    "Job",
-    "Options",
-    "SchemaError",
-    "ValidationResult",
-    "Validator",
-    "compose",
-    "configure_logging",
-    "from_run_config",
-    "job",
-    "main",
-    "pick",
-    "run_config",
-    "to_dict",
-    "validate_configs",
-]

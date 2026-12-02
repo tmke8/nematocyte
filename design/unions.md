@@ -81,8 +81,8 @@ The built-in options keep Hydra's names ([multirun.md](multirun.md)):
 
 | Field | Options |
 | --- | --- |
-| `nematocyte.launcher` | `basic` (the default), `submitit_slurm` |
-| `nematocyte.sweeper` | `basic` (the default), `optuna` |
+| `run.launcher` | `basic` (the default), `submitit_slurm` |
+| `run.sweeper` | `basic` (the default), `optuna` |
 
 submitit and Optuna are optional extras of the nematocyte package. They are
 imported only when their option is selected.

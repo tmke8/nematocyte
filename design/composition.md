@@ -303,7 +303,7 @@ every layer, the command line included. There is one warning for each
 selection that drops something, which lists everything it drops.
 
 **It is a Python warning**, of the class `nematocyte.DroppedValueWarning`, a
-subclass of `UserWarning`, which is also given for `nematocyte.job_subdir`
+subclass of `UserWarning`, which is also given for `run.job_subdir`
 in a single run that has no subdirectory ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)). It points at the caller's code, not at
 nematocyte. On the command line, Python prints it to standard error; in a
 test, pytest lists it, and
@@ -551,8 +551,8 @@ The test that validates every config file (`tests/test_configs.py` in
 `hydra-example`) no longer has to be told which directories hold primary
 configs.
 
-The same applies to nematocyte's own settings under the reserved key:
-`configs/nematocyte/launcher/` holds named launcher configs.
+The same applies to nematocyte's run settings under the reserved key:
+`configs/run/launcher/` holds named launcher configs.
 
 ### A directory named after a field holds no primary configs
 
@@ -575,7 +575,7 @@ A file at the top of the config directory that is named after a subconfig
 or a group of the root dataclass, such as `configs/model.yaml`, is an error,
 whatever is being composed. Its name says "a config for `model`", but at the
 top it would be a primary config; a config for `model` belongs in
-`configs/model/`. The same goes for `configs/nematocyte.yaml`. A file named
+`configs/model/`. The same goes for `configs/run.yaml`. A file named
 after a plain value, such as `configs/seed.yaml`, is an ordinary primary
 config.
 
@@ -584,7 +584,7 @@ config.
 The directory path follows the field path at every depth. If an option of
 `model` had a dataclass field `encoder`, its named configs would be in
 `configs/model/encoder/`, next to the files that are options of `model`.
-`configs/nematocyte/launcher/` is the same thing under the reserved key.
+`configs/run/launcher/` is the same thing under the reserved key.
 
 A file and a directory with the same stem do not clash: `encoder.yaml` is an
 option of `model`, `encoder/` holds named configs for the field `encoder`.
@@ -812,5 +812,5 @@ Python version. Reading config files does not need to be fast (see above).
   file. A `_doc_` below the top level is an error that says it belongs at
   the top. A file does not take the `_doc_` of the config it extends with
   `_self_`.
-- `nematocyte=NAME` selects a preset for all of nematocyte's settings, from a
-  file directly in `configs/nematocyte/`. This follows from the general rule.
+- `run=NAME` selects a preset for all of nematocyte's run settings, from a
+  file directly in `configs/run/`. This follows from the general rule.

@@ -83,13 +83,13 @@ class Job:
     overrides: list[str]
     config: str
     directory: str | None
-    """The name of the job's directory, from `nematocyte.job_subdir`.
+    """The name of the job's directory, from `run.job_subdir`.
 
     `None` in a single run with the option `flat_single_run`, whose
     directory is that of the program start.
     """
     log_level: int = logging.INFO
-    """The level of `logging` that `nematocyte.log` sets, the same for every job."""
+    """The level of `logging` that `run.log` sets, the same for every job."""
 
 
 @dataclass(frozen=True)
@@ -149,7 +149,7 @@ class StartDir:
                             f"The output directory {candidate} already exists. "
                             f"This program sets the option "
                             f"existing_output_dir='error', so no number is added "
-                            f"to the name. Set 'nematocyte.output_dir' to "
+                            f"to the name. Set 'run.output_dir' to "
                             f"another directory."
                         ) from None
                     number += 1
@@ -177,7 +177,7 @@ class StartDir:
 
 
 def ignore_job_subdir(root: Node) -> None:
-    """In a flat single run, `nematocyte.job_subdir` is ignored, with a warning.
+    """In a flat single run, `run.job_subdir` is ignored, with a warning.
 
     What was set is left out of the tree, so that a value that the field
     does not take, such as null, is not an error either.
@@ -199,9 +199,9 @@ def ignore_job_subdir(root: Node) -> None:
 
 
 def resolve_settings(root: Node, now: datetime) -> Settings:
-    """Resolve and build nematocyte's own settings, and nothing else.
+    """Resolve and build nematocyte's run settings, and nothing else.
 
-    No job is known here, so `nematocyte.job_subdir` is left for the job, and
+    No job is known here, so `run.job_subdir` is left for the job, and
     `${nematocyte:...}` in the other settings is an error.
     """
     resolve(root, now, only=root.children[RESERVED_KEY])
@@ -236,7 +236,7 @@ def check_stand_in(
 
     For `--cfg` and the validator: `${nematocyte:...}` gets job 0, and a
     stand-in for the directory of the program start, which is not created.
-    Return nematocyte's own settings.
+    Return nematocyte's run settings.
     """
     if flat:
         ignore_job_subdir(root)
@@ -320,13 +320,13 @@ def job() -> _check.Job:
 
     It is the `nematocyte.Job` that the check of the entry point got, now
     for the job that runs: `job()["dir"]` is the directory of the job, as an
-    absolute path, and exists. It is `nematocyte.job_subdir` inside
-    `nematocyte.output_dir`; in a single run of a program with the option
-    `flat_single_run`, it is `nematocyte.output_dir` itself. The config and
+    absolute path, and exists. It is `run.job_subdir` inside
+    `run.output_dir`; in a single run of a program with the option
+    `flat_single_run`, it is `run.output_dir` itself. The config and
     the overrides of the job are saved in it, under `.nematocyte/`.
     `job()["num"]` is the number of the job: the jobs of a multirun are
     numbered from 0, and a single run is job 0. `job()["log_level"]` is the level
-    of `logging` that `nematocyte.log` sets: `logging.DEBUG`, `logging.INFO`
+    of `logging` that `run.log` sets: `logging.DEBUG`, `logging.INFO`
     or `logging.WARNING`, for `debug`, `info` and `warn`.
 
     In the config, `${nematocyte:job.dir}`, `${nematocyte:job.num}` and
@@ -364,7 +364,7 @@ LOG_FORMAT = "[%(asctime)s][%(name)s][%(levelname)s] - %(message)s"
 
 
 def configure_logging(*, file: bool = True) -> None:
-    """Set up `logging` for the current job, with the level of `nematocyte.log`.
+    """Set up `logging` for the current job, with the level of `run.log`.
 
     The root logger gets the level, and a handler that writes to standard
     output. With `file`, a second handler writes to `run.log` in the
@@ -506,7 +506,7 @@ def attached_job(entry: Entry) -> AttachedJob | None:
 
 
 def _is_level(value: object) -> bool:
-    """Whether `value` is one of the levels that `nematocyte.log` can set.
+    """Whether `value` is one of the levels that `run.log` can set.
 
     Not a `bool` or a `float`, which compare equal to an `int`.
     """

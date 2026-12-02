@@ -101,7 +101,7 @@ outputs/2026-11-16/
 
 `outputs/DATE/TIME` belongs to one start of the program, and holds one
 directory per job, named after the number of the job unless
-`nematocyte.job_subdir` names it otherwise. A single run is a start with one
+`run.job_subdir` names it otherwise. A single run is a start with one
 job, `0`.
 
 Every run is then at the same depth, and one glob finds the checkpoints of
@@ -114,7 +114,7 @@ layout of a single run instead, without the `0/`
 Every run creates its directory, whether or not the program writes into it,
 as in Hydra:
 
-- The directory of the program start is created once nematocyte's own
+- The directory of the program start is created once nematocyte's run
   settings are known, and before the config of a job is resolved, since
   `${nematocyte:job.dir}` needs its name.
 - The directory of a job is created when the job starts, before the
@@ -134,37 +134,35 @@ every way of asking for the directory a special case, such as
 
 ### Two settings
 
-`nematocyte.output_dir` is the directory of the program start. Its default
+`run.output_dir` is the directory of the program start. Its default
 is `outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}`, written on the field, which
 `--help` and `--cfg all` show as it is written. The default is resolved like
-a value that was set, as every default of nematocyte's own settings is
-([interpolation.md](interpolation.md#the-defaults-of-nematocytes-own-settings-are-resolved)),
+a value that was set, as every default of nematocyte's run settings is
+([interpolation.md](interpolation.md#the-defaults-of-nematocytes-run-settings-are-resolved)),
 so another setting that refers to it, such as
-`submitit_folder: ${nematocyte.output_dir}/slurm`, gets the directory that
+`submitit_folder: ${run.output_dir}/slurm`, gets the directory that
 the setting asks for, also when it is not set. The config itself cannot
 refer to the settings, and uses `${nematocyte:job.dir}`
-([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-own-settings)).
-The field is typed `Path`, so
-`nematocyte.output_dir=null` is an error. It can be set like any other
+([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-run-settings)).
+The field is typed `Path`. It can be set like any other
 value, with interpolations:
 
 ```bash
-python main.py 'nematocyte.output_dir=outputs/${wandb.group}/${now:%H-%M-%S}'
+python main.py 'run.output_dir=outputs/${wandb.group}/${now:%H-%M-%S}'
 ```
 
-`nematocyte.job_subdir` is the name of the directory of a job, inside it. It
+`run.job_subdir` is the name of the directory of a job, inside it. It
 plays the part of Hydra's `hydra.sweep.subdir`, and applies to a single run
 as well, unless the program asks for a single run without a subdirectory
 ([below](#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)).
 Its default is the number of the job, `${nematocyte:job.num}`, written on
 the field and resolved for each job like a value that was set. Neither the
 config nor another setting can refer to it; the name of the job's directory
-is `nematocyte.job()["dir"].name`. The field is typed `str`, so
-`nematocyte.job_subdir=null` is an error. It can be set with
+is `nematocyte.job()["dir"].name`. It can be set with
 interpolations:
 
 ```bash
-python main.py -m 'nematocyte.job_subdir=${nematocyte:job.num}-lr${opt.lr}' opt.lr=0.1,0.01
+python main.py -m 'run.job_subdir=${nematocyte:job.num}-lr${opt.lr}' opt.lr=0.1,0.01
 ```
 
 - It is resolved for each job, so it can refer to the values that the job
@@ -174,8 +172,8 @@ python main.py -m 'nematocyte.job_subdir=${nematocyte:job.num}-lr${opt.lr}' opt.
 - It is always a string. Its interpolations are formatted into the text
   even when the value is a single one, so `${nematocyte:job.num}` gives
   the name `3`, and not the number. As for any string field, an int is
-  converted to text (`nematocyte.job_subdir=5` is the name `5`), and any
-  other value that is not a string, such as `nematocyte.job_subdir=1.5`, is
+  converted to text (`run.job_subdir=5` is the name `5`), and any
+  other value that is not a string, such as `run.job_subdir=1.5`, is
   an error.
 - It is a single name: a `/` in it is an error, so that every job stays at
   the same depth. So is a name that is empty or starts with `.`, which
@@ -189,8 +187,8 @@ name, has no counterpart.
 
 | Name | What it is |
 | --- | --- |
-| `nematocyte.output_dir` | Setting: the directory of the program start |
-| `nematocyte.job_subdir` | Setting: the name of the directory of each job, inside it |
+| `run.output_dir` | Setting: the directory of the program start |
+| `run.job_subdir` | Setting: the name of the directory of each job, inside it |
 | `nematocyte.job()["dir"]`, `${nematocyte:job.dir}` | The directory of the current job, as it was created |
 | `nematocyte.job()["num"]`, `${nematocyte:job.num}` | The number of the current job |
 
@@ -239,7 +237,7 @@ When the directory of a job is created, three files are written into
 ([below](#the-processes-that-pytorch-lightning-starts-for-more-gpus)),
 together with `config.json`; they take the directory from the environment,
 not from `dir`. It also records the number of a job whose directory is
-named otherwise with `nematocyte.job_subdir`. `entry` is not in
+named otherwise with `run.job_subdir`. `entry` is not in
 `nematocyte.Job`, since `Validator` and `validate_configs` call the check
 without a decorated function.
 
@@ -264,9 +262,9 @@ it, a number is added: `16-49-10-2`. With one root this matters more than
 in Hydra, since a single run and a multirun can now meet as well.
 
 Two jobs of one multirun cannot share a directory either. If
-`nematocyte.job_subdir` gives two jobs the same name, such as
+`run.job_subdir` gives two jobs the same name, such as
 `lr${opt.lr}` in a sweep over `seed`, that is a `ConfigError` that names
-both jobs, the name, and the setting `nematocyte.job_subdir`; Hydra lets the
+both jobs, the name, and the setting `run.job_subdir`; Hydra lets the
 second job write into the directory of the first.
 
 - With the `basic` sweeper every job is composed before the first one
@@ -279,7 +277,7 @@ second job write into the directory of the first.
 ### Or an error, if the program asks for it
 
 A program that sets its own directory, such as
-`nematocyte.output_dir=runs/${name}`, may want an error instead of a
+`run.output_dir=runs/${name}`, may want an error instead of a
 number, so that a second run with the same name does not start. It asks
 for that with an option of the entry point ([api.md](api.md#options-of-the-entry-point)):
 
@@ -294,7 +292,7 @@ def main(config: Config) -> None: ...
 
 With `existing_output_dir="error"`, a directory of the program start that
 already exists is a `ConfigError`, and no number is added. The error names
-the directory, the setting `nematocyte.output_dir`, and the option. Nothing
+the directory, the setting `run.output_dir`, and the option. Nothing
 is run. It applies to the default directory as well, so two programs
 started in the same second are an error. The default, `"number"`, adds the
 number.
@@ -341,19 +339,19 @@ outputs/2026-11-16/
   the program start, with the number that keeps it from being shared.
   `nematocyte.job()["num"]` and `${nematocyte:job.num}` give `0`, as in any
   single run.
-- `nematocyte.job_subdir` has no meaning in such a run. If anything sets
+- `run.job_subdir` has no meaning in such a run. If anything sets
   it, an override or a config file, it is ignored, and not resolved, so a
   name that would be an error in a multirun is not one here, and neither is
   null: the value is left out, and the field keeps its default. The run gives
   a `nematocyte.DroppedValueWarning` that names the setting, where it was
   set, and the option ([composition.md](composition.md#a-value-that-a-selection-drops-is-warned-about)).
-  `nematocyte.job_subdir=null` counts as setting it.
+  `run.job_subdir=null` counts as setting it.
 - It is a warning and not an error, unlike a launcher without
   `--multirun` ([multirun.md](multirun.md#a-launcher-without---multirun-is-an-error)),
   because `validate_configs` knows the options of the entry point only if
   the test passes them ([validation.md](validation.md#details)), and
   without them cannot report a config file that sets
-  `nematocyte.job_subdir`: as an error, such a file would only be found
+  `run.job_subdir`: as an error, such a file would only be found
   when a single run fails. Ignoring the setting runs the job as asked,
   only in another directory.
 - `--cfg` without `--multirun` gives the same warning, and resolves
@@ -446,7 +444,7 @@ rank 0. They do not compose a config of their own:
 - `nematocyte.job()["dir"]` and `${nematocyte:job.dir}` give an absolute
   path.
 - The number that keeps a directory from being shared is also added to a
-  directory that was set with `nematocyte.output_dir`.
+  directory that was set with `run.output_dir`.
 - A job that SLURM runs again, after a timeout, finds its directory and
   uses it. Each file of `.nematocyte/` is written only if it is not there
   yet, so a first attempt that stopped while writing them is completed.
@@ -465,17 +463,17 @@ rank 0. They do not compose a config of their own:
 
 ## Rejected ideas
 
-### `${nematocyte.output_dir}` instead of a resolver
+### `${run.output_dir}` instead of a resolver
 
 A reference to the setting gives what was asked for, not the directory of
 the job: the path without the number that keeps a directory from being
 shared, so that two runs started in the same second would write into the
 same place; and the directory of the program start, not of the job, which
-would need `${nematocyte.job_subdir}` as well, and is still not the
+would need `${run.job_subdir}` as well, and is still not the
 directory of a single run with `flat_single_run`. `${nematocyte:job.dir}`
 gives the directory as it was created. A reference from the config to the
 settings is an error
-([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-own-settings)),
+([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-run-settings)),
 and the error points to `${nematocyte:job.dir}`.
 
 ### Composing again in the processes for more GPUs, with the directory pinned

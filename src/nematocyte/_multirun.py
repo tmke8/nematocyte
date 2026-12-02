@@ -100,7 +100,7 @@ def check_params(params: dict[KeyPath, Any], config_cls: type, where: str) -> No
         if path[0] == RESERVED_KEY:
             raise ConfigError(
                 f"{where}: the key {key!r} under 'params' is one of "
-                "nematocyte's own settings, which cannot be swept."
+                "nematocyte's run settings, which cannot be swept."
             )
         if not schema_has_key(config_cls, path):
             raise ConfigError(
@@ -171,7 +171,7 @@ class Multirun:
             raise ConfigError(
                 f"Job #{earlier.number} ({job_label(earlier)}) and job "
                 f"#{number} ({job_label(job)}) would share the directory "
-                f"{name!r}: 'nematocyte.job_subdir', set in "
+                f"{name!r}: 'run.job_subdir', set in "
                 f"{settings.sources['job_subdir']}, gives them "
                 "the same name. Make the name differ between the jobs, for "
                 "example with ${nematocyte:job.num}."
@@ -204,7 +204,7 @@ class Multirun:
 
 
 def job_label(job: Job) -> str:
-    """The overrides of a job, without nematocyte's own settings."""
+    """The overrides of a job, without nematocyte's run settings."""
     shown = [o for o in job.overrides if not o.startswith(f"{RESERVED_KEY}.")]
     return " ".join(shown)
 
@@ -336,7 +336,7 @@ def _merged_params(run: Multirun, where: str) -> dict[KeyPath, Any]:
 
 
 def _sweep_basic(run: Multirun) -> None:
-    params = _merged_params(run, "nematocyte.sweeper")
+    params = _merged_params(run, "run.sweeper")
     fixed: list[tuple[KeyPath, Any]] = []
     keys: list[KeyPath] = []
     choices: list[list[Any]] = []
@@ -345,7 +345,7 @@ def _sweep_basic(run: Multirun) -> None:
             raise ConfigError(
                 f"{'.'.join(path)}: interval() is a continuous range, which the "
                 "'basic' sweeper cannot enumerate. Use the 'optuna' sweeper "
-                "(nematocyte.sweeper=optuna), or a discrete sweep such as "
+                "(run.sweeper=optuna), or a discrete sweep such as "
                 "range() or choice()."
             )
         if is_sweep(value):
@@ -481,7 +481,7 @@ def _sweep_optuna(run: Multirun, sweeper: OptunaSweeper) -> None:
             "Install it with the extra: nematocyte[optuna]."
         ) from exc
 
-    params = _merged_params(run, "nematocyte.sweeper")
+    params = _merged_params(run, "run.sweeper")
     fixed = [(path, value) for path, value in params.items() if not is_sweep(value)]
     space = {
         ".".join(path): _distribution(".".join(path), value)
@@ -497,7 +497,7 @@ def _sweep_optuna(run: Multirun, sweeper: OptunaSweeper) -> None:
         else list(sweeper.direction)
     )
     if not directions:
-        raise ConfigError("nematocyte.sweeper.direction is an empty list.")
+        raise ConfigError("run.sweeper.direction is an empty list.")
     study = optuna.create_study(
         study_name=sweeper.study_name,
         storage=sweeper.storage,

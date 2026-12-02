@@ -112,7 +112,7 @@ def test_every_job_of_a_multirun_sets_the_variable(tmp_path: Path) -> None:
 
 def test_job_json(tmp_path: Path) -> None:
     seen: list[dict[str, Any]] = []
-    make_main(tmp_path, seen)(["nematocyte.log=debug"])
+    make_main(tmp_path, seen)(["run.log=debug"])
     info = json.loads((seen[0]["dir"] / ".nematocyte" / "job.json").read_text())
     assert info == {
         "dir": str(seen[0]["dir"]),
@@ -124,7 +124,7 @@ def test_job_json(tmp_path: Path) -> None:
 
 def test_job_json_has_the_number_of_a_named_directory(tmp_path: Path) -> None:
     seen: list[dict[str, Any]] = []
-    make_main(tmp_path, seen)(["-m", "nematocyte.job_subdir=seed${seed}", "seed=1,2"])
+    make_main(tmp_path, seen)(["-m", "run.job_subdir=seed${seed}", "seed=1,2"])
     named = start_dirs(tmp_path)[0] / "seed2" / ".nematocyte" / "job.json"
     assert json.loads(named.read_text())["num"] == 1
 
@@ -142,7 +142,7 @@ def run_rank_0_then_attach(
     main(rank_0_args)
     monkeypatch.setenv(VARIABLE, str(seen[-1]["dir"]))
     monkeypatch.setenv("LOCAL_RANK", "1")
-    main(["--multirun", "seed=7,8", "nematocyte.log=warn"])
+    main(["--multirun", "seed=7,8", "run.log=warn"])
     return seen, checked
 
 
@@ -150,7 +150,7 @@ def test_further_rank_runs_the_job_of_rank_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen, checked = run_rank_0_then_attach(
-        tmp_path, monkeypatch, ["seed=3", "nematocyte.log=debug"]
+        tmp_path, monkeypatch, ["seed=3", "run.log=debug"]
     )
     rank_0, rank_1 = seen
     # The same config, with the same `${now}`, the same directory and number.

@@ -88,15 +88,15 @@ def test_files_under_the_reserved_key(config_dir: Path) -> None:
     write_files(
         config_dir,
         {
-            "nematocyte/launcher/bad.yaml": (
+            "run/launcher/bad.yaml": (
                 "_defaults_:\n  _self_: submitit_slurm\npartitoin: x\n"
             ),
         },
     )
     found = errors(config_dir)
-    assert list(found) == ["nematocyte/launcher/bad.yaml"]
-    assert "'partitoin'" in found["nematocyte/launcher/bad.yaml"]
-    assert "SubmititSlurmLauncher" in found["nematocyte/launcher/bad.yaml"]
+    assert list(found) == ["run/launcher/bad.yaml"]
+    assert "'partitoin'" in found["run/launcher/bad.yaml"]
+    assert "SubmititSlurmLauncher" in found["run/launcher/bad.yaml"]
 
 
 def test_run_values_get_stand_ins(config_dir: Path, tmp_path: Path) -> None:
@@ -104,19 +104,19 @@ def test_run_values_get_stand_ins(config_dir: Path, tmp_path: Path) -> None:
         config_dir,
         {
             "with_run_values.yaml": (
-                "nematocyte:\n  job_subdir: ${nematocyte:job.num}-${seed}\n"
+                "run:\n  job_subdir: ${nematocyte:job.num}-${seed}\n"
                 "seed: ${nematocyte:job.num}\n"
                 "dm:\n  root: ${nematocyte:job.dir}/data\n"
             ),
-            "bad_job_subdir.yaml": "nematocyte:\n  job_subdir: a/${seed}\n",
-            "presets/bad_setting.yaml": "nematocyte:\n  log: ${nematocyte:job.num}\n",
+            "bad_job_subdir.yaml": "run:\n  job_subdir: a/${seed}\n",
+            "presets/bad_setting.yaml": "run:\n  log: ${nematocyte:job.num}\n",
         },
     )
     found = errors(config_dir)
     assert sorted(found) == ["bad_job_subdir.yaml", "presets/bad_setting.yaml"]
-    assert "nematocyte.job_subdir" in found["bad_job_subdir.yaml"]
+    assert "run.job_subdir" in found["bad_job_subdir.yaml"]
     assert "'a/42'" in found["bad_job_subdir.yaml"]
-    assert "nematocyte.log" in found["presets/bad_setting.yaml"]
+    assert "run.log" in found["presets/bad_setting.yaml"]
     # Nothing is created.
     assert not (tmp_path / "outputs").exists()
 
@@ -125,17 +125,15 @@ def test_references_to_settings(config_dir: Path) -> None:
     write_files(
         config_dir,
         {
-            "log_level.yaml": "nematocyte:\n  log: debug\nseed: ${nematocyte:job.log_level}\n",
-            "within_settings.yaml": (
-                "nematocyte:\n  output_dir: runs/${nematocyte.log}\n"
-            ),
-            "from_the_config.yaml": "wandb:\n  group: ${nematocyte.output_dir}\n",
+            "log_level.yaml": "run:\n  log: debug\nseed: ${nematocyte:job.log_level}\n",
+            "within_settings.yaml": ("run:\n  output_dir: runs/${run.log}\n"),
+            "from_the_config.yaml": "wandb:\n  group: ${run.output_dir}\n",
         },
     )
     found = errors(config_dir)
     assert sorted(found) == ["from_the_config.yaml"]
     assert "wandb.group" in found["from_the_config.yaml"]
-    assert "${nematocyte.output_dir}" in found["from_the_config.yaml"]
+    assert "${run.output_dir}" in found["from_the_config.yaml"]
 
 
 def test_named_config_for_a_nested_field_of_another_option(config_dir: Path) -> None:
@@ -602,9 +600,9 @@ def test_validator_for_a_top_level_file_named_after_a_field(
 def test_validator_for_an_unsupported_class(config_dir: Path) -> None:
     @dataclass
     class Reserved:
-        nematocyte: int = 1
+        run: int = 1
 
-    with pytest.raises(SchemaError, match=r"Reserved\.nematocyte"):
+    with pytest.raises(SchemaError, match=r"Reserved\.run"):
         nematocyte.Validator(Reserved, config_dir)
 
 
@@ -624,23 +622,21 @@ def test_validator_for_a_type_that_pydantic_cannot_read(config_dir: Path) -> Non
 
 
 def sweeper_file(params: str) -> dict[str, str]:
-    return {
-        "nematocyte/sweeper/s.yaml": f"_defaults_:\n  _self_: optuna\nparams:\n{params}"
-    }
+    return {"run/sweeper/s.yaml": f"_defaults_:\n  _self_: optuna\nparams:\n{params}"}
 
 
 def test_sweeper_params_are_parsed(config_dir: Path) -> None:
     write_files(config_dir, sweeper_file("  opt.lr: interval(1e-5,\n"))
     found = errors(config_dir)
-    assert list(found) == ["nematocyte/sweeper/s.yaml"]
-    assert "opt.lr" in found["nematocyte/sweeper/s.yaml"]
+    assert list(found) == ["run/sweeper/s.yaml"]
+    assert "opt.lr" in found["run/sweeper/s.yaml"]
 
 
 def test_sweeper_params_have_to_name_values(config_dir: Path) -> None:
     write_files(config_dir, sweeper_file("  opt.learning_rate: interval(0, 1)\n"))
     found = errors(config_dir)
-    assert list(found) == ["nematocyte/sweeper/s.yaml"]
-    assert "'opt.learning_rate'" in found["nematocyte/sweeper/s.yaml"]
+    assert list(found) == ["run/sweeper/s.yaml"]
+    assert "'opt.learning_rate'" in found["run/sweeper/s.yaml"]
 
 
 def test_sweeper_param_of_one_option_is_enough(config_dir: Path) -> None:
@@ -661,13 +657,13 @@ def test_basic_sweeper_params_are_checked_too(config_dir: Path) -> None:
     write_files(
         config_dir,
         {
-            "nematocyte/sweeper/seeds.yaml": (
+            "run/sweeper/seeds.yaml": (
                 "_defaults_:\n  _self_: basic\nparams:\n  sed: 42,43\n"
             ),
         },
     )
     found = errors(config_dir)
-    assert list(found) == ["nematocyte/sweeper/seeds.yaml"]
+    assert list(found) == ["run/sweeper/seeds.yaml"]
 
 
 def test_group_through_union_alias(tmp_path: Path) -> None:

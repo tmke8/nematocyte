@@ -63,8 +63,8 @@ The kind follows from where the file is ([composition.md](composition.md)).
   an option from the annotations.
 - **A preset for a plain subconfig** (`configs/opt/weight_decay_adamw.yaml`)
   is selected for its field.
-- **Files under `configs/nematocyte/`**, the launcher and sweeper configs,
-  are checked the same way against nematocyte's own schema.
+- **Files under `configs/run/`**, the launcher and sweeper configs,
+  are checked the same way against the schema of nematocyte's run settings.
 
 A file in the directory of an option of a group
 (`configs/dm/celeba/male_blond.yaml`) is a named config for the group, with
@@ -270,13 +270,13 @@ of a multirun, before any job is submitted ([multirun.md](multirun.md)).
   for `--cfg`: job `0`, and the directory that a run would get
   ([interpolation.md](interpolation.md#the-nematocyte-resolver)). Nothing is
   created. `${nematocyte:job.log_level}` is the level of the setting.
-  `nematocyte.job_subdir` is resolved for job `0` and checked.
+  `run.job_subdir` is resolved for job `0` and checked.
 - `options` takes the options of the entry point, as `nematocyte.main`
   takes them ([api.md](api.md#options-of-the-entry-point)), and they are
   checked in the same way. Only `flat_single_run` changes what is checked:
   with it, each file is checked as a single run of the program, so the
   stand-in for `${nematocyte:job.dir}` is the directory of the program
-  start, and `nematocyte.job_subdir` is ignored, with the warning that the
+  start, and `run.job_subdir` is ignored, with the warning that the
   run gives ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)).
   `existing_output_dir` changes nothing, since nothing is created.
 - `check` takes the check of the entry point
@@ -284,8 +284,8 @@ of a multirun, before any job is submitted ([multirun.md](multirun.md)).
   for each tree that is built, with job `0` and the stand-in directory,
   and what it rejects is the error of the file. A check that reads the
   directory needs the options of the program, and the override of
-  `nematocyte.output_dir` that its runs have, such as
-  `overrides=["nematocyte.output_dir=runs/g${generation}"]`
+  `run.output_dir` that its runs have, such as
+  `overrides=["run.output_dir=runs/g${generation}"]`
   ([above](#overrides-for-what-the-command-line-always-sets)).
 
 ## Rejected ideas
