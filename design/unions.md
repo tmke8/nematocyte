@@ -77,12 +77,20 @@ what Hydra ships as plugins (submitit, Optuna) is built into nematocyte, and
 the `launcher` and `sweeper` fields under the reserved key are ordinary
 closed unions.
 
-The built-in options keep Hydra's names ([multirun.md](multirun.md)):
+The built-in options ([multirun.md](multirun.md)):
 
 | Field | Options |
 | --- | --- |
-| `run.launcher` | `basic` (the default), `submitit_slurm` |
+| `run.launcher` | `basic` (the default), `slurm` |
 | `run.sweeper` | `basic` (the default), `optuna` |
+
+They keep Hydra's names, except `slurm`, which is `submitit_slurm` in
+Hydra. Hydra needs the prefix to tell it from `submitit_local`, which
+nematocyte does not have. The short name lets the launcher files of a
+project be grouped in `configs/run/launcher/slurm/`, where they extend
+`slurm` without `_self_` ([composition.md](composition.md)). A further
+option that submits to SLURM in another way would get a longer name, such
+as `slurm_xxx`.
 
 submitit and Optuna are optional extras of the nematocyte package. They are
 imported only when their option is selected.

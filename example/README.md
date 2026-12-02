@@ -134,11 +134,11 @@ Primary configs, for --config-name NAME or +NAME:
 run:                                    nematocyte's run settings.
 
 run.launcher=basic                      How the jobs of a multirun are run.
-                                        * basic            Runs the jobs one after another, in the process that was started.
-                                          submitit_slurm   Submits the jobs to a SLURM cluster as one job array, through submitit.
+                                        * basic    Runs the jobs one after another, in the process that was started.
+                                          slurm    Submits the jobs to a SLURM cluster as one job array, through submitit.
                                         From files:
-                                          slurm_dipc   One A100 GPU on the DIPC cluster, for up to 10 hours.
-                                          slurm_kyiv   One GPU on the kyiv partition.
+                                          slurm/dipc   One A100 GPU on the DIPC cluster, for up to 10 hours.
+                                          slurm/kyiv   One GPU on the kyiv partition.
 
 run.sweeper=basic                       How a multirun turns the swept values into jobs.
                                         * basic    Runs one job for every combination of the swept values.
@@ -385,9 +385,9 @@ Sequential(
 
 Each job writes its log messages to its own `run.log`, in `outputs/DATE/TIME/0/` and `outputs/DATE/TIME/1/`.
 
-By default, nematocyte simply runs the code with the different config values sequentially. But if you have access to a SLURM cluster, you can also run the jobs in parallel. To do this, we need to set `run.launcher=...` to the appropriate value. The settings for how nematocyte runs your program live under the key `run`, next to the settings of your program, and are set in the same way. In this code base, there is a config file at `configs/run/launcher/slurm_kyiv.yaml` that has the correct settings for the Kyiv machine. To use it, we can run:
+By default, nematocyte simply runs the code with the different config values sequentially. But if you have access to a SLURM cluster, you can also run the jobs in parallel. To do this, we need to set `run.launcher=...` to the appropriate value. The settings for how nematocyte runs your program live under the key `run`, next to the settings of your program, and are set in the same way. In this code base, there is a config file at `configs/run/launcher/slurm/kyiv.yaml` that has the correct settings for the Kyiv machine. To use it, we can run:
 ```bash
-python main.py --multirun seed=42,43 run.launcher=slurm_kyiv
+python main.py --multirun seed=42,43 run.launcher=slurm/kyiv
 ```
 
 You are not limited to iterating over just one parameter. You can also iterate over multiple parameters. For example, to run the code with seeds 42 and 43 and `model.num_hidden` set to 1, 2 and 3, you can do:

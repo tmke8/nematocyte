@@ -208,7 +208,7 @@ class Settings:
 
     launcher: Annotated[
         Annotated[BasicLauncher, Tag("basic")]
-        | Annotated[SubmititSlurmLauncher, Tag("submitit_slurm")],
+        | Annotated[SubmititSlurmLauncher, Tag("slurm")],
         Discriminator(pick),
     ] = field(default_factory=BasicLauncher, doc="How the jobs of a multirun are run.")
     sweeper: Annotated[

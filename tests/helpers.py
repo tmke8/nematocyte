@@ -259,7 +259,7 @@ weight_decay: 0.1
     "run/launcher/slurm_test.yaml": """\
 _doc_: The test partition, with one GPU.
 _defaults_:
-  _self_: submitit_slurm
+  _self_: slurm
 
 partition: test
 cpus_per_task: 4

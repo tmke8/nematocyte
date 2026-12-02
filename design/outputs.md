@@ -423,11 +423,11 @@ rank 0. They do not compose a config of their own:
   and has no job to attach to, gives a `UserWarning` that says so, and
   names the two ways that work: starting the program with `python main.py`
   and letting Lightning start the other ranks, or the launcher
-  `submitit_slurm` with `tasks_per_node` ([multirun.md](multirun.md)).
+  `slurm` with `tasks_per_node` ([multirun.md](multirun.md)).
   It does not give the warning for `--help` and `--cfg`. Support for these
   launchers would need the ranks to agree on one job before any of them has
   composed one, and is not part of this design.
-- **The launcher `submitit_slurm` with several tasks.** Every task runs the
+- **The launcher `slurm` with several tasks.** Every task runs the
   same job, which submitit unpickles in each of them, so their config and
   directory are the same without attaching. Every task creates the
   directory of the job and writes the missing files of `.nematocyte/`. The

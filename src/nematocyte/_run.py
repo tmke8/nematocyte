@@ -559,7 +559,7 @@ def warn_about_rank_without_job() -> None:
                 "give every rank the same job, "
                 "start the program with 'python main.py' and let PyTorch "
                 "Lightning start the other ranks, or use the launcher "
-                "'submitit_slurm' with 'tasks_per_node'.",
+                "'slurm' with 'tasks_per_node'.",
                 UserWarning,
                 skip_file_prefixes=(PACKAGE_DIR,),
             )

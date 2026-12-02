@@ -301,7 +301,7 @@ def test_params_are_checked_at_the_start(
 
 
 def test_own_settings_cannot_be_swept(capsys: pytest.CaptureFixture[str]) -> None:
-    args = ["-m", "run.launcher=basic,submitit_slurm"]
+    args = ["-m", "run.launcher=basic,slurm"]
     assert run(make_main(empty_config_dir(), []), args) == 1
     assert "cannot be swept" in capsys.readouterr().err
 
@@ -470,7 +470,7 @@ def test_slurm_settings_from_the_command_line(
     args = [
         "-m",
         "seed=1",
-        "run.launcher=submitit_slurm",
+        "run.launcher=slurm",
         "run.launcher.name=my-job",
         "run.launcher.submitit_folder=logs/%j",
         "run.launcher.max_num_timeout=2",
@@ -497,7 +497,7 @@ def test_slurm_tasks_per_node_cannot_be_null(
     args = [
         "-m",
         "seed=1",
-        "run.launcher=submitit_slurm",
+        "run.launcher=slurm",
         "run.launcher.tasks_per_node=null",
     ]
     assert run(slurm_main(config_dir), args) == 1
@@ -630,14 +630,14 @@ def test_slurm_parameters_match_submitit() -> None:
 
 
 def test_slurm_launcher_has_all_of_hydras_settings() -> None:
-    settings = compose_settings(overrides=["run.launcher=submitit_slurm"])
+    settings = compose_settings(overrides=["run.launcher=slurm"])
     assert isinstance(settings.launcher, SubmititSlurmLauncher)
     assert len(SubmititSlurmLauncher.__dataclass_fields__) == 28
 
 
 def test_launcher_file_of_the_example() -> None:
     directory = Path(__file__).parent.parent / "example" / "configs"
-    settings = compose_settings(directory, ["run.launcher=slurm_dipc"])
+    settings = compose_settings(directory, ["run.launcher=slurm/dipc"])
     assert isinstance(settings.launcher, SubmititSlurmLauncher)
     parameters = slurm_parameters(settings.launcher, "main")
     assert parameters["partition"] == "general"

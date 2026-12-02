@@ -658,16 +658,16 @@ See [interpolation.md](design/interpolation.md).
 ### Launchers and sweepers are built in
 
 There are no plugins. submitit and Optuna are installed as extras of
-nematocyte (`nematocyte[submitit]`, `nematocyte[optuna]`), and the options
-keep Hydra's names: `basic` and `submitit_slurm` for the launcher, `basic` and
-`optuna` for the sweeper. A launcher file extends one with `_self_`:
+nematocyte (`nematocyte[submitit]`, `nematocyte[optuna]`). The options are
+`basic` and `slurm` for the launcher, and `basic` and `optuna` for the
+sweeper. Hydra calls the SLURM launcher `submitit_slurm`.
+
+A launcher file extends one with `_self_`, or without it from the
+directory of the option:
 
 ```yaml
-# configs/run/launcher/slurm_kyiv.yaml
-_defaults_:
-  _self_: submitit_slurm
-
-partition: general
+# configs/run/launcher/slurm/kyiv.yaml, selected with run.launcher=slurm/kyiv
+partition: kyiv
 ```
 
 Missing: the `submitit_local` launcher, `max_batch_size` of the basic

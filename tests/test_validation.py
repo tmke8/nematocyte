@@ -88,9 +88,7 @@ def test_files_under_the_reserved_key(config_dir: Path) -> None:
     write_files(
         config_dir,
         {
-            "run/launcher/bad.yaml": (
-                "_defaults_:\n  _self_: submitit_slurm\npartitoin: x\n"
-            ),
+            "run/launcher/bad.yaml": "_defaults_:\n  _self_: slurm\npartitoin: x\n",
         },
     )
     found = errors(config_dir)

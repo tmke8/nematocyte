@@ -94,7 +94,7 @@ as the place for model checkpoints; see [outputs.md](outputs.md).
 | Sweeps are written `a,b`, `choice(...)`, `range(...)`, `interval(...)` and `tag(log, ...)` | [cli.md](cli.md) |
 | Launcher and sweeper are set with `run.launcher` and `run.sweeper` | [cli.md](cli.md) |
 | Their named configs are in `configs/run/launcher/` and `configs/run/sweeper/` | [composition.md](composition.md) |
-| The options are built in: `basic` and `submitit_slurm`, `basic` and `optuna`. There are no plugins | [unions.md](unions.md) |
+| The options are built in: `basic` and `slurm`, `basic` and `optuna`. There are no plugins | [unions.md](unions.md) |
 | submitit and Optuna are optional extras | [unions.md](unions.md) |
 | The return value of the entry point is the objective | [api.md](api.md) |
 | `${now:...}` has the same value in every job | [interpolation.md](interpolation.md) |
@@ -211,9 +211,10 @@ No fields. The jobs run one after another in the launching process, so
 global state carries over from one job to the next. This is Hydra's
 behaviour, and the reason the example passes `reinit=True` to `wandb.init()`.
 
-### The `submitit_slurm` launcher
+### The `slurm` launcher
 
-A batch is one job array, and the launching process waits for it, as in
+Hydra's `submitit_slurm`, under a shorter name ([unions.md](unions.md)). A
+batch is one job array, and the launching process waits for it, as in
 Hydra. The Optuna sweeper needs the results, and the basic sweeper reports
 them.
 

@@ -279,7 +279,7 @@ def _launch_slurm(
         import submitit  # noqa: PLC0415
     except ImportError as exc:
         raise ConfigError(
-            "The launcher 'submitit_slurm' needs the package submitit. "
+            "The launcher 'slurm' needs the package submitit. "
             "Install it with the extra: nematocyte[submitit]."
         ) from exc
 

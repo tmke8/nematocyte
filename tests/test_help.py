@@ -244,7 +244,7 @@ def test_own_settings_and_flags_are_shown(config_dir: Path) -> None:
     text = help_text(Config, config_dir)
     assert "run.launcher=basic" in text
     assert "* basic " in text
-    assert "submitit_slurm " in text
+    assert "  slurm " in text
     assert "run.sweeper=basic" in text
     # The default, quoted as it would be written on the command line.
     assert "run.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'" in text

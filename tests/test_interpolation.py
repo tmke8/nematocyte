@@ -241,7 +241,7 @@ def test_setting_refers_to_the_default_of_another_setting() -> None:
     root = compose_tree(
         Config,
         overrides=[
-            "run.launcher=submitit_slurm",
+            "run.launcher=slurm",
             "run.launcher.submitit_folder=${run.output_dir}/slurm",
             "run.launcher.name=log-${run.log}",
         ],
@@ -259,7 +259,7 @@ def test_setting_refers_to_the_config() -> None:
     root = compose_tree(
         Config,
         overrides=[
-            "run.launcher=submitit_slurm",
+            "run.launcher=slurm",
             "run.launcher.cpus_per_task=${seed}",
         ],
     )

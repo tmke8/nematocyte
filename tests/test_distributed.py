@@ -371,7 +371,7 @@ def test_further_rank_without_a_job_warns(
     assert len(seen) == 1
     message = str(record[0].message)
     assert "python main.py" in message
-    assert "submitit_slurm" in message
+    assert "'slurm'" in message
     # The warning points at the caller, not at nematocyte.
     assert record[0].filename == __file__
 
