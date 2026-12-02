@@ -30,8 +30,9 @@ not `LOW`.
 
 nematocyte checks values with pydantic, which reads enums by value
 ([deserializer.md](design/deserializer.md)). `--help` lists the values that
-a field accepts, and `nematocyte.to_dict` writes the value, so that what it
-gives is what a config file would hold ([api.md](design/api.md)).
+a field accepts, and `nematocyte.run_config()` and the saved config hold
+the value, so that they hold what a config file would hold
+([api.md](design/api.md)).
 
 To keep config files that use the names, give the members their names as
 values:
@@ -844,11 +845,13 @@ overrides, has no counterpart. See [api.md](design/api.md).
 
 ### A plain dict for logging
 
-`nematocyte.to_dict(config)` replaces `OmegaConf.to_container`. It records
-the option of each group under `_option_`, and writes enums as their values
-and paths as strings. Inside a run, `nematocyte.run_config()` returns the
-same from the job's resolved tree, as it is saved in `config.json`. Hydra's
-`compose` returns a `DictConfig`, which `OmegaConf.to_container` turns into
-dicts; `nematocyte.compose` returns the config object, and
+Inside a run, `nematocyte.run_config()` replaces
+`OmegaConf.to_container(cfg)`. It returns the job's resolved tree, as it is
+saved in `config.json`, with the option of each group under `_option_`,
+enums as their values and paths as strings. Hydra's `compose` returns a
+`DictConfig`, which `OmegaConf.to_container` turns into dicts;
+`nematocyte.compose` returns the config object, and
 `nematocyte.compose_with_dict` returns the object together with the dict
-that `run_config()` would give. See [api.md](design/api.md).
+that `run_config()` would give. For a config object that is already there,
+such as a subconfig handed to a component, `nematocyte.to_dict` converts
+it. See [api.md](design/api.md).

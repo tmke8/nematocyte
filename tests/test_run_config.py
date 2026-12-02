@@ -136,6 +136,12 @@ def test_typeddicts() -> None:
     config = nematocyte.from_run_config(TypedConfig, saved)
     assert config == received
     assert config["optimizer"] == {"_option_": "adam", "beta1": 0.9}
+    # The option comes first, and the `NotRequired` key that was not set is
+    # not there.
+    assert saved["optimizer"] == {"_option_": "adam", "beta1": 0.9}
+    assert next(iter(saved["optimizer"])) == "_option_"
+    assert next(iter(saved["model"])) == "_option_"
+    assert "_option_" not in saved["plain"]
 
 
 # -- run_config ----------------------------------------------------------------------
@@ -156,6 +162,26 @@ def test_run_config_holds_json_values() -> None:
     # `init=False` field.
     assert saved["scale"] == 3
     assert "scaled" not in saved
+
+
+@dataclass
+class Item:
+    path: Path = Path("x")
+
+
+@dataclass
+class WithItems:
+    items: list[Item] = field(default_factory=lambda: [Item(), Item(Path("y"))])
+    by_name: dict[str, Item] = field(default_factory=lambda: {"a": Item()})
+
+
+def test_run_config_holds_a_dataclass_in_a_container_as_a_dict() -> None:
+    [(received, saved)] = saved_configs(WithItems, [])
+    assert saved == {
+        "items": [{"path": "x"}, {"path": "y"}],
+        "by_name": {"a": {"path": "x"}},
+    }
+    assert nematocyte.from_run_config(WithItems, saved) == received
 
 
 def test_run_config_is_a_copy() -> None:

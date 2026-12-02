@@ -137,8 +137,7 @@ def compose_with_dict[C](
     The dict is what `nematocyte.run_config()` would return in a run with
     the same config: the resolved tree that the object was built from, with
     the option of each group under ``_option_`` and the values of `InitVar`
-    fields, as JSON values. Unlike `to_dict`, it works for every config,
-    including a TypedDict root. The object and the dict come from one
+    fields, as JSON values. The object and the dict come from one
     composition, so a `${now:...}` has the same value in both.
 
     The arguments are those of `compose`.
@@ -175,9 +174,7 @@ def from_run_config[C](config_cls: TypeForm[C], data: Mapping[str, JSONValue]) -
 
         config = nematocyte.from_run_config(Config, json.loads(path.read_text()))
 
-    It reads what `config.json` holds, the resolved tree of the run. It also
-    takes the output of `to_dict`, which leaves out the values of `InitVar`
-    fields; those then take the default in the class.
+    It reads what `config.json` holds, the resolved tree of the run.
 
     The mapping of a group names its option under the key ``_option_``. A
     key that is left out takes the default in the class. Every value is checked as a value from a

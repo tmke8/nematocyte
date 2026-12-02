@@ -171,16 +171,20 @@ said there about it, apart from being called in a run.
 - It is typed as `tuple[C, dict[str, JSONValue]]` for `compose_with_dict(C,
   ...)`.
 
-### A dict for logging
+### The config of a run, as plain dicts
 
 ```python
-nematocyte.to_dict(config)
+wandb.init(config=nematocyte.run_config())
 ```
 
-Returns the config as plain dicts, for logging to a tool such as W&B.
+Returns the config of the current job as plain dicts, lists and scalars, for
+logging to a tool such as W&B: exactly what its `.nematocyte/config.json`
+holds ([outputs.md](outputs.md#what-nematocyte-writes)), whether or not the
+file has been written yet. It is the resolved tree that the job's config
+object was built from, not a conversion of that object.
 
-A dataclass instance does not say which option of a group it is, so the dict
-for a group field records it under the key `_option_`:
+The mapping of a group records its option under the key `_option_`, next to
+its fields:
 
 ```python
 {
@@ -190,70 +194,47 @@ for a group field records it under the key `_option_`:
 }
 ```
 
-- The name is the option of the instance's class. If the config was selected
-  with `model=single_linear_layer`, the dict still says `fcn`: the object
-  does not know which file its values came from.
-- A plain subconfig such as `opt` gets no `_option_` key.
+- The name is that of the option, not of a named config of the group: after
+  `model=single_linear_layer`, a file of the group built on `fcn`, it is
+  `fcn`.
+- A plain subconfig such as `opt` gets no `_option_` key, and neither does
+  the root.
 - No config class can have a field called `_option_`
   ([deserializer.md](deserializer.md#reserved-names)).
-- The root has to be a dataclass; a TypedDict root is a `TypeError`.
-- A TypedDict below it, whether a plain subconfig or an option of a group,
-  is kept as it is, apart from converting its values as in the table below.
-  An option of a group already holds its `_option_`
-  ([unions.md](unions.md#typeddicts-as-options)), and a `NotRequired` key
-  that was not set is not there.
-- So every TypedDict that can be reached from the root may hold only
-  values. One with a subconfig or a group is a `TypeError`, which names the
-  TypedDict and the key. The schema is checked before anything is
-  converted.
+- The root can be a dataclass or a TypedDict, and a TypedDict can hold
+  subconfigs and groups. A TypedDict option holds its `_option_` as a key of
+  its own ([unions.md](unions.md#typeddicts-as-options)). A `NotRequired`
+  key that was not set is not there.
+- It has the values of `InitVar` fields, and leaves out the fields with
+  `init=False`.
+- nematocyte's run settings, the key `run`, are not part of it.
+- It is typed as `dict[str, JSONValue]`, which says just that. A nested
+  value has to be narrowed before it is used, or the result cast to
+  `dict[str, Any]`.
+- It returns a new copy on every call, which can be changed freely. Changing
+  it changes neither the config of the job nor `config.json`, even if the
+  file is written later.
+- Outside a run it is an error, as for `job()`. There, `compose_with_dict`
+  returns the same dict together with the config object
+  ([above](#composing-without-the-command-line)).
 
-Values that are not plain YAML types are converted, so that the dict can
-always be dumped as YAML or JSON:
+It holds only JSON values. A value that JSON does not have is converted:
 
 | Value | In the dict |
 | --- | --- |
 | `Path` | `str` |
-| `tuple`, `set` | `list` |
+| `tuple` | `list` |
+| `set` | `list`, sorted if it can be |
 | `frozendict` | `dict` |
 | Enum member | Its value |
 | `date`, `datetime`, `time` | Its ISO string, from `isoformat()` |
+| A dict key that is not a string | Its text |
+| A dataclass inside a list or a dict | A dict of its fields, without `_option_` |
 
 The rule is that the dict holds what a config file would hold. For an enum
 that is the value, because pydantic reads enums by value
 ([deserializer.md](deserializer.md)). `hydra-qol` uses the name instead,
 because Hydra reads enums by name.
-
-### The config of a run, as plain dicts
-
-```python
-wandb.init(config=nematocyte.run_config())
-```
-
-Returns the config of the current job as plain dicts, lists and scalars:
-exactly what its `.nematocyte/config.json` holds
-([outputs.md](outputs.md#what-nematocyte-writes)), whether or not the file
-has been written yet.
-
-- It is the resolved tree that the job's config object was built from, not
-  a conversion of that object. So unlike `to_dict`, it works for a
-  TypedDict root and for TypedDicts that hold subconfigs or groups, it has
-  the values of `InitVar` fields, and the option of a group is the one that
-  was selected.
-- The option of each group is under `_option_`, as in `to_dict`.
-- It holds only JSON values: a value that JSON does not have, such as a
-  date, is its text, and so is a dict key that is not a string. Enums are
-  their values and paths are strings, as in `to_dict`.
-- It is typed as `dict[str, JSONValue]`, which says just that. A nested
-  value has to be narrowed before it is used, or the result cast to
-  `dict[str, Any]`.
-- nematocyte's run settings, the key `run`, are not part of it.
-- It returns a new copy on every call, which can be changed freely. Changing
-  it changes neither the config of the job nor `config.json`, even if the
-  file is written later.
-- Outside a run it is an error, as for `job()`. Outside a run,
-  `compose_with_dict` returns the same dict together with the config object
-  ([above](#composing-without-the-command-line)), and `to_dict` converts a
-  config object that is already there.
 
 ### Reading the config of a run back
 
@@ -266,9 +247,7 @@ Returns the config object that the function of the run received, from the
 `config.json` that the run saved, or from what `run_config()` or
 `compose_with_dict` returned, for
 example to load a checkpoint with the model it was trained with. A value
-that JSON holds as text can come back as text (see below). It also
-takes the output of `to_dict`, which leaves out the values of `InitVar`
-fields; those then take the default in the class.
+that JSON holds as text can come back as text (see below).
 
 - `data` is a `Mapping[str, JSONValue]`, where
   `type JSONValue = Mapping[str, JSONValue] | list[JSONValue] | str | int |
@@ -276,7 +255,7 @@ fields; those then take the default in the class.
   `dict`, so a `frozendict` or a `MappingProxyType` is accepted.
 - It takes the parsed data, not the path of the file.
 - The mapping of a group names its option under `_option_`, next to the
-  fields, as `to_dict` writes it. A mapping without `_option_`, or with a
+  fields, as `run_config()` returns it. A mapping without `_option_`, or with a
   name that is not an option of the group, is an error that names the key,
   the class and the options. In a plain subconfig or at the root,
   `_option_` is an unknown key.
@@ -304,12 +283,40 @@ fields; those then take the default in the class.
   subconfig that is not a mapping) are collected and reported together, and
   before any value is checked; the errors in the values are then collected
   as in `compose`.
-- The root can be a dataclass or a TypedDict, as for `compose`. Unlike
-  `to_dict`, nothing has to be flat.
+- The root can be a dataclass or a TypedDict, as for `compose`.
 - The job of a multirun is built from its resolved tree, as JSON text,
   with the same call to pydantic; that tree always has every key. Only if
   that fails does the job rebuild the tree in the same way as here, for the
   error messages ([multirun.md](multirun.md)).
+
+### Converting a config object
+
+```python
+nematocyte.to_dict(config)
+```
+
+Converts a config object that is already there to plain dicts, in the form
+of `run_config()`. It is for an object that did not come from a
+composition as it is: one built in code, such as `Config(seed=1)` in a test,
+one changed after it was composed, or a subconfig handed to a component,
+such as a model that logs its own config. For a whole composed config,
+`run_config()` and `compose_with_dict` give the dict without the limits of a
+conversion:
+
+- The root has to be a dataclass; a TypedDict root is a `TypeError`. The
+  root gets no `_option_`, even if it is an option of a group.
+- A TypedDict below the root is kept as it is, apart from converting its
+  values. So every TypedDict that can be reached from the root may hold
+  only values; one with a subconfig or a group is a `TypeError` that names
+  the TypedDict and the key, checked on the schema before anything is
+  converted.
+- An object does not keep the values of its `InitVar` fields, so they are
+  not in the dict. `from_run_config` takes the dict, and gives them the
+  defaults in the class.
+- The option of a group is the one of the instance's class; an instance of
+  a subclass of an option gets the name of that option.
+- A value of a type that JSON does not have and the table above does not
+  convert is left as it is. The result is typed as `dict[str, Any]`.
 
 ### The current job
 
@@ -409,7 +416,3 @@ See [validation.md](validation.md).
   ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)),
   `nematocyte.ValidationResult` with `path`, `error` and `ok`,
   and `nematocyte.EntryPoint` for the type of the decorated function.
-- `to_dict`: a value of an unknown type is left as it is; a set is sorted if
-  it can be; a dataclass inside a list or dict becomes a dict without
-  `_option_`; an instance of a subclass of an option gets the name of that
-  option.

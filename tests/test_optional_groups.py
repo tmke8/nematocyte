@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
-from typing import Annotated, Literal, NotRequired, Optional, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, Optional, TypedDict, cast
 import warnings
 
 from pydantic import Discriminator, Tag
@@ -508,6 +508,13 @@ def test_to_dict_writes_null() -> None:
     assert data["model"] is None
     assert data["norm"] is None
     assert data["on"]["_option_"] == "cnn"
+
+
+def test_run_config_holds_null() -> None:
+    _, data = nematocyte.compose_with_dict(Config)
+    assert data["model"] is None
+    assert data["norm"] is None
+    assert cast("dict[str, Any]", data["on"])["_option_"] == "cnn"
 
 
 def test_from_run_config_reads_null() -> None:

@@ -239,8 +239,8 @@ validation behaviour we would own.
   in a field with `init=False`, set in `__post_init__`, or in a property.
 - An `InitVar` is not kept on an instance, so under a default instance its
   value falls back to the default in the class.
-- `init=False` fields are not config keys. They cannot be set, and `to_dict`
-  leaves them out, since a config file could not hold them.
+- `init=False` fields are not config keys. They cannot be set, and
+  `run_config()` leaves them out, since a config file could not hold them.
 - A field whose type pydantic cannot handle, such as `torch.device` or a
   sentinel from `typing_extensions`, is an error in the config class, which
   names the field. It could not be set from a config file anyway. It is
@@ -350,7 +350,7 @@ write. A name that is reserved only at the root may go without.
 | --- | --- | --- |
 | `_defaults_` | Every config class | The key of every config file that says what the file builds on ([composition.md](composition.md)) |
 | `_self_` | Every config class | A key in `_defaults_`, next to the names of fields |
-| `_option_` | Every config class | The key that names the option of a group, in `to_dict` and in a TypedDict option. Reserved on every class, not only on options: one rule is simpler, and it keeps the name free |
+| `_option_` | Every config class | The key that names the option of a group, in `run_config()` and in a TypedDict option. Reserved on every class, not only on options: one rule is simpler, and it keeps the name free |
 | `_doc_` | Every config class | The key of a config file that describes the file, for `--help` ([helptext.md](helptext.md#docs-of-config-files)) |
 | `_replace_` | Every config class, and every mapping in a value | The key of a mapping for a TypedDict that replaces what was set before, instead of merging into it ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging)). In a value, `true` changes nothing, since a dict is replaced anyway, and `false` merges the mapping one level into the dict that was there ([composition.md](composition.md#_replace_-false-merges-a-dict-one-level)). For a TypedDict, `false` changes nothing. Reserved on dataclasses too, so that it can be allowed there later |
 | `run` | The root config class | nematocyte's run settings ([cli.md](cli.md)) |
@@ -414,8 +414,6 @@ class Opt(TypedDict):
 - A program whose TypedDicts have `Required` keys, or a group of TypedDicts,
   that no default fills in needs a primary config (`config_name`) or
   overrides to run.
-- `to_dict` keeps a TypedDict as it is, so every TypedDict in a config given
-  to it may hold only values ([api.md](api.md#a-dict-for-logging)).
 
 ### Experimental: a `frozendict` as the default of a TypedDict field
 
@@ -535,8 +533,9 @@ still pass `extra="forbid"`:
   longer be validated without nematocyte.
 
 **Rejected because** each either loses what the switch to JSON is for, or
-rests on how pydantic works inside. `_option_` in the data, as `to_dict`
-writes it anyway, is what pydantic sees; the option classes ignore it.
+rests on how pydantic works inside. `_option_` in the data, as
+`run_config()` returns it anyway, is what pydantic sees; the option classes
+ignore it.
 
 ### Ignoring unknown keys in the call
 

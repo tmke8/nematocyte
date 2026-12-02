@@ -450,9 +450,8 @@ rank 0. They do not compose a config of their own:
   yet, so a first attempt that stopped while writing them is completed.
 - Each file of `.nematocyte/` is written to a temporary file next to it,
   which is then renamed, so that no process can find it half-written.
-- `config.json` is written from the resolved tree, which is what `to_dict`
-  gives, plus the values of `InitVar` fields; `run_config()` returns the
-  same. A date is written as its ISO string, as the config was built from
+- `config.json` is written from the resolved tree; `run_config()` returns
+  the same. A date is written as its ISO string, as the config was built from
   it, and a dict key that is not a string is written as its text.
 
 ## Not in the first version

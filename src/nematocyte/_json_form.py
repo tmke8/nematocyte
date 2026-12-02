@@ -237,7 +237,12 @@ def _check_flat_typeddicts(cls: type) -> None:
 
 
 def to_dict(config: object) -> dict[str, Any]:
-    """Return the config as plain dicts, lists and scalars, for logging.
+    """Convert a config object that is already there to plain dicts.
+
+    It is for an object that did not come from a composition as it is: one
+    built in code, one changed after it was composed, or a subconfig handed
+    to a component. For a whole composed config, `run_config` and
+    `compose_with_dict` give the dict without the limits of a conversion.
 
     The dict for a group field records the option under the key
     ``_option_``. Paths become strings, dates and times become ISO strings,
@@ -248,6 +253,10 @@ def to_dict(config: object) -> dict[str, Any]:
     or an option of a group, but may only hold values: it is kept as it is,
     apart from the conversion of its values. An option already holds its
     ``_option_``.
+
+    The values of `InitVar` fields are not kept on an object, so they are not
+    in the dict. `from_run_config` takes the dict, and gives them the
+    defaults in the class.
     """
     cls = type(config)
     if isinstance(config, dict):

@@ -94,7 +94,7 @@ def pick(value: Any) -> str | None:
         ]
 
     The option is the ``_option_`` key of the mapping for the group, as
-    nematocyte passes it to pydantic and as ``nematocyte.to_dict`` writes it.
+    nematocyte passes it to pydantic and as ``nematocyte.run_config`` returns it.
     """
     if isinstance(value, Mapping):
         option = cast("Mapping[str, Any]", value).get(OPTION_KEY)

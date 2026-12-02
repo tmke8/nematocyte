@@ -52,7 +52,7 @@ Things to get right:
   `Annotated`, and the names are gone.
 - The union reaches pydantic as it is written. nematocyte hands over the node
   of a group as a mapping that holds the name of the selected option under
-  the key `_option_`, next to the fields, as `to_dict` writes it. `pick`
+  the key `_option_`, next to the fields, as `run_config()` returns it. `pick`
   returns that name, and the member ignores the key, so an option of a
   group of dataclasses cannot forbid unknown keys in its pydantic config
   (see [deserializer.md](deserializer.md#unknown-keys)).
@@ -209,8 +209,8 @@ has `decay: float = 0.99` and `every: int = 1`:
   sets both, in either order. `-m ema=null,_some_` sweeps over off and on.
 - **Nothing else changes for the node.** An interpolation that refers to a
   key under a subconfig that is off is an error, as for a key that has no
-  value ([interpolation.md](interpolation.md)). `nematocyte.to_dict` writes
-  `null` for it. `--help` and `--cfg` show it as `null`
+  value ([interpolation.md](interpolation.md)). `nematocyte.run_config()`
+  holds `null` for it. `--help` and `--cfg` show it as `null`
   ([helptext.md](helptext.md)).
 
 ### Rejected ideas
@@ -338,7 +338,7 @@ the same as without `None`.
   lists the options. It also says that `model=null` switches the group off.
 - **Nothing else changes for the node**, as for an optional subconfig. An
   interpolation that refers to a key under a group that is off is an error.
-  `nematocyte.to_dict` writes `null`, and `from_run_config` reads it back.
+  `nematocyte.run_config()` holds `null`, and `from_run_config` reads it back.
   `--help` shows `model=null` with the options, and `--cfg` shows
   `model: null` with "Selected: null" ([helptext.md](helptext.md)).
   `-m model=null,fcn,cnn` sweeps over the three. The validator checks the
@@ -500,7 +500,7 @@ apart by that key, which type checkers use to narrow the union:
 - The key is a `Literal` of one string, which is the option name and follows
   the rules for one. It cannot be `NotRequired`; `ReadOnly` is allowed.
 - In the built dict, `_option_` is the first key, as it is in the output of
-  `to_dict` for a dataclass option.
+  `run_config()` for a dataclass option.
 - A `Tag` is not used for a TypedDict; it is an error there. A union of two
   or more TypedDicts has pydantic's own `Discriminator("_option_")`, which
   reads the key; without it, the union is an error that names the field.

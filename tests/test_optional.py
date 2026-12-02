@@ -902,6 +902,12 @@ def test_to_dict_writes_null() -> None:
     assert data["on"] == {"decay": 0.8, "every": 1, "inner": {"size": 1}}
 
 
+def test_run_config_holds_null() -> None:
+    _, data = nematocyte.compose_with_dict(Config)
+    assert data["ema"] is None
+    assert data["on"] == {"decay": 0.8, "every": 1, "inner": {"size": 1}}
+
+
 def test_from_run_config_reads_null(tmp_path: Path) -> None:
     config_dir = configs(tmp_path, {"ema/two.yaml": "every: 2\n"})
     config = compose(config_dir, ("on=null", "ema=two"))
