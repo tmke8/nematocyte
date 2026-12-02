@@ -35,7 +35,7 @@ Output of `print` is not captured by either.
 
 The level of log messages is not part of the experiment; it is orthogonal
 to it, like the launcher or the output directory. So it is one of
-nematocyte's own settings ([cli.md](cli.md)):
+nematocyte's run settings ([cli.md](cli.md)):
 
 | Key | Values | Default |
 | --- | --- | --- |

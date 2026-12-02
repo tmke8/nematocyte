@@ -80,7 +80,7 @@ class Small:
 
 
 def user_part(text: str) -> str:
-    """The help without nematocyte's own settings and the flags."""
+    """The help without nematocyte's run settings and the flags."""
     return text.split("\nrun:", maxsplit=1)[0]
 
 
@@ -170,7 +170,7 @@ def test_primary_configs_are_listed_with_their_docs(config_dir: Path) -> None:
         # The doc of the config a file extends is not its own.
         "  presets/debug_cnn",
     ]
-    # Before nematocyte's own settings, after the program's keys.
+    # Before nematocyte's run settings, after the program's keys.
     assert text.index("gpu=") < text.index("Primary configs") < text.index("run:")
 
 

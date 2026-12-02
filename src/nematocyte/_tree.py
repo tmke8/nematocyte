@@ -440,7 +440,7 @@ def node_from_json_tree(cls: type, tree: Mapping[Any, Any], *, source: str) -> N
 
 
 def root_fields(config_cls: type, settings_cls: type) -> dict[str, FieldInfo]:
-    """The fields of the root: the user's config, and nematocyte's own settings."""
+    """The fields of the root: the user's config, and nematocyte's run settings."""
     fields = dict(class_fields(config_cls))
     fields[RESERVED_KEY] = FieldInfo(
         name=RESERVED_KEY,
@@ -453,7 +453,7 @@ def root_fields(config_cls: type, settings_cls: type) -> dict[str, FieldInfo]:
 
 
 def make_root(config_cls: type, settings_cls: type) -> Node:
-    """The root of the tree: the user's config, and nematocyte's own settings."""
+    """The root of the tree: the user's config, and nematocyte's run settings."""
     return Node(config_cls, (), fields=root_fields(config_cls, settings_cls))
 
 

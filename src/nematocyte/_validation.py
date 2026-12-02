@@ -193,7 +193,7 @@ def _check_tree(
         warn=not selections,
     )
     # As for --cfg, `${nematocyte:...}` gets job 0 of a single run and a
-    # stand-in directory, which is not created. nematocyte's own settings are
+    # stand-in directory, which is not created. nematocyte's run settings are
     # always built: their classes are its own.
     settings = check_stand_in(
         root, datetime.now(), arguments.check, flat=arguments.flat

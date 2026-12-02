@@ -64,7 +64,7 @@ The kind follows from where the file is ([composition.md](composition.md)).
 - **A preset for a plain subconfig** (`configs/opt/weight_decay_adamw.yaml`)
   is selected for its field.
 - **Files under `configs/run/`**, the launcher and sweeper configs,
-  are checked the same way against nematocyte's own schema.
+  are checked the same way against the schema of nematocyte's run settings.
 
 A file in the directory of an option of a group
 (`configs/dm/celeba/male_blond.yaml`) is a named config for the group, with

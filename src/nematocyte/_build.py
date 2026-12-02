@@ -257,7 +257,7 @@ def build(node: Node, *, skip: str | None = None) -> object:
 
 
 def build_settings(root: Node) -> Settings:
-    """Build nematocyte's own settings, from the root of a composed tree."""
+    """Build nematocyte's run settings, from the root of a composed tree."""
     settings = build(root.children[RESERVED_KEY])
     assert isinstance(settings, Settings)
     return settings

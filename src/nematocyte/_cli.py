@@ -185,9 +185,9 @@ def _multirun(
     for override in sweeps:
         if override.key[0] == RESERVED_KEY:
             raise ConfigError(
-                f"Error in {override.text!r}:\nnematocyte's own settings cannot be swept."
+                f"Error in {override.text!r}:\nnematocyte's run settings cannot be swept."
             )
-    # nematocyte's own settings are the same for every job. They are read
+    # nematocyte's run settings are the same for every job. They are read
     # from the primary config, the added configs, and the overrides under the
     # reserved key.
     own = [override for override in fixed if override.key[0] == RESERVED_KEY]

@@ -482,7 +482,7 @@ With the field's type as the source:
 - `wandb=foo` is read as a selection, and the error can say that `wandb` has
   no config called `foo`.
 
-### nematocyte's own settings under the key `run`
+### nematocyte's run settings under the key `run`
 
 Launcher and sweeper settings live under the reserved top-level key
 `run`, next to the user's config. Hydra does the same with the key
@@ -502,9 +502,17 @@ The output directory is set under the same key, as `run.output_dir`
 and `run.job_subdir` ([outputs.md](outputs.md)), and so is the level of log messages, as
 `run.log` ([logging.md](logging.md)).
 
+The key `run` holds only the settings for one run or multirun. The rest
+of what Hydra keeps under `hydra` is elsewhere: what nematocyte has worked
+out about the current job, such as its number and directory, comes from
+the `nematocyte` resolver, `${nematocyte:job.*}`, and cannot be set
+([interpolation.md](interpolation.md#the-nematocyte-resolver)); settings
+that the program fixes for every run are in `nematocyte.Options`
+([api.md](api.md#options-of-the-entry-point)).
+
 The settings can refer to the user's config, and to each other, but the
 user's config cannot refer to the settings, as in Hydra
-([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-own-settings)).
+([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-run-settings)).
 
 ### No slash in keys
 
@@ -559,7 +567,7 @@ explicitly what happens anyway: one job, which a program with
 `--cfg` is taken from Hydra, with its required argument:
 
 - `--cfg job` prints the user's config, without the `run` key.
-- `--cfg all` prints the user's config and nematocyte's own settings.
+- `--cfg all` prints the user's config and nematocyte's run settings.
 
 The output is the whole config: the values from files and overrides, and the
 defaults of the dataclasses for everything else.

@@ -50,7 +50,7 @@ Experiments on Python 3.15 and 3.14, with throwaway scripts.
 
 Every one of these is optional. A field without a doc is shown without one.
 
-nematocyte's own settings under the reserved key are dataclasses too, so the
+nematocyte's run settings under the reserved key are dataclasses too, so the
 launcher and sweeper settings get help text the same way.
 
 ## Things to handle
@@ -143,7 +143,7 @@ the docs as comments.
   ([below](#docs-of-config-files)). The configs in the directory of an
   option are among them, as `celeba/male_blond`. The presets of a plain
   subconfig are listed the same way, under `Presets:`.
-- `--help` also shows nematocyte's own settings (`run`) and the flags (with
+- `--help` also shows nematocyte's run settings (`run`) and the flags (with
   `+NAME`, `+KEY=VALUE` and `~KEY`), after the
   program's keys, as a block of their own, so that their keys do not widen
   the left column. The left column is at most 40 characters wide, and the
@@ -232,7 +232,7 @@ num_hidden: 0
 
 - `--help` also lists the primary configs, which `--config-name` and `+NAME`
   take, with their docs, in a block of their own after the program's keys
-  and before nematocyte's own settings:
+  and before nematocyte's run settings:
 
   ```text
   Primary configs, for --config-name NAME or +NAME:

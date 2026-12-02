@@ -178,18 +178,18 @@ class _Resolver:
     def _check_reference_to_settings(
         self, path: tuple[str, ...], expression: str
     ) -> None:
-        """Only nematocyte's own settings can refer to them."""
+        """Only nematocyte's run settings can refer to them."""
         referrer = self.active[-1][3]
         if referrer[:1] != (RESERVED_KEY,):
             raise ConfigError(
-                f"{expression} refers to nematocyte's own settings, which only "
+                f"{expression} refers to nematocyte's run settings, which only "
                 "the settings themselves can refer to, not the config. "
                 + _instead_of_setting(path)
             )
         if path == _JOB_SUBDIR:
             raise ConfigError(
                 f"{expression} cannot be used in {format_path(referrer)!r}: "
-                "nematocyte's own settings are resolved once, before any job "
+                "nematocyte's run settings are resolved once, before any job "
                 "exists, and the name of a job's directory is resolved for "
                 "each job."
             )
@@ -206,13 +206,13 @@ class _Resolver:
             if name == "job.log_level":
                 raise ConfigError(
                     f"{expression} cannot be used in "
-                    f"{format_path(outermost)!r}, one of nematocyte's own "
+                    f"{format_path(outermost)!r}, one of nematocyte's run "
                     "settings. Refer to the setting itself, ${run.log}."
                 )
             if outermost != _JOB_SUBDIR:
                 raise ConfigError(
                     f"{expression} cannot be used in "
-                    f"{format_path(outermost)!r}: nematocyte's own settings "
+                    f"{format_path(outermost)!r}: nematocyte's run settings "
                     "are resolved once, before any job exists, and "
                     f"{expression} is a value of each job. Only "
                     "'run.job_subdir' can use ${nematocyte:job.num}."
@@ -354,7 +354,7 @@ def resolve(
     This runs after all files are merged and all overrides are applied, and
     before any value is validated. With `only`, just the values under that
     node are resolved, and the values that they refer to. With
-    `settings=False`, as in `compose`, nematocyte's own settings are left
+    `settings=False`, as in `compose`, nematocyte's run settings are left
     as they are: the config cannot refer to them, so it does not need them.
 
     `job` is what `${nematocyte:...}` refers to. Without it, as in
@@ -369,7 +369,7 @@ def resolve(
 
 
 def _take_setting_defaults(root: Node) -> None:
-    """Put the defaults of nematocyte's own settings that have `${` into the tree.
+    """Put the defaults of nematocyte's run settings that have `${` into the tree.
 
     The defaults of the program's classes are not resolved, but these are,
     so that a setting such as `run.output_dir` is the directory that

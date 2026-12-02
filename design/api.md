@@ -52,7 +52,7 @@ def main(config: Config) -> None: ...
 ```
 
 `options` takes how the program wants nematocyte to behave, as opposed to
-the settings under the key `nematocyte`, which a user of the program sets
+nematocyte's run settings under the key `run`, which a user of the program sets
 in a config file or on the command line ([cli.md](cli.md)). It plays the
 part of pydantic's `ConfigDict`.
 
@@ -227,7 +227,7 @@ has been written yet.
 - It is typed as `dict[str, JSONValue]`, which says just that. A nested
   value has to be narrowed before it is used, or the result cast to
   `dict[str, Any]`.
-- nematocyte's own settings, the key `run`, are not part of it.
+- nematocyte's run settings, the key `run`, are not part of it.
 - It returns a new copy on every call, which can be changed freely. Changing
   it changes neither the config of the job nor `config.json`, even if the
   file is written later.

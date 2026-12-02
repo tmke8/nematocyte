@@ -321,7 +321,7 @@ def compose_settings(
     overrides: Sequence[str] = (),
     config_name: str | None = None,
 ) -> Settings:
-    """nematocyte's own settings for the test config."""
+    """nematocyte's run settings for the test config."""
     root = compose_tree(Config, config_dir, overrides, config_name)
     resolve(root, datetime(2026, 11, 16, 16, 49, 10))
     settings = build(root.children["run"])

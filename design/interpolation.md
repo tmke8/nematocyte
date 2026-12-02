@@ -33,9 +33,9 @@ against the type of the field it lands in, like any other value.
 `hydra-example` only uses the `now` resolver. Validation relies on this: a
 named config is checked in the whole tree because it may refer to a value
 outside its own node ([validation.md](validation.md)). The one exception
-is nematocyte's own settings ([below](#the-config-cannot-refer-to-nematocytes-own-settings)).
+is nematocyte's run settings ([below](#the-config-cannot-refer-to-nematocytes-run-settings)).
 
-### The config cannot refer to nematocyte's own settings
+### The config cannot refer to nematocyte's run settings
 
 A reference into the reserved key `run` is only allowed from
 other `run` settings, as in Hydra, where `${hydra.run.dir}` is an
@@ -45,7 +45,7 @@ error in the program's config but works in Hydra's own:
 | --- | --- | --- |
 | The config | The config | Works |
 | A setting | The config | Works: `run.output_dir: runs/${wandb.group}` |
-| A setting | Another setting | Works: `submitit_folder: ${run.output_dir}/slurm`, also with the default of `run.output_dir` ([below](#the-defaults-of-nematocytes-own-settings-are-resolved)) |
+| A setting | Another setting | Works: `submitit_folder: ${run.output_dir}/slurm`, also with the default of `run.output_dir` ([below](#the-defaults-of-nematocytes-run-settings-are-resolved)) |
 | The config | A setting | Error, which names the key, the file, and what to use instead |
 
 The error is the same in a run, in `nematocyte.compose(...)`, for `--cfg`
@@ -68,16 +68,16 @@ config can use instead:
 | `${run.log}` | `${nematocyte:job.log_level}`, the level of `logging` |
 | Any other setting, such as `${run.launcher.cpus_per_task}` | The reference turned around: the value goes into the config, and the setting refers to it, `run.launcher.cpus_per_task: ${workers}` |
 
-A setting cannot refer to `run.job_subdir`: nematocyte's own
+A setting cannot refer to `run.job_subdir`: nematocyte's run
 settings are resolved once, before any job exists, and the name of a job's
 directory is resolved for each job ([below](#the-nematocyte-resolver)).
 `run.output_dir: runs/${run.job_subdir}` would ask for one
 directory of the program start that is named after each of the jobs in
 it.
 
-### The defaults of nematocyte's own settings (`run`) are resolved
+### The defaults of nematocyte's run settings are resolved
 
-A default of one of nematocyte's own settings, under the reserved key
+A default of one of nematocyte's run settings, under the reserved key
 `run`, that has an interpolation is resolved like a value that was
 set. This is what makes the default of `run.output_dir`,
 `outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}`, a default of the field:
@@ -140,7 +140,7 @@ Where they can be used:
 | --- | --- |
 | A value of the config, in a run | The values of the job |
 | `run.job_subdir` | `${nematocyte:job.num}` only; `${nematocyte:job.dir}` is built from it, so it is an error ([outputs.md](outputs.md#two-settings)) |
-| Any other of nematocyte's own settings, such as `run.output_dir`, also through a reference to a value that uses them | Error: those settings are resolved once, before any job exists, to create the directory of the program start and to start the jobs. For `${nematocyte:job.log_level}`, the error points to the setting itself, `${run.log}` |
+| Any other of nematocyte's run settings, such as `run.output_dir`, also through a reference to a value that uses them | Error: those settings are resolved once, before any job exists, to create the directory of the program start and to start the jobs. For `${nematocyte:job.log_level}`, the error points to the setting itself, `${run.log}` |
 | `nematocyte.compose(...)` | Error, which names the key and the file, as `nematocyte.job()` is an error outside a run. The value can be overridden |
 | `--cfg`, and `validate_configs` | Stand-ins: job `0`, and the directory that the run would get, without the number that keeps a directory from being shared. Nothing is created. The log level is that of the setting |
 
@@ -194,8 +194,8 @@ formatted into text ([outputs.md](outputs.md#two-settings)).
 ### Interpolation strings as dataclass defaults
 
 `name: str = "${seed}"` is not resolved. Interpolation is a pass over the raw
-tree, and a dataclass default is not in it. nematocyte's own settings are the
-exception ([above](#the-defaults-of-nematocytes-own-settings-are-resolved)).
+tree, and a dataclass default is not in it. nematocyte's run settings are the
+exception ([above](#the-defaults-of-nematocytes-run-settings-are-resolved)).
 
 Supporting this would mean filling the raw tree with the defaults before
 resolving, and it only type-checks for `str` fields. Until then, the value can
@@ -229,4 +229,4 @@ value without a run, and `${run.output_dir}` has one that is only
 misleading in a run as well; an error only in `compose` would make a test
 compose less than the program runs. The settings that the config needs are
 reached by turning the reference around, or through the resolver
-([above](#the-config-cannot-refer-to-nematocytes-own-settings)).
+([above](#the-config-cannot-refer-to-nematocytes-run-settings)).

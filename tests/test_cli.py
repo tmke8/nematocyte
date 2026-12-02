@@ -144,7 +144,7 @@ def test_sweep_without_multirun_is_an_error() -> None:
         nematocyte.compose(Config, overrides=["model=fcn,cnn"])
 
 
-# -- nematocyte's own settings ---------------------------------------------------
+# -- nematocyte's run settings ---------------------------------------------------
 
 
 def test_launcher_value(config_dir: Path) -> None:

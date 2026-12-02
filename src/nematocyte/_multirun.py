@@ -100,7 +100,7 @@ def check_params(params: dict[KeyPath, Any], config_cls: type, where: str) -> No
         if path[0] == RESERVED_KEY:
             raise ConfigError(
                 f"{where}: the key {key!r} under 'params' is one of "
-                "nematocyte's own settings, which cannot be swept."
+                "nematocyte's run settings, which cannot be swept."
             )
         if not schema_has_key(config_cls, path):
             raise ConfigError(
@@ -204,7 +204,7 @@ class Multirun:
 
 
 def job_label(job: Job) -> str:
-    """The overrides of a job, without nematocyte's own settings."""
+    """The overrides of a job, without nematocyte's run settings."""
     shown = [o for o in job.overrides if not o.startswith(f"{RESERVED_KEY}.")]
     return " ".join(shown)
 

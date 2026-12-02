@@ -199,7 +199,7 @@ def ignore_job_subdir(root: Node) -> None:
 
 
 def resolve_settings(root: Node, now: datetime) -> Settings:
-    """Resolve and build nematocyte's own settings, and nothing else.
+    """Resolve and build nematocyte's run settings, and nothing else.
 
     No job is known here, so `run.job_subdir` is left for the job, and
     `${nematocyte:...}` in the other settings is an error.
@@ -236,7 +236,7 @@ def check_stand_in(
 
     For `--cfg` and the validator: `${nematocyte:...}` gets job 0, and a
     stand-in for the directory of the program start, which is not created.
-    Return nematocyte's own settings.
+    Return nematocyte's run settings.
     """
     if flat:
         ignore_job_subdir(root)

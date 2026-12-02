@@ -235,7 +235,7 @@ def test_interpolation_in_a_dataclass_default_is_not_resolved() -> None:
 
 
 def test_setting_refers_to_the_default_of_another_setting() -> None:
-    # The defaults of nematocyte's own settings are resolved, unlike the
+    # The defaults of nematocyte's run settings are resolved, unlike the
     # defaults of the program's classes, so another setting can use them.
     at = datetime(2026, 11, 16, 16, 49, 10)
     root = compose_tree(
@@ -289,7 +289,7 @@ def test_config_cannot_refer_to_settings(
     assert "wandb.name" in message
     assert "my_run.yaml" in message
     assert reference.partition("}")[0] + "}" in message
-    assert "nematocyte's own settings" in message
+    assert "nematocyte's run settings" in message
     assert hint in message
 
 

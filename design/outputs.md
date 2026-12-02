@@ -114,7 +114,7 @@ layout of a single run instead, without the `0/`
 Every run creates its directory, whether or not the program writes into it,
 as in Hydra:
 
-- The directory of the program start is created once nematocyte's own
+- The directory of the program start is created once nematocyte's run
   settings are known, and before the config of a job is resolved, since
   `${nematocyte:job.dir}` needs its name.
 - The directory of a job is created when the job starts, before the
@@ -137,13 +137,13 @@ every way of asking for the directory a special case, such as
 `run.output_dir` is the directory of the program start. Its default
 is `outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}`, written on the field, which
 `--help` and `--cfg all` show as it is written. The default is resolved like
-a value that was set, as every default of nematocyte's own settings is
-([interpolation.md](interpolation.md#the-defaults-of-nematocytes-own-settings-are-resolved)),
+a value that was set, as every default of nematocyte's run settings is
+([interpolation.md](interpolation.md#the-defaults-of-nematocytes-run-settings-are-resolved)),
 so another setting that refers to it, such as
 `submitit_folder: ${run.output_dir}/slurm`, gets the directory that
 the setting asks for, also when it is not set. The config itself cannot
 refer to the settings, and uses `${nematocyte:job.dir}`
-([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-own-settings)).
+([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-run-settings)).
 The field is typed `Path`. It can be set like any other
 value, with interpolations:
 
@@ -473,7 +473,7 @@ would need `${run.job_subdir}` as well, and is still not the
 directory of a single run with `flat_single_run`. `${nematocyte:job.dir}`
 gives the directory as it was created. A reference from the config to the
 settings is an error
-([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-own-settings)),
+([interpolation.md](interpolation.md#the-config-cannot-refer-to-nematocytes-run-settings)),
 and the error points to `${nematocyte:job.dir}`.
 
 ### Composing again in the processes for more GPUs, with the directory pinned

@@ -551,7 +551,7 @@ The test that validates every config file (`tests/test_configs.py` in
 `hydra-example`) no longer has to be told which directories hold primary
 configs.
 
-The same applies to nematocyte's own settings under the reserved key:
+The same applies to nematocyte's run settings under the reserved key:
 `configs/run/launcher/` holds named launcher configs.
 
 ### A directory named after a field holds no primary configs
@@ -812,5 +812,5 @@ Python version. Reading config files does not need to be fast (see above).
   file. A `_doc_` below the top level is an error that says it belongs at
   the top. A file does not take the `_doc_` of the config it extends with
   `_self_`.
-- `run=NAME` selects a preset for all of nematocyte's settings, from a
+- `run=NAME` selects a preset for all of nematocyte's run settings, from a
   file directly in `configs/run/`. This follows from the general rule.

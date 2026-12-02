@@ -555,7 +555,7 @@ says what it builds on. See [cli.md](design/cli.md).
 
 ### No slash in keys, and `hydra` is `run`
 
-A selection is written with dots at every depth, and nematocyte's own
+A selection is written with dots at every depth, and nematocyte's run
 settings are under the key `run`:
 
 | Hydra | nematocyte |
@@ -567,6 +567,25 @@ settings are under the key `run`:
 
 In Hydra, `hydra.launcher=slurm_kyiv` silently sets the string; in
 nematocyte it is the selection. See [cli.md](design/cli.md).
+
+### What Hydra keeps under `hydra` is in three places
+
+Hydra keeps all of its settings, and what it knows about the job, under
+the key `hydra`. nematocyte splits them into three places:
+
+1. **The key `run`** holds the settings for one particular run or
+   multirun, which a user sets in a config file or on the command line:
+   the launcher, the sweeper, the output directory and the level of log
+   messages, such as `run.launcher=slurm_kyiv`.
+2. **The `nematocyte` resolver**, `${nematocyte:job.*}`, gives what
+   nematocyte has worked out about the current job, such as its number
+   and its directory. These are not settings, so they cannot be set. In
+   Python, `nematocyte.job()` gives the same values
+   ([below](#referring-to-the-run-in-the-config)).
+3. **`nematocyte.Options`**, given to `@nematocyte.main`, holds settings
+   that the program fixes for every run, because changing them for one run
+   makes no sense, such as `existing_output_dir="error"`
+   ([api.md](design/api.md#options-of-the-entry-point)).
 
 ### Less grammar
 
@@ -676,7 +695,7 @@ exception in any task makes the job fail. Hydra only looks at task 0, so an
 exception in another task is lost when task 0 succeeds. See
 [multirun.md](design/multirun.md).
 
-### nematocyte's settings cannot be swept
+### nematocyte's run settings cannot be swept
 
 `run.launcher=a,b` is an error. See
 [multirun.md](design/multirun.md).
@@ -737,7 +756,7 @@ In Hydra, `${hydra:...}` reads any of Hydra's settings in a run, such as
 `${hydra:launcher.cpus_per_task}`. The `nematocyte` resolver has only these
 three values. As in Hydra, where `${hydra.run.dir}` is an error in the
 program's config, `${run.output_dir}` or any other reference from the
-config to nematocyte's own settings is an error; the settings can refer to
+config to nematocyte's run settings is an error; the settings can refer to
 the config, and to each other. Turn such a reference around:
 `run.launcher.cpus_per_task: ${workers}`. Hydra composes a
 config that uses them with its compose API, and the error only comes when

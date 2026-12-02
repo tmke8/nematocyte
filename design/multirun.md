@@ -299,7 +299,7 @@ is in the launching process.
   the command line, with the last one varying fastest.
 - A value under `params` that is not a string (`seed: 1`) is a fixed value
   for every job.
-- nematocyte's own settings cannot be swept (`run.launcher=a,b`).
+- nematocyte's run settings cannot be swept (`run.launcher=a,b`).
 - A key inside a dict, given with `+` on the command line
   ([cli.md](cli.md#keyvalue-sets-a-key-inside-a-dict)), can be swept as any
   value: `-m +opt.kwargs.eps=1e-8,1e-6`, or an `interval(...)` for Optuna.

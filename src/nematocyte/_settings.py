@@ -1,4 +1,4 @@
-"""nematocyte's own settings, which live under the reserved key `run`."""
+"""nematocyte's run settings, which live under the reserved key `run`."""
 
 from dataclasses import dataclass, field
 import logging
@@ -204,7 +204,7 @@ LEVELS: dict[LogLevel, int] = {
 
 @dataclass(kw_only=True)
 class Settings:
-    """nematocyte's own settings."""
+    """nematocyte's run settings."""
 
     launcher: Annotated[
         Annotated[BasicLauncher, Tag("basic")]
