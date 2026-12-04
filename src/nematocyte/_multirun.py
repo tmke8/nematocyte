@@ -1,10 +1,15 @@
 """`--multirun`: sweepers turn the arguments into jobs, launchers run them."""
 
+from collections import deque
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 import itertools
+import multiprocessing
+from multiprocessing.connection import Connection, wait
+from multiprocessing.context import SpawnProcess
 from pathlib import Path
+import pickle
 import sys
 import traceback
 from typing import Any
@@ -36,6 +41,7 @@ from ._settings import (
     RandomSampler,
     Settings,
     SubmititSlurmLauncher,
+    SubprocessLauncher,
     TpeSampler,
 )
 from ._tree import Node, switched_off_message
@@ -197,6 +203,8 @@ class Multirun:
         launcher = self.settings.launcher
         if isinstance(launcher, SubmititSlurmLauncher):
             results = _launch_slurm(self, launcher, jobs)
+        elif isinstance(launcher, SubprocessLauncher):
+            results = _launch_subprocess(self, launcher, jobs)
         else:
             results = _launch_basic(self, jobs)
         self.results.extend(results)
@@ -227,10 +235,107 @@ def _launch_basic(run: Multirun, jobs: list[Job]) -> list[JobResult]:
 
 
 def run_remote_job(wrapper: Callable[..., Any], job: Job, start: StartDir) -> Any:
-    """What a SLURM job runs. Module-level, so that it can be pickled."""
+    """What a job in another process runs. Module-level, so that it can be pickled."""
     entry = vars(wrapper)[ENTRY_ATTRIBUTE]
     assert isinstance(entry, Entry)
     return run_job(entry, job, start)
+
+
+class _JobProcessError(Exception):
+    """A job failed in its own process. The message says how."""
+
+
+def _job_process(
+    connection: Connection, wrapper: Callable[..., Any], job: Job, start: StartDir
+) -> None:
+    """What the process of a job runs: it sends back the value or the error.
+
+    The error is sent as text: an exception would lose its traceback, and not
+    every exception can be pickled.
+    """
+    value: Any = None
+    error: str | None = None
+    try:
+        value = run_remote_job(wrapper, job, start)
+    except Exception:
+        error = f"The job failed in its process:\n{traceback.format_exc()}"
+    try:
+        connection.send((value, error))
+    except Exception as exc:
+        error = (
+            "The function returned, but its return value cannot be sent to the "
+            f"launching process: {exc}"
+        )
+        connection.send((None, error))
+
+
+def _job_process_result(
+    job: Job, process: SpawnProcess, receiver: Connection
+) -> JobResult:
+    """Wait for the end of the process, and return the result of its job."""
+    with receiver:
+        try:
+            value, error = receiver.recv()
+        except EOFError:
+            process.join()
+            value, error = (
+                None,
+                f"The process of the job ended with exit code {process.exitcode} "
+                "before the function returned.",
+            )
+        except Exception as exc:
+            value, error = (
+                None,
+                f"The return value of the function cannot be read: {exc}",
+            )
+    process.join()
+    if error is not None:
+        return JobResult(job, error=_JobProcessError(error))
+    return JobResult(job, value=value)
+
+
+def _launch_subprocess(
+    run: Multirun, launcher: SubprocessLauncher, jobs: list[Job]
+) -> list[JobResult]:
+    log(
+        f"Launching {len(jobs)} job{'s' if len(jobs) != 1 else ''} locally, "
+        f"each in its own process, at most {launcher.parallelism} at once"
+    )
+    # A new interpreter for each job, which inherits nothing but the
+    # environment; a forked one would share the state of this process.
+    context = multiprocessing.get_context("spawn")
+    results: dict[int, JobResult] = {}
+    waiting = deque(jobs)
+    running: dict[Connection, tuple[Job, SpawnProcess]] = {}
+    while waiting or running:
+        while waiting and len(running) < launcher.parallelism:
+            job = waiting.popleft()
+            log(f"       #{job.number} : {job_label(job)}")
+            receiver, sender = context.Pipe(duplex=False)
+            # Not a daemon, which could not start processes of its own, such
+            # as the workers of a data loader.
+            process = context.Process(
+                target=_job_process,
+                args=(sender, run.wrapper, job, run.start),
+                daemon=False,
+            )
+            try:
+                process.start()
+            except pickle.PicklingError as exc:
+                raise ConfigError(
+                    "The launcher 'subprocess' needs a decorated function that "
+                    "another process can import by its name, at the top level "
+                    f"of a module: {exc}"
+                ) from exc
+            # With the only other copy in the process of the job, the end of
+            # that process is the end of the connection.
+            sender.close()
+            running[receiver] = (job, process)
+        ready = wait(list(running))
+        for receiver in [receiver for receiver in running if receiver in ready]:
+            job, process = running.pop(receiver)
+            results[job.number] = _job_process_result(job, process, receiver)
+    return [results[job.number] for job in jobs]
 
 
 def slurm_parameters(launcher: SubmititSlurmLauncher, program: str) -> dict[str, Any]:

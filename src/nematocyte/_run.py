@@ -258,7 +258,11 @@ def _entry_name(entry: Entry) -> str:
     """The module and the name of the decorated function, as `job.json` has it."""
     function = entry.function
     name = getattr(function, "__qualname__", type(function).__qualname__)
-    return f"{function.__module__}:{name}"
+    module = function.__module__
+    if module == "__mp_main__":
+        # What `multiprocessing` calls the main module in a process it spawned.
+        module = "__main__"
+    return f"{module}:{name}"
 
 
 def _create_job_dir(entry: Entry, job: Job, start: StartDir) -> Path:
