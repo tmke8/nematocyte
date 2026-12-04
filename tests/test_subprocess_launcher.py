@@ -104,7 +104,7 @@ def main(config: Config):
     if config.what == "orphan":
         # A forked worker that outlives the job and has all its pipes.
         if os.fork() == 0:
-            time.sleep(20)
+            time.sleep(60)
             os._exit(0)
         os.kill(os.getpid(), signal.SIGKILL)
     if config.what == "linger" and config.x == 0:
@@ -221,16 +221,22 @@ def test_return_value_that_multiprocessing_does_not_send(project: Path) -> None:
 def test_killed_job_with_a_forked_worker_does_not_hold_up_the_others(
     project: Path,
 ) -> None:
-    before = time.monotonic()
-    # The output is not captured, since the workers would keep the pipes open.
-    code = subprocess.call(
-        [*command("what=orphan,ok"), "run.output_dir=out"],
-        cwd=project,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    assert code == 1
-    assert time.monotonic() - before < 15
+    log = project / "stderr.txt"
+    with (
+        log.open("w") as stderr,
+        subprocess.Popen(
+            [*command("what=orphan,ok"), "run.output_dir=out"],
+            cwd=project,
+            start_new_session=True,
+            stderr=stderr,
+        ) as process,
+    ):
+        try:
+            # Not the end of the launching process: before Python 3.14.5, the
+            # interpreter waits for the worker when it exits.
+            wait_until(lambda: "1 of 2 jobs failed: #0" in log.read_text())
+        finally:
+            os.killpg(process.pid, signal.SIGKILL)
     assert seen(project, 1)["leaked"] is None
 
 

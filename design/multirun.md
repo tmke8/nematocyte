@@ -247,6 +247,9 @@ variables, no process group of `torch.distributed`, no memory on the GPU.
 - **A process that ends before the function returns** is a failed job: it
   was killed, or the function called `sys.exit()`, even with the code 0. The
   other jobs still run, also when processes that the job started are left.
+  Before Python 3.14.5, the launching process itself only exits once processes
+  that such a job forked have ended (gh-146313 in CPython). By then every job
+  has run, and the failures are printed.
 - **A job is over when its process has ended**, not when the function returns,
   so the next job finds the GPU free. With a `parallelism` above 1, a job that
   is slow to end holds up no other.
