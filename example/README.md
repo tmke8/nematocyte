@@ -134,8 +134,9 @@ Primary configs, for --config-name NAME or +NAME:
 run:                                    nematocyte's run settings.
 
 run.launcher=basic                      How the jobs of a multirun are run.
-                                        * basic    Runs the jobs one after another, in the process that was started.
-                                          slurm    Submits the jobs to a SLURM cluster as one job array, through submitit.
+                                        * basic        Runs the jobs one after another, in the process that was started.
+                                          subprocess   Runs each job in a process of its own, on this machine.
+                                          slurm        Submits the jobs to a SLURM cluster as one job array, through submitit.
                                         From files:
                                           slurm/dipc   One A100 GPU on the DIPC cluster, for up to 10 hours.
                                           slurm/kyiv   One GPU on the kyiv partition.
@@ -389,6 +390,8 @@ By default, nematocyte simply runs the code with the different config values seq
 ```bash
 python main.py --multirun seed=42,43 run.launcher=slurm/kyiv
 ```
+
+If you don't have a SLURM cluster, but the jobs get in each other's way when they run in the same process, set `run.launcher=subprocess`. It runs each job in a process of its own, one after another. This is needed, for example, when you train on several GPUs with PyTorch Lightning's `strategy="ddp"`.
 
 You are not limited to iterating over just one parameter. You can also iterate over multiple parameters. For example, to run the code with seeds 42 and 43 and `model.num_hidden` set to 1, 2 and 3, you can do:
 ```bash

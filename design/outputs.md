@@ -433,6 +433,12 @@ rank 0. They do not compose a config of their own:
   directory of the job and writes the missing files of `.nematocyte/`. The
   files have the same content in every task, and are written atomically, so
   it does not matter which task writes them.
+- **The launcher `subprocess`.** Each job is a process that `multiprocessing`
+  spawned, in which Lightning starts the further ranks as it does in a single
+  run, with the command line of the program, and they attach to the job. The
+  main module is called `__mp_main__` in the process of the job, and
+  `__main__` in those of the further ranks; `entry` in `job.json` has
+  `__main__` for both.
 - **`torch.multiprocessing.spawn`, and Lightning's `strategy="ddp_spawn"`.**
   The processes do not run the entry point; they unpickle a function and
   call it. `nematocyte.job()` and the other functions are an error in
