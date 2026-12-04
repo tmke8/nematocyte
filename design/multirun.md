@@ -240,13 +240,20 @@ variables, no process group of `torch.distributed`, no memory on the GPU.
   again, so the call of the entry point has to be under
   `if __name__ == "__main__":`, and the decorated function has to be at the
   top level of a module. Otherwise it is an error.
-- **The return value is pickled**, to be sent to the launching process. A job
-  whose return value cannot be pickled counts as failed.
+- **The return value is pickled**, to be sent to the launching process in a
+  temporary file. A job whose return value cannot be pickled counts as failed.
+  It is the pickling of `pickle`, not that of `multiprocessing`, which sends
+  the tensors of PyTorch through shared memory that ends with the job.
 - **A process that ends before the function returns** is a failed job: it
   was killed, or the function called `sys.exit()`, even with the code 0. The
-  other jobs still run.
+  other jobs still run, also when processes that the job started are left.
+- **A job is over when its process has ended**, not when the function returns,
+  so the next job finds the GPU free. With a `parallelism` above 1, a job that
+  is slow to end holds up no other.
 - **Ctrl-C** reaches the running jobs as well, since the terminal sends it to
   all of them. No further job is started.
+- **If the launching process is killed**, each running job gets a `SIGTERM`,
+  so that it does not stay on the GPU.
 - **GPUs are not distributed among the jobs.** With a `parallelism` above 1,
   all the jobs that run at once see the same ones.
 

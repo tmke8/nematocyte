@@ -6,11 +6,15 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import itertools
 import multiprocessing
-from multiprocessing.connection import Connection, wait
 from multiprocessing.context import SpawnProcess
+import os
 from pathlib import Path
 import pickle
+import signal
 import sys
+import tempfile
+import threading
+import time
 import traceback
 from typing import Any
 
@@ -245,14 +249,23 @@ class _JobProcessError(Exception):
     """A job failed in its own process. The message says how."""
 
 
-def _job_process(
-    connection: Connection, wrapper: Callable[..., Any], job: Job, start: StartDir
-) -> None:
-    """What the process of a job runs: it sends back the value or the error.
+def _end_with_launching_process() -> None:
+    """Ask this process to stop, as `kill` does, once the launching process is gone."""
+    parent = multiprocessing.parent_process()
+    assert parent is not None
+    parent.join()
+    os.kill(os.getpid(), signal.SIGTERM)
 
-    The error is sent as text: an exception would lose its traceback, and not
-    every exception can be pickled.
+
+def _job_process(
+    result: Path, wrapper: Callable[..., Any], job: Job, start: StartDir
+) -> None:
+    """What the process of a job runs: it writes the value or the error to `result`.
+
+    The error is written as text: an exception would lose its traceback, and
+    not every exception can be pickled.
     """
+    threading.Thread(target=_end_with_launching_process, daemon=True).start()
     value: Any = None
     error: str | None = None
     try:
@@ -260,38 +273,37 @@ def _job_process(
     except Exception:
         error = f"The job failed in its process:\n{traceback.format_exc()}"
     try:
-        connection.send((value, error))
+        content = pickle.dumps((value, error))
     except Exception as exc:
         error = (
             "The function returned, but its return value cannot be sent to the "
             f"launching process: {exc}"
         )
-        connection.send((None, error))
+        content = pickle.dumps((None, error))
+    result.write_bytes(content)
 
 
-def _job_process_result(
-    job: Job, process: SpawnProcess, receiver: Connection
-) -> JobResult:
-    """Wait for the end of the process, and return the result of its job."""
-    with receiver:
-        try:
-            value, error = receiver.recv()
-        except EOFError:
-            process.join()
-            value, error = (
-                None,
-                f"The process of the job ended with exit code {process.exitcode} "
-                "before the function returned.",
-            )
-        except Exception as exc:
-            value, error = (
-                None,
-                f"The return value of the function cannot be read: {exc}",
-            )
-    process.join()
+def _job_process_result(job: Job, process: SpawnProcess, result: Path) -> JobResult:
+    """The result of a job whose process has ended."""
+    try:
+        value, error = pickle.loads(result.read_bytes())
+    except FileNotFoundError:
+        value, error = (
+            None,
+            f"The process of the job ended with exit code {process.exitcode} "
+            "before the function returned.",
+        )
+    except Exception as exc:
+        value, error = (
+            None,
+            f"The return value of the function cannot be read: {exc}",
+        )
     if error is not None:
         return JobResult(job, error=_JobProcessError(error))
     return JobResult(job, value=value)
+
+
+_POLL_SECONDS = 0.1
 
 
 def _launch_subprocess(
@@ -306,36 +318,55 @@ def _launch_subprocess(
     context = multiprocessing.get_context("spawn")
     results: dict[int, JobResult] = {}
     waiting = deque(jobs)
-    running: dict[Connection, tuple[Job, SpawnProcess]] = {}
-    while waiting or running:
-        while waiting and len(running) < launcher.parallelism:
-            job = waiting.popleft()
-            log(f"       #{job.number} : {job_label(job)}")
-            receiver, sender = context.Pipe(duplex=False)
-            # Not a daemon, which could not start processes of its own, such
-            # as the workers of a data loader.
-            process = context.Process(
-                target=_job_process,
-                args=(sender, run.wrapper, job, run.start),
-                daemon=False,
-            )
-            try:
-                process.start()
-            except pickle.PicklingError as exc:
-                raise ConfigError(
-                    "The launcher 'subprocess' needs a decorated function that "
-                    "another process can import by its name, at the top level "
-                    f"of a module: {exc}"
-                ) from exc
-            # With the only other copy in the process of the job, the end of
-            # that process is the end of the connection.
-            sender.close()
-            running[receiver] = (job, process)
-        ready = wait(list(running))
-        for receiver in [receiver for receiver in running if receiver in ready]:
-            job, process = running.pop(receiver)
-            results[job.number] = _job_process_result(job, process, receiver)
+    running: dict[SpawnProcess, Job] = {}
+    with tempfile.TemporaryDirectory(prefix="nematocyte-") as directory:
+        try:
+            while waiting or running:
+                while waiting and len(running) < launcher.parallelism:
+                    job = waiting.popleft()
+                    log(f"       #{job.number} : {job_label(job)}")
+                    # Not a daemon, which could not start processes of its
+                    # own, such as the workers of a data loader.
+                    process = context.Process(
+                        target=_job_process,
+                        args=(
+                            _result_file(directory, job),
+                            run.wrapper,
+                            job,
+                            run.start,
+                        ),
+                        daemon=False,
+                    )
+                    _start(process)
+                    running[process] = job
+                # The exit code is polled. A pipe, such as `process.sentinel`,
+                # stays open as long as any process that the job forked.
+                time.sleep(_POLL_SECONDS)
+                for process in [p for p in running if p.exitcode is not None]:
+                    job = running.pop(process)
+                    results[job.number] = _job_process_result(
+                        job, process, _result_file(directory, job)
+                    )
+        finally:
+            # After Ctrl-C, the jobs may still be shutting down.
+            for process in running:
+                process.join()
     return [results[job.number] for job in jobs]
+
+
+def _result_file(directory: str, job: Job) -> Path:
+    return Path(directory) / f"{job.number}.pickle"
+
+
+def _start(process: SpawnProcess) -> None:
+    try:
+        process.start()
+    except pickle.PicklingError as exc:
+        raise ConfigError(
+            "The launcher 'subprocess' needs a decorated function that "
+            "another process can import by its name, at the top level "
+            f"of a module: {exc}"
+        ) from exc
 
 
 def slurm_parameters(launcher: SubmititSlurmLauncher, program: str) -> dict[str, Any]:

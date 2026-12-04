@@ -1,5 +1,6 @@
 """The `subprocess` launcher (`design/multirun.md`), with real processes."""
 
+from collections.abc import Callable
 import json
 import os
 from pathlib import Path
@@ -19,13 +20,27 @@ SCRIPT = """
 from dataclasses import dataclass
 import json
 import multiprocessing
+from multiprocessing.reduction import ForkingPickler
 import os
 from pathlib import Path
 import signal
 import sys
+import threading
 import time
 
 import nematocyte
+
+
+class Tensor(float):
+    pass
+
+
+def refuse(tensor):
+    raise RuntimeError("refusing to share a tensor")
+
+
+# As PyTorch does, whose tensors `multiprocessing` sends through shared memory.
+ForkingPickler.register(Tensor, refuse)
 
 
 class OddError(Exception):
@@ -84,6 +99,18 @@ def main(config: Config):
         return OddValue()
     if config.what == "result":
         return Result(1.0)
+    if config.what == "tensor":
+        return Tensor(0.0)
+    if config.what == "orphan":
+        # A forked worker that outlives the job and has all its pipes.
+        if os.fork() == 0:
+            time.sleep(20)
+            os._exit(0)
+        os.kill(os.getpid(), signal.SIGKILL)
+    if config.what == "linger" and config.x == 0:
+        # Returns at once, but its process only ends after the last job ran.
+        last = directory.parent / "2" / "seen.json"
+        threading.Thread(target=wait_for, args=(last,)).start()
     if config.what == "pool":
         with multiprocessing.get_context("spawn").Pool(1) as pool:
             seen["pool"] = pool.map(double, [1, 2])
@@ -184,6 +211,71 @@ def test_optuna_gets_the_return_value(project: Path) -> None:
     assert "Best value: 0.0" in done.stderr
 
 
+def test_return_value_that_multiprocessing_does_not_send(project: Path) -> None:
+    args = ["run.sweeper=optuna", "run.sweeper.n_trials=1"]
+    done = launch(project, "what=tensor", "x=choice(1,1)", *args)
+    assert done.returncode == 0, done.stderr
+    assert "Best value: 0.0" in done.stderr
+
+
+def test_killed_job_with_a_forked_worker_does_not_hold_up_the_others(
+    project: Path,
+) -> None:
+    before = time.monotonic()
+    # The output is not captured, since the workers would keep the pipes open.
+    code = subprocess.call(
+        [*command("what=orphan,ok"), "run.output_dir=out"],
+        cwd=project,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    assert code == 1
+    assert time.monotonic() - before < 15
+    assert seen(project, 1)["leaked"] is None
+
+
+def test_job_that_is_slow_to_exit_does_not_hold_up_the_others(project: Path) -> None:
+    done = launch(project, "what=linger", "x=0,1,2", "run.launcher.parallelism=2")
+    assert done.returncode == 0, done.stderr
+    assert "did not appear" not in done.stderr
+
+
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGKILL])
+def test_job_ends_when_the_launching_process_is_killed(
+    project: Path, number: signal.Signals
+) -> None:
+    with subprocess.Popen(
+        [*command("what=sleep", "x=1,2"), "run.output_dir=out"],
+        cwd=project,
+        start_new_session=True,
+        stderr=subprocess.DEVNULL,
+    ) as process:
+        wait_until((project / "out" / "0" / "started").exists)
+        # Only the launching process gets the signal.
+        process.send_signal(number)
+        process.wait(timeout=30)
+    try:
+        wait_until(lambda: not group_exists(process.pid))
+    finally:
+        if group_exists(process.pid):
+            os.killpg(process.pid, signal.SIGKILL)
+
+
+def wait_until(condition: Callable[[], bool]) -> None:
+    deadline = time.monotonic() + 30
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def group_exists(group: int) -> bool:
+    try:
+        os.killpg(group, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 def test_ctrl_c_ends_the_running_job_and_starts_no_other(project: Path) -> None:
     with subprocess.Popen(
         [*command("what=sleep", "x=1,2"), "run.output_dir=out"],
@@ -192,10 +284,7 @@ def test_ctrl_c_ends_the_running_job_and_starts_no_other(project: Path) -> None:
         stderr=subprocess.DEVNULL,
     ) as process:
         try:
-            deadline = time.monotonic() + 30
-            while not (project / "out" / "0" / "started").exists():
-                assert time.monotonic() < deadline
-                time.sleep(0.01)
+            wait_until((project / "out" / "0" / "started").exists)
             # A terminal sends the signal to all processes of the group.
             os.killpg(process.pid, signal.SIGINT)
             assert process.wait(timeout=30) != 0
