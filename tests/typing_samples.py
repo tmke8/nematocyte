@@ -247,6 +247,26 @@ if isinstance(model, Mapping):
 loose = cast("dict[str, Any]", nematocyte.run_config())
 assert_type(loose["model"]["_option_"], Any)
 assert_type(nematocyte.from_run_config(Config, nematocyte.run_config()), Config)
+# `filter_config` takes any mapping of JSON values, and the keys as an iterable.
+assert_type(
+    nematocyte.filter_config(
+        nematocyte.run_config(), exclude=("device_settings", "dm.num_workers")
+    ),
+    dict[str, nematocyte.JSONValue],
+)
+assert_type(
+    nematocyte.filter_config(loose, exclude=["model"]), dict[str, nematocyte.JSONValue]
+)
+assert_type(
+    nematocyte.filter_config(composed_dict, exclude=iter(["lr"])),
+    dict[str, nematocyte.JSONValue],
+)
+assert_type(
+    nematocyte.filter_config(MappingProxyType({"lr": 0.1}), exclude={"lr"}),
+    dict[str, nematocyte.JSONValue],
+)
+# It takes the plain dicts, not the config object.
+nematocyte.filter_config(composed, exclude=["lr"])  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 # The values have to be JSON values.
 nematocyte.from_run_config(Config, {"opt": Opt()})  # type: ignore[dict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 
