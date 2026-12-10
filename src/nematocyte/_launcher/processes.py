@@ -7,11 +7,11 @@ from multiprocessing.context import SpawnProcess
 import os
 from pathlib import Path
 import pickle
+import queue
 import signal
 import sys
 import tempfile
 import threading
-import time
 import traceback
 from typing import Any
 
@@ -106,7 +106,15 @@ def _job_process_result(job: Job, process: SpawnProcess, result: Path) -> JobRes
     return JobResult(job, value=value)
 
 
-_POLL_SECONDS = 0.1
+def _report_end(process: SpawnProcess, ended: queue.SimpleQueue[SpawnProcess]) -> None:
+    """Put `process` on `ended` once it has ended.
+
+    `join()` without a timeout waits for the process itself (`waitpid` on
+    POSIX). A pipe, such as `process.sentinel`, would stay open as long as
+    any process that the job forked.
+    """
+    process.join()
+    ended.put(process)
 
 
 def launch_subprocess(
@@ -126,6 +134,7 @@ def launch_subprocess(
     results: dict[int, JobResult] = {}
     waiting = deque(jobs)
     running: dict[SpawnProcess, Job] = {}
+    ended: queue.SimpleQueue[SpawnProcess] = queue.SimpleQueue()
     with tempfile.TemporaryDirectory(prefix="nematocyte-") as directory:
         try:
             while waiting or running:
@@ -141,14 +150,14 @@ def launch_subprocess(
                     )
                     _start(process)
                     running[process] = job
-                # The exit code is polled. A pipe, such as `process.sentinel`,
-                # stays open as long as any process that the job forked.
-                time.sleep(_POLL_SECONDS)
-                for process in [p for p in running if p.exitcode is not None]:
-                    job = running.pop(process)
-                    results[job.number] = _job_process_result(
-                        job, process, _result_file(directory, job)
-                    )
+                    threading.Thread(
+                        target=_report_end, args=(process, ended), daemon=True
+                    ).start()
+                process = ended.get()
+                job = running.pop(process)
+                results[job.number] = _job_process_result(
+                    job, process, _result_file(directory, job)
+                )
         finally:
             # After Ctrl-C, the jobs may still be shutting down.
             for process in running:
