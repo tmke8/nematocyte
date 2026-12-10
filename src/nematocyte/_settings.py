@@ -19,6 +19,7 @@ __all__ = [
     "RandomSampler",
     "Settings",
     "SubmititSlurmLauncher",
+    "SubprocessLauncher",
     "TpeSampler",
 ]
 
@@ -26,6 +27,15 @@ __all__ = [
 @dataclass(kw_only=True)
 class BasicLauncher:
     """Runs the jobs one after another, in the process that was started."""
+
+
+@dataclass(kw_only=True)
+class SubprocessLauncher:
+    """Runs each job in a process of its own, on this machine."""
+
+    parallelism: Annotated[int, Field(ge=1)] = field(
+        default=1, doc="Maximum number of jobs that run at once."
+    )
 
 
 @dataclass(kw_only=True)
@@ -208,6 +218,7 @@ class Settings:
 
     launcher: Annotated[
         Annotated[BasicLauncher, Tag("basic")]
+        | Annotated[SubprocessLauncher, Tag("subprocess")]
         | Annotated[SubmititSlurmLauncher, Tag("slurm")],
         Discriminator(pick),
     ] = field(default_factory=BasicLauncher, doc="How the jobs of a multirun are run.")

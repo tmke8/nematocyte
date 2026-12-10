@@ -20,7 +20,8 @@ import submitit
 from submitit.slurm import slurm
 
 import nematocyte
-from nematocyte._multirun import Multirun, slurm_parameters
+from nematocyte._launcher import slurm_parameters
+from nematocyte._multirun import Multirun
 from nematocyte._run import Job, JobResult
 from nematocyte._settings import SubmititSlurmLauncher, TpeSampler
 
