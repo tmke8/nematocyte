@@ -14,7 +14,7 @@ from ruamel.yaml import YAML
 from ._compose import Composer
 from ._errors import ConfigError
 from ._interpolation import JobInfo
-from ._launcher import launch_subprocess
+from ._launcher import launch_basic, launch_slurm, launch_subprocess
 from ._overrides import (
     AddedConfig,
     ChoiceSweep,
@@ -27,17 +27,7 @@ from ._overrides import (
     iter_sweep,
     parse_value,
 )
-from ._run import (
-    Entry,
-    Job,
-    JobResult,
-    StartDir,
-    check_job,
-    job_label,
-    log,
-    run_job,
-    run_remote_job,
-)
+from ._run import Entry, Job, JobResult, StartDir, check_job, job_label, log
 from ._schema import RESERVED_KEY, Kind, class_fields
 from ._settings import (
     LEVELS,
@@ -204,119 +194,15 @@ class Multirun:
         """Run a batch of jobs with the launcher that is selected."""
         launcher = self.settings.launcher
         if isinstance(launcher, SubmititSlurmLauncher):
-            results = _launch_slurm(self, launcher, jobs)
+            results = launch_slurm(
+                self.wrapper, self.start, launcher, jobs, self.program
+            )
         elif isinstance(launcher, SubprocessLauncher):
             results = launch_subprocess(self.wrapper, self.start, launcher, jobs)
         else:
-            results = _launch_basic(self, jobs)
+            results = launch_basic(self.entry, self.start, jobs)
         self.results.extend(results)
         return results
-
-
-# -- launchers ------------------------------------------------------------
-
-
-def _launch_basic(run: Multirun, jobs: list[Job]) -> list[JobResult]:
-    log(f"Launching {len(jobs)} job{'s' if len(jobs) != 1 else ''} locally")
-    results: list[JobResult] = []
-    for job in jobs:
-        log(f"       #{job.number} : {job_label(job)}")
-        try:
-            value = run_job(run.entry, job, run.start)
-        except Exception as exc:
-            results.append(JobResult(job, error=exc))
-        else:
-            results.append(JobResult(job, value=value))
-    return results
-
-
-def slurm_parameters(launcher: SubmititSlurmLauncher, program: str) -> dict[str, Any]:
-    """The arguments for `SlurmExecutor.update_parameters`.
-
-    submitit shares a few names between its executors and translates them
-    for SLURM; the translation is done here, since the SLURM executor is
-    used directly.
-    """
-    parameters: dict[str, Any] = {
-        "job_name": launcher.name if launcher.name is not None else program,
-        "time": launcher.timeout_min,
-        "nodes": launcher.nodes,
-        "cpus_per_task": launcher.cpus_per_task,
-        "gpus_per_node": launcher.gpus_per_node,
-        "ntasks_per_node": launcher.tasks_per_node,
-        "stderr_to_stdout": launcher.stderr_to_stdout,
-        "partition": launcher.partition,
-        "qos": launcher.qos,
-        "comment": launcher.comment,
-        "constraint": launcher.constraint,
-        "exclude": launcher.exclude,
-        "gres": launcher.gres,
-        "cpus_per_gpu": launcher.cpus_per_gpu,
-        "gpus_per_task": launcher.gpus_per_task,
-        "mem_per_gpu": launcher.mem_per_gpu,
-        "mem_per_cpu": launcher.mem_per_cpu,
-        "account": launcher.account,
-        "signal_delay_s": launcher.signal_delay_s,
-        "additional_parameters": launcher.additional_parameters,
-        "array_parallelism": launcher.array_parallelism,
-        "setup": launcher.setup,
-        "srun_args": launcher.srun_args,
-        "use_srun": launcher.use_srun,
-    }
-    if launcher.mem_gb is not None:
-        gb = launcher.mem_gb
-        parameters["mem"] = f"{int(gb)}GB" if gb == int(gb) else f"{int(gb * 1024)}MB"
-    return parameters
-
-
-def _launch_slurm(
-    run: Multirun, launcher: SubmititSlurmLauncher, jobs: list[Job]
-) -> list[JobResult]:
-    try:
-        import submitit  # noqa: PLC0415
-    except ImportError as exc:
-        raise ConfigError(
-            "The launcher 'slurm' needs the package submitit. "
-            "Install it with the extra: nematocyte[submitit]."
-        ) from exc
-
-    start = run.start.create()
-    folder = launcher.submitit_folder
-    if folder is None:
-        folder = str(start / ".submitit" / "%j")
-    try:
-        executor = submitit.SlurmExecutor(
-            folder=folder,
-            max_num_timeout=launcher.max_num_timeout,
-            python=launcher.python,
-        )
-        executor.update_parameters(**slurm_parameters(launcher, run.program))
-    except (RuntimeError, ValueError) as exc:
-        raise ConfigError(f"The SLURM launcher cannot be set up: {exc}") from exc
-
-    log(f"Submitting {len(jobs)} job{'s' if len(jobs) != 1 else ''} to SLURM")
-    log(f"The files of submitit are in {folder}")
-    for job in jobs:
-        log(f"       #{job.number} : {job_label(job)}")
-    submitted = executor.map_array(
-        run_remote_job,
-        [run.wrapper] * len(jobs),
-        jobs,
-        [run.start] * len(jobs),
-    )
-    results: list[JobResult] = []
-    # The launching process waits for the whole array. A job with several
-    # tasks (`nodes` times `tasks_per_node`) runs the same job in every task;
-    # `results()` raises the error of any task, and the job's value is task
-    # 0's. `result()` would fail an assertion for such a job.
-    for job, handle in zip(jobs, submitted, strict=True):
-        try:
-            value = handle.results()[0]
-        except Exception as exc:
-            results.append(JobResult(job, error=exc))
-        else:
-            results.append(JobResult(job, value=value))
-    return results
 
 
 # -- sweepers -------------------------------------------------------------
