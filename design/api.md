@@ -236,6 +236,43 @@ that is the value, because pydantic reads enums by value
 ([deserializer.md](deserializer.md)). `hydra-qol` uses the name instead,
 because Hydra reads enums by name.
 
+### Leaving out parts of the config
+
+```python
+data = nematocyte.filter_config(
+    nematocyte.run_config(), exclude=("device_settings", "dm.num_workers")
+)
+```
+
+Returns a copy of the plain dicts without the keys in `exclude`, for
+example to log the config without the settings that do not change the
+result.
+
+- Each key in `exclude` is a dotted path: `"dm.num_workers"` leaves out the
+  value `num_workers` of `dm`, and `"device_settings"` the whole subconfig.
+  The `_option_` of a group can be left out as `"dm._option_"`. The path
+  is split at every dot, so a key that holds a dot cannot be named.
+- A key that is not there is a `ValueError`, so that a typo does not go
+  unnoticed. So is a path that runs into a value that is not a mapping;
+  lists are not indexed. The error names each such key and the part of it
+  that is not there, all of them at once, and nothing is left out. The
+  options of a group have different fields, so a list of keys that names a
+  field of one option fits only configs with that option.
+- Every key is checked against `config` as it was given, so a key and one
+  inside it, such as `"dm"` and `"dm.num_workers"`, can be given together,
+  and a key can be given twice.
+- `exclude` is keyword-only, and takes any iterable of strings. A single
+  string is a `TypeError`: it is an iterable of strings as well, but its
+  letters are not the keys.
+- `config` is a `Mapping[str, JSONValue]`, as for `from_run_config`, and is
+  not changed. Anything that is not a mapping, such as the config object
+  itself, is a `TypeError` that names its class and says to pass what
+  `run_config()` or `compose_with_dict` returns. The result is a deep copy, typed as `dict[str, JSONValue]`,
+  in which every mapping is a `dict`; it shares nothing with `config`, and
+  can be changed freely.
+- It works on what `run_config()` and `compose_with_dict` return, or on a
+  `config.json` read back, and can be called outside a run.
+
 ### Reading the config of a run back
 
 ```python
