@@ -160,7 +160,7 @@ def test_unknown_launcher_is_an_error(config_dir: Path) -> None:
     with pytest.raises(ConfigError) as excinfo:
         compose_settings(config_dir, ["run.launcher=nope"])
     message = str(excinfo.value)
-    assert "basic, slurm" in message
+    assert "basic, subprocess, slurm" in message
     assert "slurm_test" in message
 
 

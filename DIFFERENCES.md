@@ -660,8 +660,8 @@ See [interpolation.md](design/interpolation.md).
 
 There are no plugins. submitit and Optuna are installed as extras of
 nematocyte (`nematocyte[submitit]`, `nematocyte[optuna]`). The options are
-`basic` and `slurm` for the launcher, and `basic` and `optuna` for the
-sweeper. Hydra calls the SLURM launcher `submitit_slurm`.
+`basic`, `subprocess` and `slurm` for the launcher, and `basic` and `optuna`
+for the sweeper. Hydra calls the SLURM launcher `submitit_slurm`.
 
 A launcher file extends one with `_self_`, or without it from the
 directory of the option:
@@ -674,6 +674,16 @@ partition: kyiv
 Missing: the `submitit_local` launcher, `max_batch_size` of the basic
 sweeper, `custom_search_space` of the Optuna sweeper, and every Optuna
 sampler but `tpe` and `random`. See [multirun.md](design/multirun.md).
+
+### A launcher that gives each job a process of its own
+
+`run.launcher=subprocess` runs each job in a new process on the same machine,
+one at a time, or up to `run.launcher.parallelism` at once. Use it when the
+jobs of a multirun disturb each other, such as PyTorch Lightning jobs with
+`strategy="ddp"`, where the second job hangs with the `basic` launcher.
+Hydra's `submitit_local` also has a process for each job, but
+starts all of them at once. See
+[multirun.md](design/multirun.md#the-subprocess-launcher).
 
 ### A launcher or sweeper without `--multirun` is an error
 

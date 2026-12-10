@@ -11,6 +11,7 @@ from ._compose import Composer
 from ._errors import ConfigError
 from ._help import format_cfg, format_help
 from ._interpolation import JobInfo
+from ._launcher import check_not_importing_main
 from ._multirun import Multirun, run_multirun
 from ._overrides import AddedConfig, Override, split_arguments
 from ._run import (
@@ -81,6 +82,7 @@ def run_cli(
     rank 0 instead, and does not read the command line.
     """
     try:
+        check_not_importing_main(entry.function)
         attached = attached_job(entry)
         if attached is not None:
             run_attached(entry, attached)

@@ -258,7 +258,11 @@ def _entry_name(entry: Entry) -> str:
     """The module and the name of the decorated function, as `job.json` has it."""
     function = entry.function
     name = getattr(function, "__qualname__", type(function).__qualname__)
-    return f"{function.__module__}:{name}"
+    module = function.__module__
+    if module == "__mp_main__":
+        # What `multiprocessing` calls the main module in a process it spawned.
+        module = "__main__"
+    return f"{module}:{name}"
 
 
 def _create_job_dir(entry: Entry, job: Job, start: StartDir) -> Path:
@@ -416,6 +420,24 @@ def run_job(entry: Entry, job: Job, start: StartDir) -> Any:
     directory = _create_job_dir(entry, job, start)
     with _running(directory, job), _announced(directory):
         return entry.function(config)
+
+
+def run_remote_job(wrapper: Callable[..., Any], job: Job, start: StartDir) -> Any:
+    """What a job in another process runs. Module-level, so that it can be pickled."""
+    entry = vars(wrapper)[ENTRY_ATTRIBUTE]
+    assert isinstance(entry, Entry)
+    return run_job(entry, job, start)
+
+
+def log(message: str) -> None:
+    """Print a message of a multirun, such as which jobs are launched."""
+    print(f"[nematocyte] {message}", file=sys.stderr, flush=True)
+
+
+def job_label(job: Job) -> str:
+    """The overrides of a job, without nematocyte's run settings."""
+    shown = [o for o in job.overrides if not o.startswith(f"{RESERVED_KEY}.")]
+    return " ".join(shown)
 
 
 @contextmanager

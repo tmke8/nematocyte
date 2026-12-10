@@ -445,7 +445,14 @@ if __name__ == "__main__":
 
 
 @pytest.mark.parametrize(
-    ("args", "jobs"), [([], 1), (["seed=4"], 1), (["-m", "seed=1,2"], 2)]
+    ("args", "jobs"),
+    [
+        ([], 1),
+        (["seed=4"], 1),
+        (["-m", "seed=1,2"], 2),
+        # The main module has another name in the process of such a job.
+        (["-m", "seed=1,2", "run.launcher=subprocess"], 2),
+    ],
 )
 def test_process_started_as_lightning_does(
     args: list[str], jobs: int, tmp_path: Path

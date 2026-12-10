@@ -94,7 +94,7 @@ as the place for model checkpoints; see [outputs.md](outputs.md).
 | Sweeps are written `a,b`, `choice(...)`, `range(...)`, `interval(...)` and `tag(log, ...)` | [cli.md](cli.md) |
 | Launcher and sweeper are set with `run.launcher` and `run.sweeper` | [cli.md](cli.md) |
 | Their named configs are in `configs/run/launcher/` and `configs/run/sweeper/` | [composition.md](composition.md) |
-| The options are built in: `basic` and `slurm`, `basic` and `optuna`. There are no plugins | [unions.md](unions.md) |
+| The options are built in: `basic`, `subprocess` and `slurm`, and `basic` and `optuna`. There are no plugins | [unions.md](unions.md) |
 | submitit and Optuna are optional extras | [unions.md](unions.md) |
 | The return value of the entry point is the objective | [api.md](api.md) |
 | `${now:...}` has the same value in every job | [interpolation.md](interpolation.md) |
@@ -210,6 +210,65 @@ value per objective, as in Hydra.
 No fields. The jobs run one after another in the launching process, so
 global state carries over from one job to the next. This is Hydra's
 behaviour, and the reason the example passes `reinit=True` to `wandb.init()`.
+
+A multirun of PyTorch Lightning jobs with `strategy="ddp"` hangs in its
+second job with this launcher. Lightning leaves `LOCAL_RANK` in the
+environment of the process, and takes it in the next job as a sign that
+something else starts the other ranks. Hydra's basic launcher does not
+restore the environment between jobs either. The `subprocess` launcher is the
+way to run such jobs.
+
+### The `subprocess` launcher
+
+Each job runs in a process of its own, on the machine where the program was
+started. Nothing carries over from one job to the next: no environment
+variables, no process group of `torch.distributed`, no memory on the GPU.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `parallelism` | `1` | Maximum number of jobs that run at once |
+
+- **The process is a new interpreter**, started with the `spawn` method of
+  `multiprocessing`, on every platform. It gets the environment as it is when
+  the job starts. A forked process would share the state of the launching
+  process.
+- **It is not a daemon**, so a job can start processes itself, such as the
+  workers of a data loader, or Lightning's processes for further GPUs. Those
+  take on the job as they do in a single run
+  ([outputs.md](outputs.md#the-processes-that-pytorch-lightning-starts-for-more-gpus)).
+- **The program has to be importable.** The process imports the main script
+  again, so the call of the entry point has to be under
+  `if __name__ == "__main__":`, and the decorated function has to be at the
+  top level of a module. Otherwise it is an error. Without the guard, each
+  job fails with an error that says so, before it creates anything: the
+  entry point refuses to run while `multiprocessing` imports the main script
+  in a new process. This also holds for processes that the program starts
+  itself with `spawn`, with any launcher.
+- **The job can set the start method of `multiprocessing`**, as in a single
+  run: `multiprocessing.set_start_method()` works once in each job, since the
+  job's process does not keep the one that it was started with.
+- **The return value is pickled**, to be sent to the launching process in a
+  temporary file. A job whose return value cannot be pickled counts as failed.
+  It is the pickling of `pickle`, not that of `multiprocessing`, which sends
+  the tensors of PyTorch through shared memory that ends with the job.
+- **A process that ends before the function returns** is a failed job: it
+  was killed, or the function called `sys.exit()`, even with the code 0. The
+  other jobs still run, also when processes that the job started are left.
+  Before Python 3.14.5, the launching process itself only exits once processes
+  that such a job forked have ended (gh-146313 in CPython). By then every job
+  has run, and the failures are printed.
+- **A job is over when its process has ended**, not when the function returns,
+  so the next job finds the GPU free. With a `parallelism` above 1, a job that
+  is slow to end holds up no other.
+- **Ctrl-C** reaches the running jobs as well, since the terminal sends it to
+  all of them. No further job is started.
+- **If the launching process is killed**, each running job gets a `SIGTERM`,
+  so that it does not stay on the GPU.
+- **GPUs are not distributed among the jobs.** With a `parallelism` above 1,
+  all the jobs that run at once see the same ones.
+
+This is not Hydra's `submitit_local`, which starts all jobs at once and has
+no limit.
 
 ### The `slurm` launcher
 
@@ -331,6 +390,7 @@ is in the launching process.
 - submitit: `SlurmExecutor` is used directly, and the names that submitit
   shares between executors are translated by hand. `mem_gb` is a `float`.
   `submitit_folder` and `name` default to null and are filled in at launch.
-- What is pickled for a SLURM job is the decorated function, the resolved
-  tree as JSON text and the directory of the multirun. The job needs the program's
-  modules to be importable, as with Hydra.
+- What is pickled for a job of the `slurm` or the `subprocess` launcher is
+  the decorated function, the resolved tree as JSON text and the directory of
+  the multirun. The job needs the program's modules to be importable, as with
+  Hydra.

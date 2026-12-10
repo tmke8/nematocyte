@@ -14,6 +14,7 @@ from ruamel.yaml import YAML
 from ._compose import Composer
 from ._errors import ConfigError
 from ._interpolation import JobInfo
+from ._launcher import launch_subprocess
 from ._overrides import (
     AddedConfig,
     ChoiceSweep,
@@ -26,7 +27,17 @@ from ._overrides import (
     iter_sweep,
     parse_value,
 )
-from ._run import ENTRY_ATTRIBUTE, Entry, Job, JobResult, StartDir, check_job, run_job
+from ._run import (
+    Entry,
+    Job,
+    JobResult,
+    StartDir,
+    check_job,
+    job_label,
+    log,
+    run_job,
+    run_remote_job,
+)
 from ._schema import RESERVED_KEY, Kind, class_fields
 from ._settings import (
     LEVELS,
@@ -36,16 +47,13 @@ from ._settings import (
     RandomSampler,
     Settings,
     SubmititSlurmLauncher,
+    SubprocessLauncher,
     TpeSampler,
 )
 from ._tree import Node, switched_off_message
 from ._tree import Path as KeyPath
 
 __all__ = ["Multirun", "check_params", "parse_params", "run_multirun"]
-
-
-def log(message: str) -> None:
-    print(f"[nematocyte] {message}", file=sys.stderr, flush=True)
 
 
 def _key_path(key: Any, where: str) -> KeyPath:
@@ -197,16 +205,12 @@ class Multirun:
         launcher = self.settings.launcher
         if isinstance(launcher, SubmititSlurmLauncher):
             results = _launch_slurm(self, launcher, jobs)
+        elif isinstance(launcher, SubprocessLauncher):
+            results = launch_subprocess(self.wrapper, self.start, launcher, jobs)
         else:
             results = _launch_basic(self, jobs)
         self.results.extend(results)
         return results
-
-
-def job_label(job: Job) -> str:
-    """The overrides of a job, without nematocyte's run settings."""
-    shown = [o for o in job.overrides if not o.startswith(f"{RESERVED_KEY}.")]
-    return " ".join(shown)
 
 
 # -- launchers ------------------------------------------------------------
@@ -224,13 +228,6 @@ def _launch_basic(run: Multirun, jobs: list[Job]) -> list[JobResult]:
         else:
             results.append(JobResult(job, value=value))
     return results
-
-
-def run_remote_job(wrapper: Callable[..., Any], job: Job, start: StartDir) -> Any:
-    """What a SLURM job runs. Module-level, so that it can be pickled."""
-    entry = vars(wrapper)[ENTRY_ATTRIBUTE]
-    assert isinstance(entry, Entry)
-    return run_job(entry, job, start)
 
 
 def slurm_parameters(launcher: SubmititSlurmLauncher, program: str) -> dict[str, Any]:
