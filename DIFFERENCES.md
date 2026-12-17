@@ -671,6 +671,22 @@ directory of the option:
 partition: kyiv
 ```
 
+A sweeper file extends another in the same way. `params` of the Optuna
+sweeper is a dict, so a sweeper that extends another replaces its `params`
+([above](#dict-fields-are-open-and-replaced)): the search space holds only
+the keys the child gives. In Hydra the child adds them to the parent's. To
+add to the parent's search space, write `_replace_: false` in `params`:
+
+```yaml
+# configs/run/sweeper/fs_gdro.yaml, which extends fs_erm.yaml
+_defaults_:
+  _self_: fs_erm
+study_name: gdro
+params:
+  _replace_: false
+  alg.alpha: interval(0.1, 10)
+```
+
 Missing: the `submitit_local` launcher, `max_batch_size` of the basic
 sweeper, `custom_search_space` of the Optuna sweeper, and every Optuna
 sampler but `tpe` and `random`. See [multirun.md](design/multirun.md).

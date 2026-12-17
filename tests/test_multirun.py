@@ -922,6 +922,58 @@ def test_sweeper_file_of_the_example() -> None:
     assert (sweeper.n_trials, sweeper.n_jobs) == (25, 3)
 
 
+FS_ERM = """\
+_defaults_:
+  _self_: optuna
+
+study_name: erm
+params:
+  alg.opt.weight_decay: tag(log, interval(1.e-8, 1))
+  alg.opt.lr: tag(log, interval(1.e-5, 1.e-3))
+"""
+
+
+def extending_sweeper(*, replace_false: bool) -> str:
+    """A sweeper file that extends `fs_erm` and gives one more parameter."""
+    keep = "  _replace_: false\n" if replace_false else ""
+    return (
+        "_defaults_:\n  _self_: fs_erm\n\nstudy_name: gdro\n"
+        f"params:\n{keep}  alg.alpha: interval(0.1, 10)\n"
+    )
+
+
+def test_sweeper_extending_another_replaces_its_params(config_dir: Path) -> None:
+    write_files(
+        config_dir,
+        {
+            "run/sweeper/fs_erm.yaml": FS_ERM,
+            "run/sweeper/fs_gdro.yaml": extending_sweeper(replace_false=False),
+        },
+    )
+    sweeper = optuna_sweeper(compose_settings(config_dir, ["run.sweeper=fs_gdro"]))
+    assert sweeper.study_name == "gdro"
+    assert list(sweeper.params or {}) == ["alg.alpha"]
+
+
+def test_sweeper_extending_another_adds_to_its_params_with_replace_false(
+    config_dir: Path,
+) -> None:
+    write_files(
+        config_dir,
+        {
+            "run/sweeper/fs_erm.yaml": FS_ERM,
+            "run/sweeper/fs_gdro.yaml": extending_sweeper(replace_false=True),
+        },
+    )
+    sweeper = optuna_sweeper(compose_settings(config_dir, ["run.sweeper=fs_gdro"]))
+    assert sweeper.study_name == "gdro"
+    assert list(sweeper.params or {}) == [
+        "alg.opt.weight_decay",
+        "alg.opt.lr",
+        "alg.alpha",
+    ]
+
+
 def test_jobs_that_drop_the_same_value_warn_once(config_dir: Path) -> None:
     # Python shows a warning with the same text once from the same place. Each
     # job is composed with `model=fcn`, which drops `selu` from `good_run`.

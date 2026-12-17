@@ -181,6 +181,11 @@ Hydra's `max_batch_size` is left out.
 The loop and the mapping of sweeps to distributions are Hydra's. Hydra's
 `custom_search_space`, which names a Python function, is left out.
 
+`params` is a dict, so a sweeper file that extends another replaces the
+parent's `params`; with `_replace_: false` in `params` it adds to them
+([composition.md](composition.md#_replace_-false-merges-a-dict-one-level)).
+Hydra merges them.
+
 The sampler is a group field of the `optuna` option, so it follows the
 ordinary rules: `run.sweeper.sampler=random` selects one,
 `run.sweeper.sampler.seed=1` sets a value, and named configs would be
