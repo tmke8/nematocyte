@@ -20,7 +20,7 @@ from pydantic.alias_generators import to_camel
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, SchemaError, _core
+from nematocyte import ConfigError, SchemaError, _core, _schema
 from nematocyte._core import CoreType
 from nematocyte._schema import class_fields, validate_schema
 
@@ -580,3 +580,21 @@ def test_annotations_are_read_only_after_an_error(
 
     monkeypatch.setattr(_core, "explain", fail)
     assert nematocyte.compose(Root) == Root()
+
+
+def test_validators_are_reused_by_later_composes() -> None:
+    @dataclass
+    class Files:
+        paths: tuple[Path, ...] = (Path("a"),)
+
+    @dataclass
+    class C:
+        files: Files = field(default_factory=Files)
+
+    before = len(_schema._VALIDATORS)
+    nematocyte.compose(C)
+    after = len(_schema._VALIDATORS)
+    # The default is checked on its own, which takes a validator.
+    assert after > before
+    nematocyte.compose(C)
+    assert len(_schema._VALIDATORS) == after

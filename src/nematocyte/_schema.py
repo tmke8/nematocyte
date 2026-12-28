@@ -394,10 +394,6 @@ def _options(
     return options
 
 
-_FIELDS_CACHE: dict[int, tuple[CoreClass, Fields]] = {}
-"""The fields by the identity of the schema, which the entry keeps alive."""
-
-
 def class_fields(cls: type) -> Fields:
     """The config keys of a root config class, in the order of its fields.
 
@@ -410,9 +406,6 @@ def class_fields(cls: type) -> Fields:
 
 
 def _fields(owner: CoreClass) -> Fields:
-    cached = _FIELDS_CACHE.get(id(owner.schema))
-    if cached is not None:
-        return cached[1]
     result: Fields = {}
     for field in owner.fields():
         if field.name == OPTION_KEY and is_typeddict_class(owner.cls):
@@ -451,7 +444,6 @@ def _fields(owner: CoreClass) -> Fields:
             optional=analysis.optional,
             own_doc=field.doc,
         )
-    _FIELDS_CACHE[id(owner.schema)] = (owner, result)
     return result
 
 
@@ -534,14 +526,19 @@ def _check_option_directories(info: FieldInfo, where: str) -> None:
                 )
 
 
-_VALIDATORS: dict[int, tuple[FieldInfo, SchemaValidator]] = {}
+_VALIDATORS: dict[tuple[int, int], tuple[FieldInfo, SchemaValidator]] = {}
+"""The validators by the identity of the schemas of the field and its class.
+
+The entry keeps both schemas alive, through the field.
+"""
 
 
 def field_validator(info: FieldInfo) -> SchemaValidator:
     """The validator for the type of one field on its own."""
-    if id(info) not in _VALIDATORS:
-        _VALIDATORS[id(info)] = (info, info.type.validator(info.owner))
-    return _VALIDATORS[id(info)][1]
+    key = (id(info.type.outer), id(info.owner.schema))
+    if key not in _VALIDATORS:
+        _VALIDATORS[key] = (info, info.type.validator(info.owner))
+    return _VALIDATORS[key][1]
 
 
 def first_paragraph(text: str) -> str:
