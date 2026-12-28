@@ -300,7 +300,7 @@ set under it. To change one key and keep the others, use a dotted key:
 - What goes is what `_replace_: true` in a config file drops
   ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging)):
   everything set or selected under the TypedDict, the default of the field
-  included. A TypedDict has no defaults, so each `Required` key has to be
+  included. Each `Required` key without a default of its own has to be
   set again, by the dict or by a dotted key. A subconfig inside it starts
   from the defaults of its class, and a group inside it has no option
   selected.
@@ -386,8 +386,10 @@ becomes the same text whichever way it was written, apart from YAML's other
 spellings of an int (`0x1F` is `'31'`). A float does not survive the round
 trip (`3.10` would become `'3.1'`), and `True` as text is a surprise, so
 both stay errors. Only those two types count: in `list[str]`, `int | str` or
-`Annotated[str, ...]` the int goes to pydantic as it is, so nematocyte does
-not have to repeat pydantic's rules for nested types and unions.
+a `str` with a constraint or a validator, such as
+`Annotated[str, Field(min_length=1)]`, the int goes to pydantic as it is, so
+nematocyte does not have to repeat pydantic's rules for nested types and
+unions.
 (pydantic's own `coerce_numbers_to_str` cannot do this: it is off in strict
 mode, and it covers floats as well.)
 

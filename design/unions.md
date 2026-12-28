@@ -34,28 +34,25 @@ This replaces the registry in `hydra-example` (`CONFIG_GROUPS`, passed to
 `register_hydra_config`), where the field is typed as an abstract base and the
 allowed classes are listed somewhere else.
 
-The names and classes are read back with
-`typing.get_type_hints(Config, include_extras=True)`. This covers:
+The names and classes are read from the core schema that pydantic makes for
+the class
+([deserializer.md](deserializer.md#reading-the-config-classes-from-pydantic)).
+This covers:
 
 - **A reusable alias.**
   `type Model = Annotated[Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")], Discriminator(nematocyte.pick)]`
-  can be used for several fields. The alias has to be unwrapped through
-  `__value__`.
+  can be used for several fields.
 - **No common base class.** The members only have to be dataclasses. A base
   class is still possible, and useful for sharing an interface.
 - **Telling a group from an ordinary union.** `str | None` has no named
   dataclass members and stays a value.
 
-Things to get right:
-
-- `include_extras=True` is required. Without it `get_type_hints` strips
-  `Annotated`, and the names are gone.
-- The union reaches pydantic as it is written. nematocyte hands over the node
-  of a group as a mapping that holds the name of the selected option under
-  the key `_option_`, next to the fields, as `run_config()` returns it. `pick`
-  returns that name, and the member ignores the key, so an option of a
-  group of dataclasses cannot forbid unknown keys in its pydantic config
-  (see [deserializer.md](deserializer.md#unknown-keys)).
+The union reaches pydantic as it is written. nematocyte hands over the node
+of a group as a mapping that holds the name of the selected option under
+the key `_option_`, next to the fields, as `run_config()` returns it. `pick`
+returns that name, and the member ignores the key, so an option of a
+group of dataclasses cannot forbid unknown keys in its pydantic config
+(see [deserializer.md](deserializer.md#unknown-keys)).
 
 The names in the annotations are the built-in options. YAML files in the
 group's directory add further options on top, as before (see

@@ -128,6 +128,10 @@ def _unknown(what: str) -> NoReturn:
     )
 
 
+def _by_name(config: _Schema) -> bool:
+    return bool(config.get("validate_by_name", False))
+
+
 def _get(schema: _Schema, key: str) -> Any:
     if key not in schema:
         _unknown(f"a schema of type {schema.get('type')!r} has no key {key!r}")
@@ -267,6 +271,32 @@ class CoreType:
             ]
             return [(choice.tag, choice) for choice in choices]
         return [(self.tag, self)]
+
+    def typeddict_aliases(self) -> dict[str, Any]:
+        """The aliases of every `TypedDict` in the type, by the name of the key.
+
+        A key that can also be given by its name is left out.
+        """
+        found: dict[str, Any] = {}
+        seen: set[int] = set()
+        todo: list[Any] = [self.outer]
+        while todo:
+            part = todo.pop()
+            if isinstance(part, (list, tuple)):
+                todo.extend(part)
+            if not isinstance(part, Mapping) or id(part) in seen:
+                continue
+            seen.add(id(part))
+            todo.extend(part.values())
+            kind = part.get("type")
+            if kind == "definition-ref":
+                todo.append(self.definitions[_get(part, "schema_ref")])
+            elif kind == "typed-dict" and not _by_name(part.get("config", {})):
+                for name, field in _get(part, "fields").items():
+                    alias = field.get("validation_alias")
+                    if alias is not None:
+                        found[name] = alias
+        return found
 
     def text(self) -> str:
         """The type, the way `--help` shows it."""

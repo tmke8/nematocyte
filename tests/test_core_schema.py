@@ -127,6 +127,69 @@ def test_alias_in_a_default_inside_a_value() -> None:
     assert nematocyte.compose(C) == C([Sgd(0.7)])
 
 
+class WithDefault(TypedDict):
+    learning_rate: Annotated[float, Field(alias="lr", default=0.1)]
+
+
+@dataclass
+class Wrapper:
+    inner: WithDefault
+
+
+@pytest.mark.parametrize(
+    ("tp", "default"),
+    [
+        (list[WithDefault], [WithDefault(learning_rate=0.5)]),
+        (dict[str, WithDefault], {"a": WithDefault(learning_rate=0.5)}),
+        (list[Wrapper], [Wrapper(WithDefault(learning_rate=0.5))]),
+        (list[AliasedDict], [AliasedDict(learning_rate=0.5)]),
+    ],
+)
+def test_aliased_typeddict_in_a_default_inside_a_value(tp: Any, default: Any) -> None:
+    # pydantic would drop the key `learning_rate`, and take 0.1 without an error.
+    cls = make_dataclass("C", [("items", tp, field(default_factory=lambda: default))])
+    with pytest.raises(ConfigError, match=r"items: .*\blr\b"):
+        nematocyte.compose(cls)
+
+
+def test_aliased_typeddict_inside_a_value_that_is_set() -> None:
+    @dataclass
+    class C:
+        items: list[WithDefault]
+
+    config = nematocyte.compose(C, overrides=["items=[{lr:0.5}]"])
+    assert config.items == [{"learning_rate": 0.5}]
+
+
+def test_serialization_alias_is_not_a_key() -> None:
+    @dataclass
+    class C:
+        x: Annotated[int, Field(serialization_alias="s")] = 1
+
+    assert nematocyte.compose_with_dict(C)[1] == {"x": 1}
+
+
+def test_leaving_out_a_typeddict_key_with_a_default() -> None:
+    @dataclass
+    class C:
+        sub: WithDefault = field(default_factory=lambda: WithDefault(learning_rate=0.5))
+
+    for override in ("~sub.lr", "sub={}"):
+        config = nematocyte.compose(C, overrides=[override])
+        assert config.sub == {"learning_rate": 0.1}
+
+
+def test_int_for_a_text_field_with_metadata() -> None:
+    @dataclass
+    class C:
+        plain: Annotated[str, Field(alias="p")] = ""
+        limited: Annotated[str, Field(min_length=1)] = "x"
+
+    assert nematocyte.compose(C, overrides=["p=1"]) == C(plain="1")
+    with pytest.raises(ConfigError, match="limited: .*valid string"):
+        nematocyte.compose(C, overrides=["limited=1"])
+
+
 def test_alias_generator_reaches_nested_classes() -> None:
     @dataclass
     class Inner:
@@ -141,6 +204,25 @@ def test_alias_generator_reaches_nested_classes() -> None:
     assert config == Outer(Inner(3))
     # On its own, the class has no alias.
     assert nematocyte.compose(Inner, overrides=["some_value=3"]) == Inner(3)
+
+
+def test_reserved_name_with_an_alias() -> None:
+    @dataclass
+    class C:
+        run: Annotated[int, Field(alias="run_number")] = 1
+
+    assert nematocyte.compose(C, overrides=["run_number=2"]) == C(2)
+
+
+def test_field_that_pydantic_reads_by_both_names_has_one_key() -> None:
+    @with_config(ConfigDict(validate_by_name=True))
+    @dataclass
+    class C:
+        x: Annotated[int, Field(alias="ex")] = 1
+
+    assert nematocyte.compose(C, overrides=["ex=2"]) == C(2)
+    with pytest.raises(ConfigError, match="'x' is not a field"):
+        nematocyte.compose(C, overrides=["x=2"])
 
 
 def test_validation_by_name_ignores_the_alias() -> None:

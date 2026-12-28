@@ -40,7 +40,7 @@ Experiments on Python 3.15 and 3.14, with throwaway scripts.
 
 | Text | Source |
 | --- | --- |
-| What a value is for | `field(doc=...)` on the field |
+| What a value is for | `field(doc=...)` on the field, or `Field(description=...)` for a key of a TypedDict |
 | What a group is for | `field(doc=...)` on the group field |
 | What an option of a group is | The docstring of the option's class |
 | What a subconfig is for | `field(doc=...)` on the field, else the docstring of its class |
@@ -156,8 +156,9 @@ the docs as comments.
   a date default is.
 - A value that is required and missing is shown as `???`, in `--help` and in
   `--cfg`.
-- A key of a `TypedDict` has no doc: there is no `field(doc=...)` for it,
-  and no other way to attach one. Its type is still shown. The section of a
+- A key of a `TypedDict` cannot have a `field(doc=...)`. Its doc is the
+  `description` of pydantic: `Annotated[float, Field(description="...")]`.
+  Without one, its type is still shown. The section of a
   TypedDict subconfig uses the class docstring, as for a dataclass.
 - A `NotRequired` key of a TypedDict that nothing set, or that `~KEY` left
   out, is shown as `key=` with `(not set)` in `--help`, and as a comment
@@ -172,6 +173,11 @@ the docs as comments.
   is shown as `model=null` in `--help`, with its options and its configs
   from files but no fields, and as `model: null` in `--cfg`, where the
   comment says "Selected: null".
+- The type of a value says what to write in a config file. It is read from
+  pydantic's core schema, which has what a type accepts, and not how it was
+  written: `Sequence[int]` and `Iterable[int]` are shown as `list[int]`,
+  `Mapping[str, int]` as `dict[str, int]`, and `object` as `any`.
+- A field with an [alias](deserializer.md#aliases) is shown under the alias.
 - Python 3.15 generates dataclass docstrings lazily, through an object that
   is not a string. The check for generated docstrings handles both.
 
@@ -189,9 +195,11 @@ dropout: float = 0.0
 The last two are not available at runtime. tyro gets them by reading the
 source code of the class, which only works where the source can be found.
 
-**Decided:** nematocyte reads `field(doc=...)` only. It is one documented
-mechanism, it needs no source code, and pydantic and type checkers understand
-it.
+**Decided:** the doc of a field is what pydantic takes for its description.
+That is `field(doc=...)`, which needs no source code, and which pydantic and
+type checkers understand. `Field(description=...)` works too; it is meant for
+a key of a TypedDict, which has no `field(doc=...)`. If a field has both, the
+`doc` counts.
 
 ## Docs of config files
 
