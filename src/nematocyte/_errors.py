@@ -3,7 +3,20 @@
 import os
 from pathlib import Path
 
-__all__ = ["PACKAGE_DIR", "ConfigError", "DroppedValueWarning", "SchemaError"]
+__all__ = [
+    "GROUP_SPELLING",
+    "PACKAGE_DIR",
+    "TYPEDDICT_GROUP_SPELLING",
+    "ConfigError",
+    "DroppedValueWarning",
+    "SchemaError",
+]
+
+GROUP_SPELLING = (
+    'Annotated[Annotated[A, Tag("a")] | Annotated[B, Tag("b")], '
+    "Discriminator(nematocyte.pick)]"
+)
+TYPEDDICT_GROUP_SPELLING = 'Annotated[A | B, Discriminator("_option_")]'
 
 PACKAGE_DIR = str(Path(__file__).parent) + os.sep
 """A warning points at the first frame outside nematocyte: the caller's code."""

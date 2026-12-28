@@ -1,6 +1,6 @@
 """Reading the config classes from pydantic's core schema."""
 
-from dataclasses import InitVar, dataclass, field
+from dataclasses import InitVar, dataclass, field, make_dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
@@ -260,3 +260,73 @@ def test_renamed_metadata_is_an_error(
     _core._check_format.cache_clear()
     with pytest.raises(SchemaError, match="where it is expected"):
         class_fields(Aliased)
+
+
+# -- naming the field when pydantic cannot read a class ---------------------
+
+
+class Device:
+    pass
+
+
+@dataclass
+class Holder:
+    device: Device
+
+
+class DictHolder(TypedDict):
+    device: NotRequired[Device]
+
+
+@dataclass
+class HoldsInitVar:
+    device: InitVar[Device]
+
+
+@pytest.mark.parametrize(
+    ("tp", "where"),
+    [
+        (Device, "Outer.field"),
+        (Holder, "Holder.device"),
+        (list[Holder] | None, "Holder.device"),
+        (DictHolder, "DictHolder.device"),
+        (HoldsInitVar, "HoldsInitVar.device"),
+        (
+            Annotated[
+                Annotated[Adam, Tag("adam")] | Annotated[Holder, Tag("holder")],
+                Discriminator(nematocyte.pick),
+            ],
+            "Holder.device",
+        ),
+    ],
+)
+def test_error_names_the_innermost_field(tp: Any, where: str) -> None:
+    outer = make_dataclass("Outer", [("fine", int), ("field", tp)])
+    with pytest.raises(SchemaError, match=rf"^{where}: .*Device") as excinfo:
+        nematocyte.compose(outer)
+    assert "property" in str(excinfo.value)
+
+
+def test_error_for_an_option_without_a_name() -> None:
+    @dataclass
+    class C:
+        model: Annotated[Sgd | Adam, Discriminator(nematocyte.pick)]
+
+    with pytest.raises(SchemaError, match=r"^C\.model: .*every option needs a name"):
+        validate_schema(C)
+
+
+def test_error_for_an_annotation_that_cannot_be_resolved() -> None:
+    cls = make_dataclass("C", [("x", "Missing")])
+    with pytest.raises(SchemaError, match=r"annotations of C .*'Missing'"):
+        validate_schema(cls)
+
+
+def test_annotations_are_read_only_after_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail(*_args: object) -> str:
+        raise AssertionError
+
+    monkeypatch.setattr(_core, "explain", fail)
+    assert nematocyte.compose(Root) == Root()

@@ -122,7 +122,6 @@ def test_group_without_none_is_not_optional() -> None:
     assert not class_fields(C)["model"].optional
 
 
-@pytest.mark.xfail(strict=True, reason="the error is pydantic's, and names no field")
 def test_none_inside_the_union_of_a_group_is_an_error() -> None:
     @dataclass
     class C:
@@ -135,15 +134,17 @@ def test_none_inside_the_union_of_a_group_is_an_error() -> None:
         class_fields(C)
 
 
-@pytest.mark.xfail(strict=True, reason="the core schema is that of an optional group")
-def test_none_inside_a_union_of_typeddicts_is_an_error() -> None:
-    # pydantic would accept it, but there is one spelling.
+def test_none_inside_a_union_of_typeddicts_is_an_optional_group() -> None:
+    # pydantic takes the `None` out of the union, so it is not told apart.
     @dataclass
     class C:
         norm: Annotated[BatchNorm | LayerNorm | None, Discriminator("_option_")] = None
 
-    with pytest.raises(SchemaError, match=r"C\.norm.*inside the union.*\| None"):
-        class_fields(C)
+    info = class_fields(C)["norm"]
+    assert info.kind is Kind.GROUP
+    assert info.optional
+    assert list(info.options) == ["BN", "LN"]
+    assert nematocyte.compose(C).norm is None
 
 
 def test_optional_group_without_a_discriminator_is_an_error() -> None:

@@ -20,7 +20,7 @@ from typing_extensions import TypeForm, is_typeddict
 from pydantic_core import SchemaValidator
 
 from ._core import CoreClass, CoreType, core_class
-from ._errors import SchemaError
+from ._errors import GROUP_SPELLING, TYPEDDICT_GROUP_SPELLING, SchemaError
 
 __all__ = [
     "RESERVED_KEY",
@@ -259,13 +259,6 @@ def _declared_option(member: CoreClass) -> str | None:
     return _check_option_name(names[0], where)
 
 
-_GROUP_SPELLING = (
-    'Annotated[Annotated[A, Tag("a")] | Annotated[B, Tag("b")], '
-    "Discriminator(nematocyte.pick)]"
-)
-_TYPEDDICT_GROUP_SPELLING = 'Annotated[A | B, Discriminator("_option_")]'
-
-
 def _option_name(member: CoreClass, tag: str | None, where: str) -> str:
     """The name of a member of a group: from its `Tag`, or a TypedDict's key."""
     if is_typeddict_class(member.cls):
@@ -281,7 +274,7 @@ def _option_name(member: CoreClass, tag: str | None, where: str) -> str:
         raise SchemaError(
             f"{where}: the member {member.cls.__name__} of the group has no name. "
             f"Every member needs one Tag, and the union needs nematocyte.pick: "
-            f"{_GROUP_SPELLING}."
+            f"{GROUP_SPELLING}."
         )
     return _check_option_name(tag, where)
 
@@ -333,7 +326,7 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
         tp.discriminator != OPTION_KEY if typeddicts else tp.discriminator is not pick
     ):
         # pydantic needs no discriminator to pick the only option.
-        spelling = _TYPEDDICT_GROUP_SPELLING if typeddicts else _GROUP_SPELLING
+        spelling = TYPEDDICT_GROUP_SPELLING if typeddicts else GROUP_SPELLING
         raise SchemaError(
             f"{where}: the union of a group needs exactly one Discriminator, as in "
             f"{spelling}{' | None' if optional else ''}."

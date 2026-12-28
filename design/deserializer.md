@@ -250,6 +250,11 @@ validation behaviour we would own.
 - This includes a field with `init=False` that has a default: pydantic
   reads its type too, although it is not a config key. Without a default,
   pydantic leaves the field out, and `__post_init__` can set it.
+- nematocyte does not read the annotations of a config class: what it knows
+  about the fields is from pydantic's core schema. The one exception is the
+  error for a class that pydantic cannot read. There is no core schema then,
+  and pydantic does not name the field, so nematocyte goes through the
+  annotations to find it, for the text of the error only.
 - The pydantic config of a class (`__pydantic_config__`, or
   `pydantic.with_config`) applies to its fields, also in the check for a
   default that loses its type, except for `strict`, which the call sets.

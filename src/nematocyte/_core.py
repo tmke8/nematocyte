@@ -15,17 +15,10 @@ from typing import Annotated, Any, Literal, NoReturn, TypedDict, cast
 import warnings
 
 import pydantic
-from pydantic import (
-    Discriminator,
-    Field,
-    PydanticSchemaGenerationError,
-    PydanticUserError,
-    SecretStr,
-    Tag,
-    TypeAdapter,
-)
+from pydantic import Discriminator, Field, SecretStr, Tag, TypeAdapter
 from pydantic_core import SchemaValidator
 
+from ._diagnose import PYDANTIC_ERRORS, explain, read_type
 from ._errors import SchemaError
 from ._overrides import format_value
 
@@ -483,17 +476,9 @@ def class_adapter(cls: type) -> TypeAdapter[Any]:
                 # pydantic warns that it does not enforce `ReadOnly` in a
                 # TypedDict, which nematocyte ignores anyway.
                 warnings.filterwarnings("ignore", "Item .* `ReadOnly` qualifier")
-                cached = TypeAdapter(cls)
-        except (
-            PydanticSchemaGenerationError,
-            PydanticUserError,
-            # Annotations that cannot be resolved, or an option name used twice.
-            NameError,
-            TypeError,
-        ) as exc:
-            raise SchemaError(
-                f"{cls.__name__}: pydantic cannot handle the class:\n{exc}"
-            ) from exc
+                cached = read_type(cls)
+        except PYDANTIC_ERRORS as exc:
+            raise SchemaError(explain(cls, exc)) from exc
         _CLASS_ADAPTERS[cls] = cached
     return cached
 
