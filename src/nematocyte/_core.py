@@ -142,10 +142,6 @@ def _unknown(what: str) -> NoReturn:
     )
 
 
-def _by_name(config: _Schema) -> bool:
-    return bool(config.get("validate_by_name", False))
-
-
 def _get(schema: _Schema, key: str) -> Any:
     if key not in schema:
         _unknown(f"a schema of type {schema.get('type')!r} has no key {key!r}")
@@ -241,56 +237,55 @@ class CoreType:
                 )
 
     @property
+    def kind(self) -> str:
+        return str(self.schema["type"])
+
+    @property
     def has_default(self) -> bool:
         return self.default is not MISSING or self.default_factory is not None
 
     @property
     def is_class(self) -> bool:
-        return self.schema["type"] in _CLASSES
+        return self.kind in _CLASSES
 
     @property
     def is_text(self) -> bool:
         """Whether the type is `str`, without a constraint or a validator."""
         plain = self.schema.keys() <= {"type", "metadata", "ref"}
-        return self.schema["type"] in ("str",) and plain and not self.validated
+        return self.kind == "str" and plain and not self.validated
 
     def without_none(self) -> CoreType | None:
         """What is inside, if the type is `X | None`."""
-        if self.schema["type"] != "nullable":
+        if self.kind != "nullable":
             return None
         return CoreType.read(_get(self.schema, "schema"), self.definitions)
 
     @property
     def discriminator(self) -> Any:
         """The discriminator of a union; `None` if it has none."""
-        if self.schema["type"] != "tagged-union":
+        if self.kind != "tagged-union":
             return None
         return _get(self.schema, "discriminator")
 
     def literals(self) -> list[Any] | None:
         """The values of a `Literal`; `None` for any other type."""
-        if self.schema["type"] != "literal":
+        if self.kind != "literal":
             return None
         return _get(self.schema, "expected")
 
-    def members(self) -> list[tuple[str | None, CoreType]]:
-        """The members of a union, with their tags; any other type is one member."""
-        kind = self.schema["type"]
-        if kind == "tagged-union":
-            choices = _get(self.schema, "choices").items()
-            return [
-                (tag, CoreType.read(choice, self.definitions))
-                for tag, choice in choices
-            ]
-        if kind == "union":
+    def members(self) -> list[CoreType]:
+        """The members of a union; any other type is one member."""
+        if self.kind == "tagged-union":
+            choices = _get(self.schema, "choices").values()
+        elif self.kind == "union":
+            # A choice can come with a label, for the location of an error.
             choices = [
-                # A choice can come with a label, for the location of an error.
-                CoreType.read(choice[0] if isinstance(choice, tuple) else choice, defs)
-                for defs in [self.definitions]
+                choice[0] if isinstance(choice, tuple) else choice
                 for choice in _get(self.schema, "choices")
             ]
-            return [(choice.tag, choice) for choice in choices]
-        return [(self.tag, self)]
+        else:
+            return [self]
+        return [CoreType.read(choice, self.definitions) for choice in choices]
 
     def typeddict_aliases(self) -> dict[str, Any]:
         """The aliases of every `TypedDict` in the type, by the name of the key.
@@ -311,7 +306,9 @@ class CoreType:
             kind = part.get("type")
             if kind == "definition-ref":
                 todo.append(self.definitions[_get(part, "schema_ref")])
-            elif kind == "typed-dict" and not _by_name(part.get("config", {})):
+            elif kind == "typed-dict" and not part.get("config", {}).get(
+                "validate_by_name"
+            ):
                 for name, field in _get(part, "fields").items():
                     alias = field.get("validation_alias")
                     if alias is not None:
@@ -320,7 +317,7 @@ class CoreType:
 
     def text(self) -> str:
         """The type, the way `--help` shows it."""
-        return _text(self.schema, self.definitions, frozenset())
+        return _text(self, frozenset())
 
     def validator(self, owner: CoreClass) -> SchemaValidator:
         """A validator for the type on its own, with the config of its class."""
@@ -332,9 +329,9 @@ class CoreType:
         return SchemaValidator(cast("Any", schema), cast("Any", owner.config))
 
 
-def _text(schema: Any, definitions: Mapping[str, _Schema], seen: frozenset[str]) -> str:
+def _text(tp: CoreType, seen: frozenset[str]) -> str:
     """The type as text: what a config file holds, so the JSON side of a type."""
-    schema = CoreType.read(schema, definitions).schema
+    schema = tp.schema
     ref = _text_or_none(schema, "ref")
     if ref is not None:
         if ref in seen:
@@ -343,14 +340,13 @@ def _text(schema: Any, definitions: Mapping[str, _Schema], seen: frozenset[str])
         seen |= {ref}
 
     def inner(schema: Any) -> str:
-        return _text(schema, definitions, seen)
+        return _text(CoreType.read(schema, tp.definitions), seen)
 
     match schema:
         case {"type": "nullable", "schema": item}:
             text = f"{inner(item)} | null"
         case {"type": "union" | "tagged-union"}:
-            members = CoreType(schema, schema, definitions).members()
-            text = " | ".join(inner(member.outer) for _, member in members)
+            text = " | ".join(_text(member, seen) for member in tp.members())
         case {"type": "lax-or-strict", "strict_schema": item}:
             text = inner(item)
         case {"type": "json-or-python", "json_schema": item}:
@@ -511,26 +507,20 @@ class CoreClass:
         return alias
 
 
-_CLASS_ADAPTERS: dict[type, TypeAdapter[Any]] = {}
-
-
+@functools.cache
 def class_adapter(cls: type) -> TypeAdapter[Any]:
     """The adapter for a whole config class, with everything under it.
 
     A class that pydantic cannot read is a `SchemaError`.
     """
-    cached = _CLASS_ADAPTERS.get(cls)
-    if cached is None:
-        try:
-            with warnings.catch_warnings():
-                # pydantic warns that it does not enforce `ReadOnly` in a
-                # TypedDict, which nematocyte ignores anyway.
-                warnings.filterwarnings("ignore", "Item .* `ReadOnly` qualifier")
-                cached = read_type(cls)
-        except PYDANTIC_ERRORS as exc:
-            raise SchemaError(explain(cls, exc)) from exc
-        _CLASS_ADAPTERS[cls] = cached
-    return cached
+    try:
+        with warnings.catch_warnings():
+            # pydantic warns that it does not enforce `ReadOnly` in a
+            # TypedDict, which nematocyte ignores anyway.
+            warnings.filterwarnings("ignore", "Item .* `ReadOnly` qualifier")
+            return read_type(cls)
+    except PYDANTIC_ERRORS as exc:
+        raise SchemaError(explain(cls, exc)) from exc
 
 
 def _core_class(cls: type) -> CoreClass:
@@ -584,7 +574,7 @@ def _check_format() -> None:
     found = {
         "the tag of a class": tagged.type.tag == "tag",
         "the discriminator": group.type.discriminator is len,
-        "the tags of a union": [tag for tag, _ in group.type.members()] == ["x", "y"],
+        "the tags of a union": [tp.tag for tp in group.type.members()] == ["x", "y"],
         "the alias of a dataclass field": aliased.alias == "a",
         "the alias of a TypedDict key": key.alias == "k",
         "the doc of a dataclass field": aliased.doc == "doc",

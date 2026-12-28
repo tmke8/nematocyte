@@ -28,6 +28,7 @@ from typing_extensions import TypedDict, is_typeddict
 from pydantic import Discriminator, PydanticUserError, Tag, TypeAdapter
 
 from ._errors import GROUP_SPELLING, OPTION_KEY, TYPEDDICT_GROUP_SPELLING
+from ._types import is_config_class
 
 __all__ = ["PYDANTIC_ERRORS", "explain", "read_type"]
 
@@ -108,7 +109,7 @@ def _problem(cls: type, hint: Any) -> Exception | None:
 
 def _field_message(where: str, hint: Any, problem: Exception, *, hidden: bool) -> str:
     members, metadata = _members(hint)
-    if any(_is_config_class(member) for member, _ in members) and any(
+    if any(is_config_class(member) for member, _ in members) and any(
         isinstance(m, Discriminator) for m in metadata
     ):
         cause = _group_cause(members, metadata)
@@ -135,7 +136,7 @@ type _Member = tuple[Any, list[Any]]
 
 def _group_cause(members: list[_Member], metadata: list[Any]) -> str | None:
     """What is wrong with the union of a group; `None` if it is something else."""
-    others = [tp for tp, _ in members if not _is_config_class(tp)]
+    others = [tp for tp, _ in members if not is_config_class(tp)]
     dicts = [tp for tp, _ in members if is_typeddict(tp)]
     spelling = TYPEDDICT_GROUP_SPELLING if dicts else GROUP_SPELLING
     if type(None) in others:
@@ -179,10 +180,6 @@ def _group_cause(members: list[_Member], metadata: list[Any]) -> str | None:
     return None
 
 
-def _is_config_class(tp: object) -> bool:
-    return isinstance(tp, type) and (dataclasses.is_dataclass(tp) or is_typeddict(tp))
-
-
 def _members(tp: Any) -> tuple[list[_Member], list[Any]]:
     """The members of a union, and the metadata of the union itself."""
     metadata: list[Any] = []
@@ -213,7 +210,7 @@ def _config_classes(tp: Any, aliases: frozenset[Any] = frozenset()) -> Iterator[
     if isinstance(tp, TypeAliasType):
         if tp not in aliases:
             yield from _config_classes(tp.__value__, aliases | {tp})
-    elif isinstance(tp, type) and _is_config_class(tp):
+    elif is_config_class(tp):
         yield tp
     else:
         for arg in (get_origin(tp), *get_args(tp)):

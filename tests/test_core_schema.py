@@ -598,3 +598,24 @@ def test_validators_are_reused_by_later_composes() -> None:
     assert after > before
     nematocyte.compose(C)
     assert len(_schema._VALIDATORS) == after
+
+
+def test_class_of_many_items_is_read_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    @dataclass
+    class Item:
+        x: int = 1
+
+    @dataclass
+    class C:
+        items: list[Item] = field(default_factory=lambda: [Item(), Item(), Item()])
+
+    read: list[type] = []
+    core_class = _schema.core_class
+
+    def count(cls: type) -> _core.CoreClass:
+        read.append(cls)
+        return core_class(cls)
+
+    monkeypatch.setattr(_schema, "core_class", count)
+    assert nematocyte.compose(C) == C()
+    assert read.count(Item) == 1

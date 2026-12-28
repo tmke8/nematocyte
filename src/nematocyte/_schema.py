@@ -8,19 +8,18 @@ from collections.abc import Mapping
 import dataclasses
 from dataclasses import dataclass
 import enum
+import functools
 import inspect
 import re
 import sys
 from typing import Any, TypeIs, cast
-
-# Unlike `typing.is_typeddict`, this also recognises `typing_extensions.TypedDict`,
-# which is a class of its own, for `closed=True` and other newer features.
-from typing_extensions import TypeForm, is_typeddict
+from typing_extensions import TypeForm
 
 from pydantic_core import SchemaValidator
 
 from ._core import CoreClass, CoreType, core_class
 from ._errors import GROUP_SPELLING, OPTION_KEY, TYPEDDICT_GROUP_SPELLING, SchemaError
+from ._types import is_config_class, is_typeddict_class
 
 __all__ = [
     "RESERVED_KEY",
@@ -33,10 +32,8 @@ __all__ = [
     "field_validator",
     "first_paragraph",
     "input_keys",
-    "is_config_class",
     "is_dict_or_frozendict",
     "is_exact_dict_or_frozendict",
-    "is_typeddict_class",
     "pick",
     "subconfig",
     "validate_schema",
@@ -191,10 +188,6 @@ class FieldInfo:
         return None
 
 
-def is_typeddict_class(tp: object) -> bool:
-    return isinstance(tp, type) and is_typeddict(tp)
-
-
 # A `frozendict` (Python 3.15) is hashable, so a dataclass takes it as the
 # default of a TypedDict field without `default_factory`; that is experimental.
 if sys.version_info >= (3, 15):
@@ -216,11 +209,6 @@ def is_dict_or_frozendict(value: object) -> TypeIs[Mapping[Any, Any]]:
 def is_exact_dict_or_frozendict(value: object) -> TypeIs[Mapping[Any, Any]]:
     """Whether `value` is a dict or a `frozendict`, and not of a subclass."""
     return type(value) in _DICT_TYPES
-
-
-def is_config_class(tp: object) -> bool:
-    """Whether `tp` is a dataclass or a `TypedDict`."""
-    return isinstance(tp, type) and (dataclasses.is_dataclass(tp) or is_typeddict(tp))
 
 
 def config_class(config_cls: TypeForm[Any]) -> type:
@@ -258,26 +246,6 @@ def _declared_option(member: CoreClass) -> str | None:
     return _check_option_name(names[0], where)
 
 
-def _option_name(member: CoreClass, tag: str | None, where: str) -> str:
-    """The name of a member of a group: from its `Tag`, or a TypedDict's key."""
-    if is_typeddict_class(member.cls):
-        name = _declared_option(member)
-        if name is None:
-            raise SchemaError(
-                f"{where}: the TypedDict {member.cls.__name__} is a member of a "
-                f"group, and so has to name its option in the key "
-                f'{OPTION_KEY}: Literal["..."].'
-            )
-        return name
-    if tag is None:
-        raise SchemaError(
-            f"{where}: the member {member.cls.__name__} of the group has no name. "
-            f"Every member needs one Tag, and the union needs nematocyte.pick: "
-            f"{GROUP_SPELLING}."
-        )
-    return _check_option_name(tag, where)
-
-
 def _check_member_extra(member: CoreClass, where: str) -> None:
     """Refuse a dataclass option whose pydantic config handles unknown keys.
 
@@ -311,13 +279,12 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
         # In `Annotated[X, Tag("x")] | None`, the tag is on the inside.
         tp = inner
     members = tp.members()
-    if not any(member.is_class for _, member in members):
+    if not any(member.is_class for member in members):
         return _Analysis(Kind.VALUE)
     discriminated = tp.discriminator is not None
     if len(members) == 1 and not discriminated:
-        tag, member = members[0]
-        config_cls = CoreClass.of(member)
-        if tag is None and _declared_option(config_cls) is None:
+        config_cls = CoreClass.of(members[0])
+        if members[0].tag is None and _declared_option(config_cls) is None:
             return _Analysis(Kind.CONFIG, config_cls=config_cls, optional=optional)
     options = _options(members, where)
     typeddicts = any(is_typeddict_class(cls.cls) for cls in options.values())
@@ -350,12 +317,10 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
     )
 
 
-def _options(
-    members: list[tuple[str | None, CoreType]], where: str
-) -> dict[str, CoreClass]:
+def _options(members: list[CoreType], where: str) -> dict[str, CoreClass]:
     """The options of a group by name, each checked."""
     options: dict[str, CoreClass] = {}
-    for tag, tp in members:
+    for tp in members:
         if not tp.is_class:
             raise SchemaError(
                 f"{where}: a union with a dataclass or a TypedDict in it is a "
@@ -370,9 +335,22 @@ def _options(
                     f"({member.cls.__name__}). A TypedDict names its option in its "
                     f'own key instead: {OPTION_KEY}: Literal["..."].'
                 )
+            name = _declared_option(member)
+            if name is None:
+                raise SchemaError(
+                    f"{where}: the TypedDict {member.cls.__name__} is a member of a "
+                    f"group, and so has to name its option in the key "
+                    f'{OPTION_KEY}: Literal["..."].'
+                )
         else:
             _check_member_extra(member, where)
-        name = _option_name(member, tag, where)
+            if tp.tag is None:
+                raise SchemaError(
+                    f"{where}: the member {member.cls.__name__} of the group has no "
+                    f"name. Every member needs one Tag, and the union needs "
+                    f"nematocyte.pick: {GROUP_SPELLING}."
+                )
+            name = _check_option_name(tp.tag, where)
         for other_name, other in options.items():
             if other_name == name:
                 raise SchemaError(
@@ -447,6 +425,7 @@ def _fields(owner: CoreClass) -> Fields:
     return result
 
 
+@functools.cache
 def input_keys(cls: type) -> dict[str, str]:
     """The key in the input for each attribute of a dataclass inside a value.
 
@@ -489,7 +468,7 @@ def validate_schema(cls: type, *, root: bool = True) -> None:
             f"{cls.__name__}.{OPTION_KEY}: the root config class is not an option "
             f"of a group, and cannot have the key {OPTION_KEY!r}."
         )
-    if root and RESERVED_KEY in class_fields(cls):
+    if root and RESERVED_KEY in _fields(core):
         raise SchemaError(
             f"{cls.__name__}.{RESERVED_KEY}: {RESERVED_KEY!r} is reserved for "
             "nematocyte's run settings and cannot be the name of a field of the "

@@ -34,7 +34,6 @@ from ._schema import (
     class_fields,
     field_validator,
     first_paragraph,
-    is_typeddict_class,
     validate_schema,
 )
 from ._tree import (
@@ -49,6 +48,7 @@ from ._tree import (
     unknown_key_message,
 )
 from ._tree import Path as KeyPath
+from ._types import is_typeddict_class
 
 __all__ = ["Composer"]
 
@@ -969,10 +969,8 @@ class Composer:
             )
         if info.kind is Kind.GROUP and name in info.options:
             # Naming an option starts the node again from the class defaults.
-            cls = info.options[name]
-            node = Node(cls, path, info.fields_of(cls), option=name)
+            node = parent.new_child(info, info.options[name], option=name)
             node.touched = True
-            parent.children[info.name] = node
             parent.off.pop(info.name, None)
             return
 
@@ -1009,8 +1007,7 @@ class Composer:
             # A chain of presets ends at the class defaults, as a chain of
             # named configs for a group ends at an option.
             assert info.config_cls is not None
-            fields = info.fields_of(info.config_cls)
-            parent.children[info.name] = Node(info.config_cls, path, fields)
+            parent.new_child(info, info.config_cls)
             parent.off.pop(info.name, None)
         else:
             raise _error(

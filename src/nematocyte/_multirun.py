@@ -92,6 +92,7 @@ def check_params(params: dict[KeyPath, Any], config_cls: type, where: str) -> No
     Where a path goes through a group, it is enough that one option of the
     group has the field: which option is selected is only known in a run.
     """
+    fields = class_fields(config_cls)
     for path in params:
         key = ".".join(path)
         if path[0] == RESERVED_KEY:
@@ -99,7 +100,7 @@ def check_params(params: dict[KeyPath, Any], config_cls: type, where: str) -> No
                 f"{where}: the key {key!r} under 'params' is one of "
                 "nematocyte's run settings, which cannot be swept."
             )
-        if not schema_has_key(class_fields(config_cls), path):
+        if not schema_has_key(fields, path):
             raise ConfigError(
                 f"{where}: the key {key!r} under 'params' does not name a "
                 f"value of {config_cls.__name__}, whichever options are selected."

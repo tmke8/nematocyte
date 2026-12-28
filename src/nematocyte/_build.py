@@ -13,6 +13,7 @@ from ._core import class_adapter
 from ._errors import ConfigError
 from ._json_form import (
     Location,
+    as_step,
     first_difference,
     is_json_form,
     to_json_form,
@@ -124,7 +125,7 @@ def _split_location(value: Any, error: ErrorDetails) -> tuple[Location, list[str
             mapping = cast("Mapping[Any, Any]", value)
             key = next((key for key in mapping if str(key) == str(part)), MISSING)
             if key is not MISSING:
-                path.append(key if type(key) is int else str(key))
+                path.append(as_step(key))
                 value = mapping[key]
                 continue
         elif isinstance(value, list) and isinstance(part, int):

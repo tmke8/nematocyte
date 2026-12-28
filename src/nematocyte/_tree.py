@@ -19,9 +19,9 @@ from ._schema import (
     Kind,
     class_fields,
     is_dict_or_frozendict,
-    is_typeddict_class,
     subconfig,
 )
+from ._types import is_typeddict_class
 
 __all__ = [
     "Node",
@@ -133,10 +133,25 @@ class Node:
                 if info.kind is not Kind.VALUE and info.name not in self.children:
                     self.expand_field(info)
 
+    def new_child(
+        self,
+        info: FieldInfo,
+        cls: type,
+        *,
+        default: Any = MISSING,
+        option: str | None = None,
+        expand: bool = True,
+    ) -> Node:
+        """Put a new node for the subconfig or group `info` in `children`."""
+        path = (*self.path, info.name)
+        fields = info.fields_of(cls)
+        child = Node(cls, path, fields, default=default, option=option, expand=expand)
+        self.children[info.name] = child
+        return child
+
     def expand_field(self, info: FieldInfo) -> None:
         default = self.default_value(info)
         where = f"{self.class_name}.{info.name}"
-        path = (*self.path, info.name)
         if default is None and info.optional:
             # An optional subconfig or group that is off by default has no node.
             self.off[info.name] = -1
@@ -153,19 +168,13 @@ class Node:
                     f"{type(default).__name__}, but the field is declared as "
                     f"{info.config_cls.__name__}."
                 )
-            fields = info.fields_of(info.config_cls)
-            self.children[info.name] = Node(
-                info.config_cls, path, fields, default=default
-            )
+            self.new_child(info, info.config_cls, default=default)
         elif default is not MISSING:
             name = self._default_option(info, default, where)
             cls = (
                 info.options[name] if is_dict_or_frozendict(default) else type(default)
             )
-            fields = info.fields_of(cls)
-            self.children[info.name] = Node(
-                cls, path, fields, default=default, option=name
-            )
+            self.new_child(info, cls, default=default, option=name)
 
     @staticmethod
     def _default_option(info: FieldInfo, default: Any, where: str) -> str:
@@ -223,9 +232,7 @@ class Node:
         if child is None:
             assert info.optional
             assert info.config_cls is not None
-            fields = info.fields_of(info.config_cls)
-            child = Node(info.config_cls, (*self.path, info.name), fields)
-            self.children[info.name] = child
+            child = self.new_child(info, info.config_cls)
         self.off.pop(info.name, None)
         child.touched = True
         return child
@@ -365,8 +372,7 @@ def _fill_from_json_tree(
             message = unknown_key_message(node, str(key)).replace("\n", "\n    ")
             rebuild.errors.append(f"{where}: {message}")
             continue
-        child_path = (*path, info.name)
-        where = format_path(child_path)
+        where = format_path((*path, info.name))
         if info.kind is Kind.VALUE:
             node.set_value(info.name, value, rebuild.source)
             continue
@@ -384,9 +390,7 @@ def _fill_from_json_tree(
         value = cast("Mapping[Any, Any]", value)
         if info.kind is Kind.CONFIG:
             assert info.config_cls is not None
-            cls = info.config_cls
-            child = Node(cls, child_path, info.fields_of(cls), expand=False)
-            node.children[info.name] = child
+            child = node.new_child(info, info.config_cls, expand=False)
             _fill_from_json_tree(child, value, rebuild)
             continue
         options = ", ".join(info.options)
@@ -404,9 +408,7 @@ def _fill_from_json_tree(
             )
         else:
             cls = info.options[name]
-            fields = info.fields_of(cls)
-            child = Node(cls, child_path, fields, option=name, expand=False)
-            node.children[info.name] = child
+            child = node.new_child(info, cls, option=name, expand=False)
             _fill_from_json_tree(child, value, rebuild)
     for info in node.fields.values():
         if info.kind is Kind.VALUE or info.name in tree:

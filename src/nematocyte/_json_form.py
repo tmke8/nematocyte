@@ -12,6 +12,7 @@ from ._schema import input_keys, is_dict_or_frozendict, is_exact_dict_or_frozend
 
 __all__ = [
     "Location",
+    "as_step",
     "first_difference",
     "is_json_form",
     "to_json_form",
@@ -118,14 +119,14 @@ def without_json_form(value: Any, seen: frozenset[int] = frozenset()) -> _Part |
         found = without_json_form(item, inner)
         if found is not None:
             location, part = found
-            return (_step(key), *location), part
+            return (as_step(key), *location), part
     return None
 
 
 type _Pairs = list[tuple[Location, Any, Any]]
 
 
-def _step(key: Any) -> int | str:
+def as_step(key: Any) -> int | str:
     """A key of a dict or an index of a list, as a step of a location."""
     return key if type(key) is int else str(key)
 
@@ -178,7 +179,7 @@ def _mapping_parts(
         if key not in keys:
             return None
         pairs.append(((), key, keys[key]))
-        pairs.append(((_step(key),), item, actual[key]))
+        pairs.append(((as_step(key),), item, actual[key]))
     return pairs
 
 
