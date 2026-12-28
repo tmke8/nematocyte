@@ -445,7 +445,7 @@ typecheck = [
 requires-dist = [
     { name = "json5", marker = "extra == 'json5'", specifier = ">=0.17" },
     { name = "optuna", marker = "extra == 'optuna'", specifier = ">=4" },
-    { name = "pydantic", specifier = ">=2.12" },
+    { name = "pydantic", specifier = ">=2.13" },
     { name = "ruamel-yaml", specifier = ">=0.18" },
     { name = "submitit", marker = "extra == 'submitit'", specifier = ">=1.5" },
     { name = "typing-extensions", specifier = ">=4.16" },

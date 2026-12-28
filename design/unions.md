@@ -34,28 +34,25 @@ This replaces the registry in `hydra-example` (`CONFIG_GROUPS`, passed to
 `register_hydra_config`), where the field is typed as an abstract base and the
 allowed classes are listed somewhere else.
 
-The names and classes are read back with
-`typing.get_type_hints(Config, include_extras=True)`. This covers:
+The names and classes are read from the core schema that pydantic makes for
+the class
+([deserializer.md](deserializer.md#reading-the-config-classes-from-pydantic)).
+This covers:
 
 - **A reusable alias.**
   `type Model = Annotated[Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")], Discriminator(nematocyte.pick)]`
-  can be used for several fields. The alias has to be unwrapped through
-  `__value__`.
+  can be used for several fields.
 - **No common base class.** The members only have to be dataclasses. A base
   class is still possible, and useful for sharing an interface.
 - **Telling a group from an ordinary union.** `str | None` has no named
   dataclass members and stays a value.
 
-Things to get right:
-
-- `include_extras=True` is required. Without it `get_type_hints` strips
-  `Annotated`, and the names are gone.
-- The union reaches pydantic as it is written. nematocyte hands over the node
-  of a group as a mapping that holds the name of the selected option under
-  the key `_option_`, next to the fields, as `run_config()` returns it. `pick`
-  returns that name, and the member ignores the key, so an option of a
-  group of dataclasses cannot forbid unknown keys in its pydantic config
-  (see [deserializer.md](deserializer.md#unknown-keys)).
+The union reaches pydantic as it is written. nematocyte hands over the node
+of a group as a mapping that holds the name of the selected option under
+the key `_option_`, next to the fields, as `run_config()` returns it. `pick`
+returns that name, and the member ignores the key, so an option of a
+group of dataclasses cannot forbid unknown keys in its pydantic config
+(see [deserializer.md](deserializer.md#unknown-keys)).
 
 The names in the annotations are the built-in options. YAML files in the
 group's directory add further options on top, as before (see
@@ -295,9 +292,10 @@ the same as without `None`.
   alias or inline: `Annotated[A | B, Discriminator(...)] | None`. Its
   default is `None` (off), an instance of an option (on), or there is
   none.
-- **`None` inside the union is an error**, also for TypedDicts, where
-  pydantic would accept it, so that there is one spelling. The error shows
-  the spelling with `| None` outside.
+- **`None` inside the union of a group of dataclasses is an error**, which
+  shows the spelling with `| None` outside. For TypedDicts, it is the same as
+  `| None` outside: pydantic takes the `None` out of the union, and
+  nematocyte, which reads pydantic's core schema, cannot tell the two apart.
 - **One option is not enough.** `Annotated[A, Tag("a")] | None`, or a
   TypedDict with the key `_option_` and `| None`, is an error that points
   to the optional subconfig `A | None`, which `_some_` switches on: a name
@@ -453,8 +451,11 @@ class definition.
   field.
 - A single `Annotated[X, Tag("x")]` is a group with one option. It needs no
   `Discriminator`, since there is nothing to choose; one is allowed.
-- A member with more than one `Tag` is an error.
-- A class can be in a group only once, and an option name only once.
+- A class can be in a group only once.
+- Every option needs a name of its own. For TypedDicts, a name that is used
+  twice is an error. For dataclasses it is not noticed: pydantic keeps only
+  the last member with that `Tag`, and the others are not in its core schema.
+  In the same way, only the last `Tag` of a member with several counts.
 - No option can have a field whose name is an option of the same group,
   since the directory with that name would be both the option's and the
   field's

@@ -1,10 +1,11 @@
 """The text of `--help` and `--cfg` (`design/helptext.md`)."""
 
-from dataclasses import KW_ONLY, dataclass, field
+from collections.abc import Iterable, Sequence
+from dataclasses import KW_ONLY, dataclass, field, make_dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator, SecretStr, Tag
 import pytest
 from ruamel.yaml import YAML
 
@@ -12,8 +13,8 @@ import nematocyte
 from nematocyte._compose import Composer
 from nematocyte._help import format_cfg, format_help
 from nematocyte._overrides import parse_override
+from nematocyte._schema import class_fields
 from nematocyte._settings import Settings
-from nematocyte._types import type_text
 
 from .helpers import Activation, Config, write_files
 
@@ -274,10 +275,15 @@ def test_launcher_settings_get_help_the_same_way(config_dir: Path) -> None:
         (Literal["BN", "LN"] | None, "BN|LN | null"),
         (Annotated[float, "meta"], "float"),
         (tuple[int, ...], "tuple[int, ...]"),
+        (Sequence[int], "list[int]"),
+        (Iterable[int], "list[int]"),
+        (SecretStr, "SecretStr"),
+        (list[SecretStr] | None, "list[SecretStr] | null"),
     ],
 )
 def test_type_text(tp: Any, expected: str) -> None:
-    assert type_text(tp) == expected
+    cls = make_dataclass("Root", [("x", tp)])
+    assert class_fields(cls)["x"].type.text() == expected
 
 
 # -- --cfg ------------------------------------------------------------------

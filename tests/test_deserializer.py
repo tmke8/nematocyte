@@ -480,16 +480,65 @@ class WithStrictItems:
 
 @pytest.mark.parametrize(
     ("override", "where"),
-    [("items=[{x:1},{y:1}]", "items: "), ("points=[{x:1,y:2}]", "points: ")],
+    [("items=[{x:1},{y:1}]", "items[1].y: "), ("points=[{x:1,y:2}]", "points[0].y: ")],
 )
 def test_unknown_key_in_a_value_with_forbid(override: str, where: str) -> None:
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(WithStrictItems, overrides=[override])
     message = str(excinfo.value)
     assert where in message
-    assert "(at " in message
     assert "WithStrictItems." in message
     assert "the override" in message
+
+
+@dataclass
+class Inside:
+    numbers: list[int] = field(default_factory=list)
+    nested: dict[str, list[int]] = field(default_factory=dict)
+    by_number: dict[int, int] = field(default_factory=dict)
+    pair: tuple[int, int] = (1, 2)
+    either: int | list[int] = 1
+    mapping: dict[str, int] | list[StrictPoint] = field(default_factory=dict)
+
+
+@pytest.mark.parametrize(
+    ("override", "lines"),
+    [
+        ("inside.numbers=[1,a]", ["inside.numbers[1]: Input should"]),
+        (
+            "inside.numbers=[a,b]",
+            [
+                "inside.numbers: several errors:",
+                "    - inside.numbers[0]: Input should",
+                "    - inside.numbers[1]: Input should",
+            ],
+        ),
+        ("inside.nested={a:[1,b]}", ["inside.nested.a[1]: Input should"]),
+        ("inside.by_number={1:a}", ["inside.by_number[1]: Input should"]),
+        ("inside.pair=[1]", ["inside.pair[1]: Field required"]),
+    ],
+)
+def test_error_inside_a_value_has_the_full_path(
+    override: str, lines: list[str]
+) -> None:
+    root = make_dataclass("Root", [("inside", Inside, field(default_factory=Inside))])
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(root, overrides=[override])
+    message = str(excinfo.value)
+    for line in lines:
+        assert f"\n{line}" in message
+
+
+def test_type_names_of_a_union_are_not_in_the_path() -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Inside, overrides=["either=[1,a]"])
+    message = str(excinfo.value)
+    assert "either: the value fits none of the allowed types:" in message
+    assert "- either: Input should be a valid integer (as int)" in message
+    assert "- either[1]: Input should be a valid integer (as list[int])" in message
+    # A key that is also the name of a type is still a key.
+    with pytest.raises(ConfigError, match=r"- mapping\.int: .* \(as dict\[str,int\]\)"):
+        nematocyte.compose(Inside, overrides=["mapping={int:a}"])
 
 
 def test_default_values_are_validated_too() -> None:
@@ -531,9 +580,9 @@ TOKEN = object()
         (Any, Path("/tmp"), "", "PosixPath('/tmp')", "'/tmp'"),
         (Any, Adam(), "", "Adam(lr=0.1)", "{'lr': 0.1}"),
         (object, Path("/tmp"), "", "PosixPath('/tmp')", "'/tmp'"),
-        (list[Any], [Path("/tmp")], " (at 0)", "PosixPath('/tmp')", "'/tmp'"),
-        (dict[str, Any], {"a": Adam()}, " (at a)", "Adam(lr=0.1)", "{'lr': 0.1}"),
-        (Any, ((1, Color.RED),), " (at 0.1)", "<Color.RED: 'red'>", "'red'"),
+        (list[Any], [Path("/tmp")], "[0]", "PosixPath('/tmp')", "'/tmp'"),
+        (dict[str, Any], {"a": Adam()}, ".a", "Adam(lr=0.1)", "{'lr': 0.1}"),
+        (Any, ((1, Color.RED),), "[0][1]", "<Color.RED: 'red'>", "'red'"),
         (
             Any,
             datetime.date(2026, 1, 1),
@@ -553,7 +602,7 @@ def test_default_that_loses_its_type_is_rejected(
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(root)
     message = str(excinfo.value)
-    assert f"value: the default loses its type{where}:" in message
+    assert f"value{where}: the default loses its type:" in message
     assert f"{before} becomes {after}." in message
     assert "the default of Root.value" in message
 
@@ -679,9 +728,7 @@ def test_named_tuple_default_is_checked() -> None:
         size: int
 
     root = make_dataclass("Root", [("value", Any, field(default=Pair(Color.RED, 1)))])
-    with pytest.raises(
-        ConfigError, match=r"value: the default loses its type \(at 0\)"
-    ):
+    with pytest.raises(ConfigError, match=r"value\[0\]: the default loses its type"):
         nematocyte.compose(root)
 
 
@@ -805,16 +852,16 @@ def test_default_without_json_form_is_an_error() -> None:
 
 
 @pytest.mark.parametrize(
-    ("annotation", "default", "fragment"),
+    ("annotation", "default", "where", "fragment"),
     [
-        (Any, TOKEN, "(object)"),
-        (Any, Decimal("0.5"), "(Decimal)"),
-        (list[Any], [1, TOKEN], "(object) (at 1)"),
-        (dict[Any, int], {(1, 2): 3}, "(tuple)"),
+        (Any, TOKEN, "value", "(object)"),
+        (Any, Decimal("0.5"), "value", "(Decimal)"),
+        (list[Any], [1, TOKEN], "value[1]", "(object)"),
+        (dict[Any, int], {(1, 2): 3}, "value", "(tuple)"),
     ],
 )
 def test_value_without_json_form_is_an_error(
-    annotation: Any, default: object, fragment: str
+    annotation: Any, default: object, where: str, fragment: str
 ) -> None:
     root = make_dataclass(
         "Root", [("value", annotation, field(default_factory=lambda: default))]
@@ -822,7 +869,7 @@ def test_value_without_json_form_is_an_error(
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(root)
     message = str(excinfo.value)
-    assert "value: JSON has no form for" in message
+    assert f"\n{where}: JSON has no form for" in message
     assert fragment in message
     assert "Root.value" in message
 

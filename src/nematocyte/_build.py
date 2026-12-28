@@ -1,20 +1,34 @@
 """Turning the composed tree into config instances, with one call to pydantic."""
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
+import dataclasses
 from dataclasses import MISSING
 import json
-from typing import Any
+from typing import Any, cast
 
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
+from ._core import class_adapter
 from ._errors import ConfigError
-from ._json_form import first_difference, is_json_form, to_json_form, without_json_form
+from ._json_form import (
+    Location,
+    as_step,
+    first_difference,
+    is_json_form,
+    to_json_form,
+    without_json_form,
+)
 from ._overrides import format_value
-from ._schema import RESERVED_KEY, FieldInfo, Kind, class_adapter, field_adapter
+from ._schema import (
+    RESERVED_KEY,
+    FieldInfo,
+    Kind,
+    field_validator,
+    is_dict_or_frozendict,
+)
 from ._settings import Settings
 from ._tree import Node, format_path, unknown_key_message
-from ._types import type_text
 
 __all__ = ["build", "build_settings", "build_with_json"]
 
@@ -46,7 +60,6 @@ def _json_problems(root: Node, skip: str | None) -> list[str]:
         if found is None:
             continue
         inner, part = found
-        location = f" (at {inner})" if inner else ""
         if info.name in node.sources:
             hint = "Write it as a string, a number, a bool, a list or a mapping."
         else:
@@ -54,20 +67,16 @@ def _json_problems(root: Node, skip: str | None) -> list[str]:
                 "A value that a config file cannot hold belongs in a field "
                 "with init=False, set in __post_init__, or in a property."
             )
-        path = format_path((*node.path, info.name))
         errors.append(
-            f"{path}: JSON has no form for {part!r} "
-            f"({type(part).__name__}){location}, so it cannot be checked. "
+            f"{_path_inside(node, info, inner)}: JSON has no form for {part!r} "
+            f"({type(part).__name__}), so it cannot be checked. "
             f"{hint}\n    Value: {value!r} ({_origin(node, info)})"
             f"{_field_line(node, info)}"
         )
     return errors
 
 
-type _Loc = tuple[int | str, ...]
-
-
-def _locate(node: Node, loc: _Loc) -> tuple[Node, FieldInfo | None, _Loc]:
+def _locate(node: Node, loc: Location) -> tuple[Node, FieldInfo | None, Location]:
     """The node and the field that an error of pydantic is about.
 
     The rest of the location is inside the value of the field; with no
@@ -89,14 +98,55 @@ def _locate(node: Node, loc: _Loc) -> tuple[Node, FieldInfo | None, _Loc]:
     return current, None, ()
 
 
+def _path_inside(node: Node, info: FieldInfo, inside: Location) -> str:
+    """The path of a part of a value, such as `opt.layers[0].width`."""
+    text = format_path((*node.path, info.name))
+    for part in inside:
+        if isinstance(part, str) and part.isidentifier():
+            text += f".{part}"
+        else:
+            text += f"[{part!r}]"
+    return text
+
+
+def _split_location(value: Any, error: ErrorDetails) -> tuple[Location, list[str]]:
+    """Tell the path into a value from the names of types, in an error of pydantic.
+
+    In a union, pydantic puts the member that it tried into the location, as in
+    `("list[int]", 1)`. A part that is not in the value is such a name, apart
+    from a key or an item that is missing.
+    """
+    path: list[int | str] = []
+    names: list[str] = []
+    location = error["loc"]
+    for index, part in enumerate(location):
+        missing = error["type"] == "missing" and index == len(location) - 1
+        if isinstance(value, Mapping):
+            mapping = cast("Mapping[Any, Any]", value)
+            key = next((key for key in mapping if str(key) == str(part)), MISSING)
+            if key is not MISSING:
+                path.append(as_step(key))
+                value = mapping[key]
+                continue
+        elif isinstance(value, list) and isinstance(part, int):
+            path.append(part)
+            value = value[part] if part < len(value) else MISSING
+            continue
+        if missing:
+            path.append(part)
+        else:
+            names.append("a key" if part == "[key]" else str(part))
+    return tuple(path), names
+
+
 def _origin(node: Node, info: FieldInfo) -> str:
     if info.name in node.sources:
         return f"set in {node.sources[info.name]}"
-    return f"the default of {node.class_name}.{info.name}"
+    return f"the default of {node.class_name}.{info.attribute}"
 
 
 def _field_line(node: Node, info: FieldInfo) -> str:
-    described = f"{node.class_name}.{info.name} ({type_text(info.annotation)})"
+    described = f"{node.class_name}.{info.attribute} ({info.type.text()})"
     return f"\n    Field: {described}{'. ' + info.doc if info.doc else ''}"
 
 
@@ -122,25 +172,26 @@ def _value_error(node: Node, info: FieldInfo, details: list[ErrorDetails]) -> st
             f"{node.describe()} has no default."
         )
     lines: list[str] = []
+    union = False
     hint = ""
     for error in details:
-        inner = ".".join(str(part) for part in error["loc"])
-        location = f" (at {inner})" if inner else ""
-        lines.append(f"{error['msg']}{location}")
+        inside, names = _split_location(value, error)
+        union = union or bool(names)
+        tried = f" (as {', '.join(names)})" if names else ""
+        lines.append(f"{_path_inside(node, info, inside)}: {error['msg']}{tried}")
         scalar = isinstance(value, (bool, int, float))
-        if error["type"] == "string_type" and not inner and scalar:
+        if error["type"] == "string_type" and not error["loc"] and scalar:
             hint = _quote_hint(node, info, value)
     if len(lines) == 1:
-        message = f"{path}: {lines[0]}."
+        message = f"{lines[0]}."
     else:
-        message = f"{path}: the value fits none of the allowed types:" + "".join(
-            f"\n    - {line}" for line in lines
-        )
+        what = "the value fits none of the allowed types" if union else "several errors"
+        message = f"{path}: {what}:" + "".join(f"\n    - {line}" for line in lines)
     message += f"\n    Value: {value!r} ({_origin(node, info)})"
     return message + _field_line(node, info) + hint
 
 
-def _node_error(node: Node, rest: _Loc, error: ErrorDetails) -> str:
+def _node_error(node: Node, rest: Location, error: ErrorDetails) -> str:
     """The error for a node: an unknown key, or one raised by its constructor."""
     if rest and error["type"] in ("unexpected_keyword_argument", "extra_forbidden"):
         where = format_path((*node.path, str(rest[0])))
@@ -192,14 +243,53 @@ def _default_problems(
     for node, info in _value_fields(root, skip):
         if info.name in node.values or (id(node), info.name) in failed:
             continue
-        problem = _default_problem(node, info)
-        if problem is not None:
-            path = format_path((*node.path, info.name))
+        found = _default_problem(node, info)
+        if found is not None:
+            inside, problem = found
+            path = _path_inside(node, info, inside)
             errors.append(f"{path}: {problem}{_field_line(node, info)}")
     return errors
 
 
-def _default_problem(node: Node, info: FieldInfo) -> str | None:
+type _Problem = tuple[Location, str]
+"""Where in a value the problem is, and what it is."""
+
+
+def _dict_keys(value: Any) -> set[str]:
+    """The keys of all the dicts in a value, also below lists and dataclasses."""
+    if is_dict_or_frozendict(value):
+        inner = [_dict_keys(item) for item in value.values()]
+        return {key for key in value if isinstance(key, str)}.union(*inner)
+    if isinstance(value, (list, tuple, set, frozenset)):
+        return set[str]().union(*(_dict_keys(item) for item in value))
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        return _dict_keys(
+            [getattr(value, f.name, None) for f in dataclasses.fields(value)]
+        )
+    return set()
+
+
+def _alias_problem(node: Node, info: FieldInfo, default: Any) -> _Problem | None:
+    """The error if a default has a TypedDict inside a value, whose key has an alias.
+
+    pydantic would ignore the name of the key, without an error if it can be
+    left out.
+    """
+    keys = _dict_keys(default)
+    aliases = info.type.typeddict_aliases() if keys else {}
+    key = next((key for key in aliases if key in keys), None)
+    if key is None:
+        return None
+    return (), (
+        f"the default has the key {key!r} of a TypedDict, and the alias of "
+        f"that key is {aliases[key]!r}. Inside a value, the default is read "
+        f"as a config file is, where only the alias is known. Use a "
+        f"dataclass, or leave out the alias.\n    Value: {default!r} "
+        f"({_origin(node, info)})"
+    )
+
+
+def _default_problem(node: Node, info: FieldInfo) -> _Problem | None:
     """The error if a default that nothing set loses its type in JSON form.
 
     What pydantic makes of the JSON form of the default is compared with
@@ -210,23 +300,23 @@ def _default_problem(node: Node, info: FieldInfo) -> str | None:
     only then can the two forms give different results.
     """
     default = node.default_value(info)
-    if default is MISSING or is_json_form(default):
+    if default is MISSING:
         return None
-    adapter = field_adapter(info)
-    if adapter is None:
-        # A type that only the class's own pydantic config lets through.
-        return None
+    problem = _alias_problem(node, info, default)
+    if problem is not None or is_json_form(default):
+        return problem
+    validator = field_validator(info)
     try:
         # The JSON form is made from the same object that it is compared
         # with: a `default_factory` makes a new one each time.
         text = json.dumps(to_json_form(default))
-        result = adapter.validate_json(text, strict=True)
+        result = validator.validate_json(text, strict=True)
     except TypeError, ValueError:
         # No JSON form, which the build reports, or a value that pydantic
         # rejects (a `ValidationError` is a `ValueError`).
         return None
     try:
-        direct = adapter.validate_python(default)
+        direct = validator.validate_python(default)
     except ValidationError:
         # Only the JSON form is valid, as with `name: str = Path("x")`.
         return None
@@ -234,9 +324,8 @@ def _default_problem(node: Node, info: FieldInfo) -> str | None:
     if lost is None:
         return None
     inner, before, after = lost
-    location = f" (at {inner})" if inner else ""
-    return (
-        f"the default loses its type{location}: as a config file would hold "
+    return inner, (
+        f"the default loses its type: as a config file would hold "
         f"it, {before!r} becomes {after!r}. Give the field a type that builds "
         f"{type(before).__name__} from that, or a default that a config file "
         f"can hold.\n    Value: {default!r} ({_origin(node, info)})"

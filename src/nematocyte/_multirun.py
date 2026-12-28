@@ -28,7 +28,7 @@ from ._overrides import (
     parse_value,
 )
 from ._run import Entry, Job, JobResult, StartDir, check_job, job_label, log
-from ._schema import RESERVED_KEY, Kind, class_fields
+from ._schema import RESERVED_KEY, Fields, Kind, class_fields
 from ._settings import (
     LEVELS,
     BasicSweeper,
@@ -74,17 +74,16 @@ def parse_params(params: dict[Any, Any] | None, where: str) -> dict[KeyPath, Any
     return result
 
 
-def schema_has_key(config_cls: type, path: KeyPath) -> bool:
+def schema_has_key(fields: Fields, path: KeyPath) -> bool:
     """Whether `path` names a field for at least one choice of options."""
-    info = class_fields(config_cls).get(path[0])
+    info = fields.get(path[0])
     if info is None:
         return False
     if len(path) == 1:
         return True
     if info.kind is Kind.VALUE:
         return False
-    classes = list(info.options.values()) or [info.config_cls]
-    return any(cls is not None and schema_has_key(cls, path[1:]) for cls in classes)
+    return any(schema_has_key(info.fields_of(cls), path[1:]) for cls in info.nested)
 
 
 def check_params(params: dict[KeyPath, Any], config_cls: type, where: str) -> None:
@@ -93,6 +92,7 @@ def check_params(params: dict[KeyPath, Any], config_cls: type, where: str) -> No
     Where a path goes through a group, it is enough that one option of the
     group has the field: which option is selected is only known in a run.
     """
+    fields = class_fields(config_cls)
     for path in params:
         key = ".".join(path)
         if path[0] == RESERVED_KEY:
@@ -100,7 +100,7 @@ def check_params(params: dict[KeyPath, Any], config_cls: type, where: str) -> No
                 f"{where}: the key {key!r} under 'params' is one of "
                 "nematocyte's run settings, which cannot be swept."
             )
-        if not schema_has_key(config_cls, path):
+        if not schema_has_key(fields, path):
             raise ConfigError(
                 f"{where}: the key {key!r} under 'params' does not name a "
                 f"value of {config_cls.__name__}, whichever options are selected."

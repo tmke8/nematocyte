@@ -8,9 +8,16 @@ import math
 from pathlib import PurePath
 from typing import Any, cast
 
-from ._schema import is_dict_or_frozendict, is_exact_dict_or_frozendict
+from ._schema import input_keys, is_dict_or_frozendict, is_exact_dict_or_frozendict
 
-__all__ = ["first_difference", "is_json_form", "to_json_form", "without_json_form"]
+__all__ = [
+    "Location",
+    "as_step",
+    "first_difference",
+    "is_json_form",
+    "to_json_form",
+    "without_json_form",
+]
 
 
 def _json_set(value: set[Any] | frozenset[Any]) -> list[Any]:
@@ -52,9 +59,8 @@ def to_json_form(value: Any) -> Any:
     elif dataclasses.is_dataclass(value) and not isinstance(value, type):
         # A dataclass in the position of a value, such as an item of a list.
         result = {
-            field.name: to_json_form(getattr(value, field.name))
-            for field in dataclasses.fields(value)
-            if field.init
+            key: to_json_form(getattr(value, name))
+            for name, key in input_keys(type(value)).items()
         }
     return result
 
@@ -85,19 +91,22 @@ def is_json_form(value: Any) -> bool:
 
 _JSON_SCALARS = (str, int, float, bool, type(None))
 
-type _Part = tuple[str, Any]
+type Location = tuple[int | str, ...]
+"""Where something is inside a value: indices of lists and keys of dicts."""
+
+type _Part = tuple[Location, Any]
 
 
 def without_json_form(value: Any, seen: frozenset[int] = frozenset()) -> _Part | None:
     """The first part of a value in JSON form that JSON has no form for.
 
-    The location is `""` for the value itself. A container that holds
+    The location is empty for the value itself. A container that holds
     itself has no JSON form either.
     """
     if isinstance(value, _JSON_SCALARS):
         return None
     if id(value) in seen or not isinstance(value, (dict, list)):
-        return "", value
+        return (), value
     inner = seen | {id(value)}
     items: Iterable[tuple[Any, Any]] = (
         cast("dict[Any, Any]", value).items()
@@ -106,35 +115,39 @@ def without_json_form(value: Any, seen: frozenset[int] = frozenset()) -> _Part |
     )
     for key, item in items:
         if not isinstance(key, _JSON_SCALARS):
-            return "", key
+            return (), key
         found = without_json_form(item, inner)
         if found is not None:
             location, part = found
-            return (f"{key}.{location}" if location else str(key)), part
+            return (as_step(key), *location), part
     return None
 
 
-type _Pairs = list[tuple[str, Any, Any]]
+type _Pairs = list[tuple[Location, Any, Any]]
 
 
-def first_difference(expected: Any, actual: Any) -> tuple[str, Any, Any] | None:
+def as_step(key: Any) -> int | str:
+    """A key of a dict or an index of a list, as a step of a location."""
+    return key if type(key) is int else str(key)
+
+
+def first_difference(expected: Any, actual: Any) -> tuple[Location, Any, Any] | None:
     """The first place where `actual` differs from `expected`, with both values.
 
     A list, tuple, set and frozenset count as the same, as do a dict and a
-    frozendict: a config file cannot tell them apart. The location is `""`
+    frozendict: a config file cannot tell them apart. The location is empty
     for the value itself.
     """
     if expected is actual:
         return None
     pairs = _parts(expected, actual)
     if pairs is None:
-        return "", expected, actual
+        return (), expected, actual
     for location, item, out in pairs:
         found = first_difference(item, out)
         if found is not None:
             inner, before, after = found
-            joined = f"{location}.{inner}" if location and inner else location or inner
-            return joined, before, after
+            return (*location, *inner), before, after
     return None
 
 
@@ -148,7 +161,7 @@ def _parts(expected: Any, actual: Any) -> _Pairs | None:
         return None
     if dataclasses.is_dataclass(expected) and not isinstance(expected, type):
         return [
-            (field.name, getattr(expected, field.name), getattr(actual, field.name))
+            ((field.name,), getattr(expected, field.name), getattr(actual, field.name))
             for field in dataclasses.fields(expected)
             if field.init
         ]
@@ -165,8 +178,8 @@ def _mapping_parts(
     for key, item in expected.items():
         if key not in keys:
             return None
-        pairs.append(("", key, keys[key]))
-        pairs.append((str(key), item, actual[key]))
+        pairs.append(((), key, keys[key]))
+        pairs.append(((as_step(key),), item, actual[key]))
     return pairs
 
 
@@ -192,7 +205,7 @@ def _collection_parts(
             del remaining[index]
         return []
     return [
-        (str(index), item, out)
+        ((index,), item, out)
         for index, (item, out) in enumerate(zip(expected, actual, strict=True))
     ]
 

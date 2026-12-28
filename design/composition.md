@@ -438,8 +438,8 @@ The rules:
 - `_replace_: true` drops everything that the layers below set or selected
   at its place, the default of the field included, as `~KEY` does for
   one key. For a TypedDict, the node is then as if nothing had set anything
-  in it. A TypedDict has no defaults, so it is an empty dict, and each
-  `Required` key has to be set again ("a value is required" otherwise). A
+  in it. Only the keys with a default of their own have a value, and every
+  other `Required` key has to be set again ("a value is required" otherwise). A
   subconfig or a group inside it is as if the TypedDict had no default: a
   group has no option selected, and a subconfig starts from the defaults of
   its class.

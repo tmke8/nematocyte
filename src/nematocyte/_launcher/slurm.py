@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from .._errors import ConfigError
+from .._globals import global_settings
 from .._run import Job, JobResult, StartDir, job_label, log, run_remote_job
 from .._settings import SubmititSlurmLauncher
 
@@ -88,6 +89,7 @@ def launch_slurm(
         [wrapper] * len(jobs),
         jobs,
         [start_dir] * len(jobs),
+        [global_settings()] * len(jobs),
     )
     results: list[JobResult] = []
     # The launching process waits for the whole array. A job with several

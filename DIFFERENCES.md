@@ -215,6 +215,21 @@ class Config:
 YAML files in `configs/model/` add options, as in Hydra. See
 [unions.md](design/unions.md).
 
+### A field can have another name in the config
+
+With pydantic's `Field(alias=...)`, the key in the config differs from the
+name of the field in Python. A structured config of Hydra has no such thing:
+
+```python
+@dataclass
+class Config:
+    learning_rate: Annotated[float, Field(alias="lr")]
+```
+
+The key is `lr` in every place, such as `lr=0.1` on the command line and
+`${lr}` in a config file, and `learning_rate=0.1` is an error. See
+[deserializer.md](design/deserializer.md#aliases).
+
 ### No `_target_` and no `instantiate`
 
 The class of every node comes from the schema. A config file never names

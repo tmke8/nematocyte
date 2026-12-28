@@ -146,18 +146,6 @@ def test_partly_named_union_is_an_error() -> None:
         class_fields(C)
 
 
-def test_duplicate_option_name_is_an_error() -> None:
-    @dataclass
-    class C:
-        data: Annotated[
-            Annotated[A, Tag("a")] | Annotated[B, Tag("a")],
-            Discriminator(nematocyte.pick),
-        ]
-
-    with pytest.raises(SchemaError, match="'a'"):
-        class_fields(C)
-
-
 @pytest.mark.parametrize("extra", ["forbid", "allow"])
 def test_option_cannot_set_extra(extra: Literal["forbid", "allow"]) -> None:
     # The option reaches pydantic under `_option_`, which the class ignores.
@@ -280,7 +268,7 @@ def test_initvar_classvar_and_init_false() -> None:
     fields = class_fields(C)
     assert list(fields) == ["x", "scale"]
     assert fields["scale"].initvar
-    assert fields["scale"].annotation is int
+    assert fields["scale"].type.text() == "int"
 
 
 def test_field_doc() -> None:

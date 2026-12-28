@@ -269,6 +269,98 @@ validation behaviour we would own.
 - An invalid value names the class and the type of the field in its error,
   next to the doc: `Field: Opt.lr (float). Learning rate.`
 
+### Reading the config classes from pydantic
+
+nematocyte does not read the annotations of a config class. What it knows
+about the fields, which are their names, aliases, types, defaults, docs and
+groups, is from the core schema that pydantic makes for the class
+(`TypeAdapter(Config).core_schema`). So nematocyte and pydantic cannot
+disagree about what a field is, and features of pydantic such as
+[aliases](#aliases) and generic classes need little code.
+
+- **The format is not stable by any promise of pydantic, so it is read
+  strictly.** Only `_core.py` knows the format. A type that is not known, or
+  a key that is not known in a part that nematocyte interprets, is a
+  `SchemaError` that names the version of pydantic. A new version of
+  pydantic can therefore break nematocyte, but with an error, and not with a
+  wrong config.
+- **What is optional is checked too.** A doc, an alias, a `Tag` or a default
+  that pydantic keeps in another place would only seem not to be there.
+  So the first time that a class is read, nematocyte reads a small class of
+  its own whose fields are known, and it is an error if anything is missing.
+- **A program can turn off both checks**, with
+  `nematocyte.set_global(check_pydantic_format=False)`
+  ([api.md](api.md#settings-for-the-whole-process)), to run with a new version of
+  pydantic before there is a version of nematocyte for it. Then the small
+  class is not read, a key that is not known is ignored, and a type that is
+  not known is a value, which only pydantic looks into. What nematocyte
+  cannot do without is still an error, such as the fields of a class. pydantic
+  checks the values as always, but what nematocyte does not find is missing
+  without a word, such as a doc in `--help`. The errors of both checks name
+  the call.
+- CI tests the lowest version of pydantic that is allowed, the locked one,
+  and the latest prerelease, also once a week.
+- **The fields of a class depend on where it is used.** `Box[int]` and
+  `Box[str]` are the same class with other fields, and a class without a
+  pydantic config of its own takes that of the class around it, such as an
+  `alias_generator`. So the fields of a subconfig are read from the core
+  schema of the root, and not from one of its own.
+- **The annotations are read only for an error.** There is no core schema for
+  a class that pydantic cannot read, and the error of pydantic does not name
+  the field. nematocyte then goes through the annotations to find it, for the
+  text of the error only.
+- **The text of an error of pydantic is never parsed or cut.** It is shown in
+  full or not at all, since its wording can change in any release. What
+  nematocyte needs to know about an error is from its structured parts, the
+  `type`, `loc` and `ctx`, or from the annotations. If a text is not good
+  enough to show, such as the one for an option without a `Tag`, which has a
+  whole core schema in it, nematocyte finds the cause itself and writes its
+  own message.
+- A `default_factory` that takes the other fields, as in
+  `Field(default_factory=lambda data: ...)`, is an error in the schema: the
+  values are not known when the defaults are read.
+
+### Aliases
+
+A field can have another name in the config than in Python, with pydantic's
+`Field(alias=...)`:
+
+```python
+@dataclass
+class Config:
+    learning_rate: Annotated[float, Field(alias="lr")]
+```
+
+- **The alias is the key**, wherever a key is written or shown: in config
+  files, on the command line (`lr=0.1`), in `${lr}`, in `--help` and `--cfg`,
+  in `run_config()` and `config.json`, and as the name of the directory for
+  the named configs of a subconfig or a group. The name of the field is not a
+  key: `learning_rate=0.1` is an error that lists `lr`.
+- In Python, the field keeps its name: `config.learning_rate`. For a
+  TypedDict, the key of the built dict is the name too,
+  `config["learning_rate"]`, as pydantic does it. A default instance is
+  written in Python, so it has the names: `Opt(learning_rate=0.1)`.
+- An error names the key, and the field next to its type:
+  `Field: Config.learning_rate (float)`.
+- `Field(validation_alias=...)` and an `alias_generator` in the pydantic
+  config work as well. A `serialization_alias` has no effect.
+- With `validate_by_alias=False` in the pydantic config, the name is the key.
+  With only `validate_by_name=True`, where pydantic accepts both, the alias is
+  the key, and the name is not one: a field has one key.
+- `AliasChoices` and `AliasPath` are errors in the schema, for the same
+  reason.
+- An alias has to differ from the keys of the other fields, and cannot be a
+  [reserved name](#reserved-names). A name that is reserved can be the name of
+  a field with an alias.
+- An alias that is not a name, such as `my-key`, can be used in a config file,
+  but not as a key on the command line or in a reference, whose grammars
+  do not have it.
+- **A TypedDict inside a value**, such as an item of `list[Opt]`, takes its
+  aliases in a config file. In a default, it is an error if one of its keys
+  has an alias: such a default is read as a config file is, where
+  `learning_rate` is an unknown key, which pydantic ignores. A dataclass
+  inside a value can have aliases also in a default.
+
 ### Strict validation through JSON
 
 pydantic's strict mode behaves differently on JSON input:
@@ -383,7 +475,8 @@ class Opt(TypedDict):
   recognise, and is needed for features such as `closed=True`.
 - A TypedDict node is built as a plain `dict`. There is no constructor and
   no `__post_init__` to run.
-- A TypedDict has no defaults. A `Required` key that nothing sets is an
+- A key of a TypedDict has no default, unless it is given one with
+  `Annotated[int, Field(default=3)]`. A `Required` key that nothing sets is an
   error ("a value is required"), as for a dataclass field without a
   default. A `NotRequired` key that nothing sets is left out of the dict,
   and `~KEY` on the command line leaves it out even if something set it
@@ -393,24 +486,25 @@ class Opt(TypedDict):
   ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging)),
   and on the command line a dict for the TypedDict does the same
   ([cli.md](cli.md#a-dict-for-a-typeddict-replaces-it)).
-  `total=False` and inheritance are read through `__required_keys__`.
+  A key with a default can be left out in the same ways, and then has its
+  default.
 - `NotRequired` is only for values. A subconfig or a group cannot be
   `NotRequired`: leaving a whole subconfig out of the dict is not
   supported. A subconfig or a group that can be switched off is typed
   `X | None` instead, and is `None` when it is off
   ([unions.md](unions.md#optional-subconfigs)).
-- `Required`, `NotRequired` and `ReadOnly` are stripped before nematocyte
-  reads the type of a key; pydantic reads them itself. `ReadOnly` has no
-  other effect: pydantic warns that it does not enforce it, and nematocyte
+- pydantic reads `Required`, `NotRequired` and `ReadOnly`. `ReadOnly` has no
+  effect: pydantic warns that it does not enforce it, and nematocyte
   silences that warning.
-- A TypedDict key has no doc; see [helptext.md](helptext.md).
+- A key gets its doc from `Field(description=...)`; see
+  [helptext.md](helptext.md).
 - The default of a dataclass field typed as a TypedDict is a dict, such as
   `field(default_factory=lambda: Opt(lr=0.1))`, or, as an experimental
   feature, a `frozendict`
   ([below](#experimental-a-frozendict-as-the-default-of-a-typeddict-field)).
   It is the default instance of the node ([unions.md](unions.md#defaults)):
   a key it leaves out is not set, so it is an error if the key is
-  `Required`.
+  `Required` and has no default.
 - A program whose TypedDicts have `Required` keys, or a group of TypedDicts,
   that no default fills in needs a primary config (`config_name`) or
   overrides to run.

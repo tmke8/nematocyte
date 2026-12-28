@@ -32,9 +32,8 @@ from ._schema import (
     FieldInfo,
     Kind,
     class_fields,
-    field_adapter,
+    field_validator,
     first_paragraph,
-    is_typeddict_class,
     validate_schema,
 )
 from ._tree import (
@@ -49,6 +48,7 @@ from ._tree import (
     unknown_key_message,
 )
 from ._tree import Path as KeyPath
+from ._types import is_typeddict_class
 
 __all__ = ["Composer"]
 
@@ -73,7 +73,7 @@ def _hydra_defaults_hint(file: ConfigFile, fields: Collection[str]) -> str:
 
 def _option_fields(info: FieldInfo) -> set[str]:
     """The names of the fields of all options of a group."""
-    return {name for cls in info.options.values() for name in class_fields(cls)}
+    return {name for cls in info.options.values() for name in info.fields_of(cls)}
 
 
 def _is_file_name(name: str) -> bool:
@@ -294,7 +294,7 @@ class Composer:
         child = parent.children.get(info.name)
         if child is None and info.config_cls is not None:
             # Off: the fields are those of the class, which `_some_` switches on.
-            child = Node(info.config_cls, path)
+            child = Node(info.config_cls, path, info.fields_of(info.config_cls))
         dotted = " ".join(
             f"{format_path(keys)}={format_value(inner)}"
             for keys, inner in _dotted(child, value, path)
@@ -969,9 +969,8 @@ class Composer:
             )
         if info.kind is Kind.GROUP and name in info.options:
             # Naming an option starts the node again from the class defaults.
-            node = Node(info.options[name], path, option=name)
+            node = parent.new_child(info, info.options[name], option=name)
             node.touched = True
-            parent.children[info.name] = node
             parent.off.pop(info.name, None)
             return
 
@@ -1008,7 +1007,7 @@ class Composer:
             # A chain of presets ends at the class defaults, as a chain of
             # named configs for a group ends at an option.
             assert info.config_cls is not None
-            parent.children[info.name] = Node(info.config_cls, path)
+            parent.new_child(info, info.config_cls)
             parent.off.pop(info.name, None)
         else:
             raise _error(
@@ -1532,11 +1531,8 @@ def _check_value_replaces(node: Node, info: FieldInfo, value: Any, label: str) -
 
 def _takes_a_mapping(info: FieldInfo) -> bool:
     """Whether the field accepts an empty dict, and so holds a mapping."""
-    adapter = field_adapter(info)
-    if adapter is None:
-        return False
     try:
-        adapter.validate_python({})
+        field_validator(info).validate_python({})
     except ValidationError:
         return False
     return True
@@ -1544,11 +1540,8 @@ def _takes_a_mapping(info: FieldInfo) -> bool:
 
 def _takes_none(info: FieldInfo) -> bool:
     """Whether the field accepts `None`, as `key=null` would give it."""
-    adapter = field_adapter(info)
-    if adapter is None:
-        return False
     try:
-        adapter.validate_json("null", strict=True)
+        field_validator(info).validate_json("null", strict=True)
     except ValidationError:
         return False
     return True
