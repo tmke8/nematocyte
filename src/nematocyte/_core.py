@@ -287,12 +287,12 @@ class CoreType:
             return [self]
         return [CoreType.read(choice, self.definitions) for choice in choices]
 
-    def typeddict_aliases(self) -> dict[str, Any]:
-        """The aliases of every `TypedDict` in the type, by the name of the key.
+    def aliased_typeddict_keys(self) -> set[str]:
+        """The names of the keys with an alias, of every `TypedDict` in the type.
 
         A key that can also be given by its name is left out.
         """
-        found: dict[str, Any] = {}
+        found: set[str] = set()
         seen: set[int] = set()
         todo: list[Any] = [self.outer]
         while todo:
@@ -310,9 +310,8 @@ class CoreType:
                 "validate_by_name"
             ):
                 for name, field in _get(part, "fields").items():
-                    alias = field.get("validation_alias")
-                    if alias is not None:
-                        found[name] = alias
+                    if field.get("validation_alias") is not None:
+                        found.add(name)
         return found
 
     def text(self) -> str:

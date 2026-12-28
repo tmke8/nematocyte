@@ -139,20 +139,73 @@ class Wrapper:
     inner: WithDefault
 
 
+class NotRequiredDict(TypedDict):
+    learning_rate: NotRequired[Annotated[float, Field(alias="lr")]]
+
+
 @pytest.mark.parametrize(
-    ("tp", "default"),
+    ("tp", "default", "message"),
     [
-        (list[WithDefault], [WithDefault(learning_rate=0.5)]),
-        (dict[str, WithDefault], {"a": WithDefault(learning_rate=0.5)}),
-        (list[Wrapper], [Wrapper(WithDefault(learning_rate=0.5))]),
-        (list[AliasedDict], [AliasedDict(learning_rate=0.5)]),
+        (
+            list[WithDefault],
+            [WithDefault(learning_rate=0.5)],
+            r"items\[0\]\.learning_rate: the field name 'learning_rate' cannot be used",
+        ),
+        (
+            dict[str, WithDefault],
+            {"a": WithDefault(learning_rate=0.5)},
+            r"items\.a\.learning_rate: the field name 'learning_rate' cannot be used",
+        ),
+        (
+            list[Wrapper],
+            [Wrapper(WithDefault(learning_rate=0.5))],
+            r"items\[0\]\.inner\.learning_rate: the field name .* cannot be used",
+        ),
+        (
+            list[NotRequiredDict],
+            [NotRequiredDict(learning_rate=0.5)],
+            r"items\[0\]\.learning_rate: the field name 'learning_rate' cannot be used",
+        ),
+        # The key is required, so the build reports it as missing.
+        (list[AliasedDict], [AliasedDict(learning_rate=0.5)], r"items\[0\]\.lr: "),
     ],
 )
-def test_aliased_typeddict_in_a_default_inside_a_value(tp: Any, default: Any) -> None:
+def test_aliased_typeddict_in_a_default_inside_a_value(
+    tp: Any, default: Any, message: str
+) -> None:
     # pydantic would drop the key `learning_rate`, and take 0.1 without an error.
     cls = make_dataclass("C", [("items", tp, field(default_factory=lambda: default))])
-    with pytest.raises(ConfigError, match=r"items(\[0\])?.*\blr\b"):
+    with pytest.raises(ConfigError, match=message):
         nematocyte.compose(cls)
+
+
+@pytest.mark.parametrize(
+    "default",
+    [
+        [{"learning_rate": Path("x")}],
+        # Both problems: the type is reported first.
+        [{"learning_rate": 0.5}, {"learning_rate": Path("x")}],
+    ],
+)
+def test_default_that_loses_its_type_next_to_an_aliased_typeddict(
+    default: Any,
+) -> None:
+    # The path is in a `dict[str, Any]`, so the alias is not what loses it.
+    tp = list[WithDefault | dict[str, Any]]
+    cls = make_dataclass("C", [("items", tp, field(default_factory=lambda: default))])
+    with pytest.raises(ConfigError, match=r"learning_rate: the default loses its type"):
+        nematocyte.compose(cls)
+
+
+def test_name_of_an_aliased_key_in_a_default_that_is_no_typeddict() -> None:
+    # pydantic takes the default as the `dict[str, float]`, which has no aliases.
+    @dataclass
+    class C:
+        x: dict[str, float] | list[AliasedDict] = field(
+            default_factory=lambda: {"learning_rate": 0.5}
+        )
+
+    assert nematocyte.compose(C) == C({"learning_rate": 0.5})
 
 
 def test_aliased_typeddict_inside_a_value_that_is_set() -> None:
