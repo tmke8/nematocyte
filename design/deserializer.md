@@ -299,6 +299,13 @@ disagree about what a field is, and features of pydantic such as
   a class that pydantic cannot read, and the error of pydantic does not name
   the field. nematocyte then goes through the annotations to find it, for the
   text of the error only.
+- **The text of an error of pydantic is never parsed or cut.** It is shown in
+  full or not at all, since its wording can change in any release. What
+  nematocyte needs to know about an error is from its structured parts, the
+  `type`, `loc` and `ctx`, or from the annotations. If a text is not good
+  enough to show, such as the one for an option without a `Tag`, which has a
+  whole core schema in it, nematocyte finds the cause itself and writes its
+  own message.
 - A `default_factory` that takes the other fields, as in
   `Field(default_factory=lambda data: ...)`, is an error in the schema: the
   values are not known when the defaults are read.

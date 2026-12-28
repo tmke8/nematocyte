@@ -20,7 +20,7 @@ from typing_extensions import TypeForm, is_typeddict
 from pydantic_core import SchemaValidator
 
 from ._core import CoreClass, CoreType, core_class
-from ._errors import GROUP_SPELLING, TYPEDDICT_GROUP_SPELLING, SchemaError
+from ._errors import GROUP_SPELLING, OPTION_KEY, TYPEDDICT_GROUP_SPELLING, SchemaError
 
 __all__ = [
     "RESERVED_KEY",
@@ -47,7 +47,6 @@ RESERVED_KEY = "run"
 
 SELF_KEY = "_self_"
 DEFAULTS_KEY = "_defaults_"
-OPTION_KEY = "_option_"
 DOC_KEY = "_doc_"
 """The top-level key of a config file that describes the file."""
 REPLACE_KEY = "_replace_"

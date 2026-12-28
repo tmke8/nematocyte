@@ -389,13 +389,46 @@ def test_error_names_the_innermost_field(tp: Any, where: str) -> None:
     assert "property" in str(excinfo.value)
 
 
-def test_error_for_an_option_without_a_name() -> None:
-    @dataclass
-    class C:
-        model: Annotated[Sgd | Adam, Discriminator(nematocyte.pick)]
+class Unnamed(TypedDict):
+    x: int
 
-    with pytest.raises(SchemaError, match=r"^C\.model: .*every option needs a name"):
-        validate_schema(C)
+
+class Named(TypedDict):
+    _option_: Literal["named"]
+
+
+_PICK = Discriminator(nematocyte.pick)
+_KEY = Discriminator("_option_")
+
+
+@pytest.mark.parametrize(
+    ("tp", "cause"),
+    [
+        (Annotated[Annotated[Sgd, Tag("sgd")] | Adam, _PICK], "for Adam. .* Tag"),
+        (Annotated[Sgd | Adam, _PICK], "for Sgd, Adam. .* Tag"),
+        (Annotated[Sgd | Adam, _PICK] | None, "for Sgd, Adam. .* Tag"),
+        (InitVar[Annotated[Sgd | Adam, _PICK]], "for Sgd, Adam. .* Tag"),
+        (Annotated[Named | Unnamed, _KEY], "for Unnamed. .* key _option_"),
+        (Annotated[Annotated[Sgd, Tag("sgd")] | int, _PICK], "int is not"),
+        (Annotated[Annotated[Sgd, Tag("sgd")] | Named, _PICK], "has both"),
+        (Annotated[Sgd | Adam, _KEY], "exactly one Discriminator"),
+    ],
+)
+def test_error_for_a_malformed_group(tp: Any, cause: str) -> None:
+    cls = make_dataclass("C", [("model", tp)])
+    with pytest.raises(SchemaError, match=rf"^C\.model: .*{cause}") as excinfo:
+        validate_schema(cls)
+    # The error of pydantic can have a whole core schema in it.
+    assert "'type'" not in str(excinfo.value)
+
+
+def test_error_for_a_group_with_an_unknown_problem() -> None:
+    class Other(TypedDict):
+        _option_: Literal["named"]
+
+    cls = make_dataclass("C", [("model", Annotated[Named | Other, _KEY])])
+    with pytest.raises(SchemaError, match=r"(?s)^C\.model: pydantic .*'named'"):
+        validate_schema(cls)
 
 
 def test_error_for_an_annotation_that_cannot_be_resolved() -> None:

@@ -5,12 +5,16 @@ from pathlib import Path
 
 __all__ = [
     "GROUP_SPELLING",
+    "OPTION_KEY",
     "PACKAGE_DIR",
     "TYPEDDICT_GROUP_SPELLING",
     "ConfigError",
     "DroppedValueWarning",
     "SchemaError",
 ]
+
+OPTION_KEY = "_option_"
+"""The key that names the option of a group."""
 
 GROUP_SPELLING = (
     'Annotated[Annotated[A, Tag("a")] | Annotated[B, Tag("b")], '
