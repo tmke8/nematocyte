@@ -16,6 +16,7 @@ import traceback
 from typing import Any
 
 from .._errors import ConfigError
+from .._globals import GlobalSettings, global_settings
 from .._run import Job, JobResult, StartDir, job_label, log, run_remote_job
 from .._settings import SubprocessLauncher
 
@@ -57,7 +58,11 @@ def _end_with_launching_process() -> None:
 
 
 def _job_process(
-    result: Path, wrapper: Callable[..., Any], job: Job, start: StartDir
+    result: Path,
+    wrapper: Callable[..., Any],
+    job: Job,
+    start: StartDir,
+    settings: GlobalSettings,
 ) -> None:
     """What the process of a job runs: it writes the value or the error to `result`.
 
@@ -72,7 +77,7 @@ def _job_process(
     value: Any = None
     error: str | None = None
     try:
-        value = run_remote_job(wrapper, job, start)
+        value = run_remote_job(wrapper, job, start, settings)
     except Exception:
         error = f"The job failed in its process:\n{traceback.format_exc()}"
     try:
@@ -145,7 +150,13 @@ def launch_subprocess(
                     # own, such as the workers of a data loader.
                     process = context.Process(
                         target=_job_process,
-                        args=(_result_file(directory, job), wrapper, job, start),
+                        args=(
+                            _result_file(directory, job),
+                            wrapper,
+                            job,
+                            start,
+                            global_settings(),
+                        ),
                         daemon=False,
                     )
                     _start(process)

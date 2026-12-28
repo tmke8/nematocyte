@@ -72,6 +72,26 @@ part of pydantic's `ConfigDict`.
   `TypeError` that names the key.
 - `compose` does not take options: it has no output directory.
 
+### Settings for the whole process
+
+```python
+nematocyte.set_global(check_pydantic_format=False)
+```
+
+- `check_pydantic_format` is `True` by default. With `False`, nematocyte tries
+  to run with a version of pydantic whose core schema it does not know,
+  instead of stopping with an error
+  ([deserializer.md](deserializer.md#reading-the-config-classes-from-pydantic)).
+- It is not in `nematocyte.Options`, because the format depends on the version
+  of pydantic that is installed, and not on the program. It also has to hold
+  for `compose` and `from_run_config`, which have no entry point.
+- It has to be called before the first config is composed or the entry point
+  is called. It can come after the function is decorated, since the decorator
+  does not read the core schema. A class that has been read is not read
+  again if the setting changes.
+- The launchers send the setting along with each job that runs in another
+  process: the call in the script may not run again there.
+
 ### A check of the whole config and its job
 
 ```python

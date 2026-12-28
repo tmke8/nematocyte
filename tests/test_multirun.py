@@ -20,6 +20,7 @@ import submitit
 from submitit.slurm import slurm
 
 import nematocyte
+from nematocyte import _globals
 from nematocyte._launcher import slurm_parameters
 from nematocyte._multirun import Multirun
 from nematocyte._run import Job, JobResult
@@ -447,6 +448,32 @@ def test_slurm_launcher_submits_one_array(
     # The jobs ran from their pickles, each in its own numbered directory.
     assert sorted(path.name for path in start.iterdir()) == ["0", "1", "2"]
     assert (start / "2" / ".nematocyte" / "config.json").is_file()
+
+
+@pytest.mark.usefixtures("fake_slurm")
+def test_slurm_job_gets_the_global_settings(
+    config_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    @nematocyte.main(Config, config_path=config_dir)
+    def main(config: Config) -> None:  # noqa: ARG001
+        checked = _globals.global_settings().check_pydantic_format
+        (nematocyte.job()["dir"] / "checked").write_text(str(checked))
+
+    results = FakeJob.results
+
+    def results_in_a_new_process(job: FakeJob) -> list[Any]:
+        # A new process starts with the default.
+        nematocyte.set_global(check_pydantic_format=True)
+        return results(job)
+
+    monkeypatch.setattr(FakeJob, "results", results_in_a_new_process)
+    nematocyte.set_global(check_pydantic_format=False)
+    try:
+        assert run(main, ["-m", "seed=1", "run.launcher=slurm_test"]) == 0
+    finally:
+        nematocyte.set_global(check_pydantic_format=True)
+    (written,) = (tmp_path / "outputs").glob("*/*/0/checked")
+    assert written.read_text() == "False"
 
 
 def test_slurm_job_name_defaults_to_the_script(

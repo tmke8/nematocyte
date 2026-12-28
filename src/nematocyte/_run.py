@@ -20,6 +20,7 @@ from ._build import build, build_settings, build_with_json
 from ._check import Check, run_check
 from ._core import class_adapter
 from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
+from ._globals import GlobalSettings, apply_globals
 from ._interpolation import JobInfo, job_path, job_subdir_name, resolve
 from ._options import Options
 from ._schema import RESERVED_KEY
@@ -423,8 +424,15 @@ def run_job(entry: Entry, job: Job, start: StartDir) -> Any:
         return entry.function(config)
 
 
-def run_remote_job(wrapper: Callable[..., Any], job: Job, start: StartDir) -> Any:
-    """What a job in another process runs. Module-level, so that it can be pickled."""
+def run_remote_job(
+    wrapper: Callable[..., Any], job: Job, start: StartDir, settings: GlobalSettings
+) -> Any:
+    """What a job in another process runs. Module-level, so that it can be pickled.
+
+    `settings` are those of the launching process. The script may not set
+    them again here, since the entry point can be pickled.
+    """
+    apply_globals(settings)
     entry = vars(wrapper)[ENTRY_ATTRIBUTE]
     assert isinstance(entry, Entry)
     return run_job(entry, job, start)

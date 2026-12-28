@@ -1,7 +1,10 @@
 """Reading the config classes from pydantic's core schema."""
 
+from collections.abc import Callable, Iterator
 from dataclasses import InitVar, dataclass, field, make_dataclass
 from pathlib import Path
+import subprocess
+import sys
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 from pydantic import (
@@ -21,7 +24,7 @@ from nematocyte import ConfigError, SchemaError, _core
 from nematocyte._core import CoreType
 from nematocyte._schema import class_fields, validate_schema
 
-from .helpers import write_files
+from .helpers import empty_config_dir, write_files
 from .test_help import cfg_text, help_text
 
 
@@ -342,6 +345,138 @@ def test_renamed_metadata_is_an_error(
     _core._check_format.cache_clear()
     with pytest.raises(SchemaError, match="where it is expected"):
         class_fields(Aliased)
+
+
+# -- set_global(check_pydantic_format=False) ---------------------------------
+
+
+def _new_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    known = _core._KNOWN_KEYS["dataclass-field"] - {"kw_only"}
+    monkeypatch.setitem(_core._KNOWN_KEYS, "dataclass-field", known)
+
+
+def _new_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_core, "_VALUE_TYPES", _core._VALUE_TYPES - {"float"})
+
+
+def _renamed_doc(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_core, "_UPDATES_KEY", "renamed")
+
+
+@pytest.fixture
+def restored_globals() -> Iterator[None]:
+    """Undo what the test sets for the whole process."""
+    _core._check_format.cache_clear()
+    yield
+    nematocyte.set_global(check_pydantic_format=True)
+
+
+def _local_class() -> type:
+    # A new class each time, since what is read from a class is cached.
+    return make_dataclass(
+        "Local",
+        [
+            ("x", float, field(default=0.1, doc="The doc.")),
+            ("sub", Sgd, field(default_factory=Sgd)),
+        ],
+    )
+
+
+@pytest.mark.usefixtures("restored_globals")
+@pytest.mark.parametrize("change", [_new_key, _new_type, _renamed_doc])
+def test_unknown_format_runs_without_the_check(
+    change: Callable[[pytest.MonkeyPatch], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    change(monkeypatch)
+    seen: list[Any] = []
+    cls = _local_class()
+    main = nematocyte.main(cls, config_path=empty_config_dir())(seen.append)
+    with pytest.raises(SchemaError, match=r"set_global\(check_pydantic_format=False\)"):
+        nematocyte.compose(cls)
+
+    # The function is decorated already.
+    nematocyte.set_global(check_pydantic_format=False)
+    main(["x=0.5", "sub.lr=0.2"])
+    assert seen == [cls(x=0.5, sub=Sgd(learning_rate=0.2))]
+    assert nematocyte.compose(cls, overrides=["x=0.5"]).x == 0.5
+    data: dict[str, nematocyte.JSONValue] = {"x": 0.5}
+    assert nematocyte.from_run_config(cls, data).x == 0.5
+    # The values are checked as always.
+    with pytest.raises(ConfigError, match="valid number"):
+        nematocyte.compose(cls, overrides=["x=a"])
+
+    # The check can be turned on again.
+    nematocyte.set_global(check_pydantic_format=True)
+    with pytest.raises(SchemaError):
+        nematocyte.compose(_local_class())
+
+
+@pytest.mark.usefixtures("restored_globals")
+def test_a_missing_part_is_an_error_even_without_the_check() -> None:
+    nematocyte.set_global(check_pydantic_format=False)
+    with pytest.raises(SchemaError, match="no key 'schema'") as excinfo:
+        CoreType.read({"type": "nullable"}, {}).without_none()
+    # The setting is of no help here.
+    assert "check_pydantic_format" not in str(excinfo.value)
+
+
+def test_global_setting_of_the_wrong_type_is_an_error() -> None:
+    wrong: Any = "false"
+    with pytest.raises(TypeError, match="check_pydantic_format.*bool.*'false'"):
+        nematocyte.set_global(check_pydantic_format=wrong)
+
+
+FORMAT_SCRIPT = """
+from dataclasses import dataclass
+import sys
+
+import nematocyte
+from nematocyte import _core
+
+
+@dataclass
+class Config:
+    x: int = 1
+
+
+@dataclass
+class Other:
+    y: int = 2
+
+
+@nematocyte.main(Config, config_path="configs")
+def main(config: Config):
+    # As if pydantic had a new key.
+    _core._KNOWN_KEYS["dataclass-field"] -= {"kw_only"}
+    print("composed", nematocyte.compose(Other), flush=True)
+
+
+if __name__ == "__main__":
+    if "unchecked" in sys.argv:
+        sys.argv.remove("unchecked")
+        # Not at the top level, so the process of a job does not run it.
+        nematocyte.set_global(check_pydantic_format=False)
+    main()
+"""
+
+
+@pytest.mark.parametrize("unchecked", [True, False])
+def test_subprocess_job_gets_the_global_settings(
+    tmp_path: Path, *, unchecked: bool
+) -> None:
+    write_files(tmp_path, {"app.py": FORMAT_SCRIPT, "configs/a.yaml": "x: 1\n"})
+    args = ["-m", "x=1", "run.launcher=subprocess", *["unchecked"] * unchecked]
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "app.py", *args],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert (done.returncode == 0) is unchecked, done.stderr
+    assert ("composed Other(y=2)" in done.stdout) is unchecked
+    assert ("nematocyte.set_global" in done.stderr) is not unchecked
 
 
 # -- naming the field when pydantic cannot read a class ---------------------

@@ -288,6 +288,16 @@ disagree about what a field is, and features of pydantic such as
   that pydantic keeps in another place would only seem not to be there.
   So the first time that a class is read, nematocyte reads a small class of
   its own whose fields are known, and it is an error if anything is missing.
+- **A program can turn off both checks**, with
+  `nematocyte.set_global(check_pydantic_format=False)`
+  ([api.md](api.md#settings-for-the-whole-process)), to run with a new version of
+  pydantic before there is a version of nematocyte for it. Then the small
+  class is not read, a key that is not known is ignored, and a type that is
+  not known is a value, which only pydantic looks into. What nematocyte
+  cannot do without is still an error, such as the fields of a class. pydantic
+  checks the values as always, but what nematocyte does not find is missing
+  without a word, such as a doc in `--help`. The errors of both checks name
+  the call.
 - CI tests the lowest version of pydantic that is allowed, the locked one,
   and the latest prerelease, also once a week.
 - **The fields of a class depend on where it is used.** `Box[int]` and

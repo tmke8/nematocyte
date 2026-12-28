@@ -277,6 +277,8 @@ assert_type(nematocyte.job()["dir"], Path)
 assert_type(nematocyte.job()["num"], int)
 assert_type(nematocyte.job()["log_level"], int)
 nematocyte.job()["number"]  # type: ignore[typeddict-item]  # pyright: ignore[reportGeneralTypeIssues]  # ty: ignore[invalid-typed-dict-key]
+assert_type(nematocyte.set_global(check_pydantic_format=False), None)
+nematocyte.set_global(check_format=False)  # type: ignore[call-arg]  # pyright: ignore[reportCallIssue]  # ty: ignore[missing-argument, unknown-argument]
 assert_type(nematocyte.configure_logging(), None)
 assert_type(nematocyte.configure_logging(file=False), None)
 assert_type(

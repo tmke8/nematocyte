@@ -4,7 +4,8 @@ This is the only module that knows the format of the core schema. pydantic
 gives no guarantee that the format is stable, so everything here is strict: a
 type or a key that is not known is a `SchemaError`, and never skipped. What
 could go missing without a trace, since it is optional, is covered by
-`_check_format`, which reads a class whose fields are known.
+`_check_format`, which reads a class whose fields are known. A program can
+turn off both with `set_global(check_pydantic_format=False)`.
 """
 
 from collections.abc import Iterator, Mapping
@@ -20,9 +21,16 @@ from pydantic_core import SchemaValidator
 
 from ._diagnose import PYDANTIC_ERRORS, explain, read_type
 from ._errors import SchemaError
+from ._globals import global_settings
 from ._overrides import format_value
 
-__all__ = ["CoreClass", "CoreField", "CoreType", "class_adapter", "core_class"]
+__all__ = [
+    "CoreClass",
+    "CoreField",
+    "CoreType",
+    "class_adapter",
+    "core_class",
+]
 
 type _Schema = Mapping[str, Any]
 
@@ -122,9 +130,15 @@ _UPDATES_KEY = "pydantic_js_updates"
 
 
 def _unknown(what: str) -> NoReturn:
+    hint = (
+        " A newer version of nematocyte may support this version of pydantic. To "
+        "try to run anyway, call "
+        "nematocyte.set_global(check_pydantic_format=False) first."
+    )
     raise SchemaError(
         f"nematocyte cannot read the core schema of pydantic {pydantic.VERSION}: "
         f"{what}. This is a problem of nematocyte, not of the config class."
+        f"{hint if global_settings().check_pydantic_format else ''}"
     )
 
 
@@ -146,11 +160,17 @@ def _text_or_none(schema: _Schema, key: str) -> str | None:
 
 
 def _checked(schema: Any) -> _Schema:
-    """`schema`, if its type is known, and its keys too where they are read."""
+    """`schema`, if its type is known, and its keys too where they are read.
+
+    Without the check of the format, a type that is not known is a value, and
+    a key that is not known is ignored.
+    """
     if not isinstance(schema, Mapping):
         _unknown(f"{type(schema).__name__} is in the place of a schema")
     schema = cast("_Schema", schema)
     kind = _get(schema, "type")
+    if not global_settings().check_pydantic_format:
+        return schema
     known = _KNOWN_KEYS.get(kind)
     if known is None:
         if kind not in _VALUE_TYPES:
@@ -531,7 +551,8 @@ def _core_class(cls: type) -> CoreClass:
 
 def core_class(cls: type) -> CoreClass:
     """Read the core schema that pydantic makes for a dataclass or a `TypedDict`."""
-    _check_format()
+    if global_settings().check_pydantic_format:
+        _check_format()
     return _core_class(cls)
 
 
