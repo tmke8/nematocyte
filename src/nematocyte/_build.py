@@ -1,7 +1,6 @@
 """Turning the composed tree into config instances, with one call to pydantic."""
 
 from collections.abc import Iterator, Mapping
-import dataclasses
 from dataclasses import MISSING
 import json
 from typing import Any, cast
@@ -255,37 +254,29 @@ type _Problem = tuple[Location, str]
 """Where in a value the problem is, and what it is."""
 
 
-def _dict_keys(value: Any) -> set[str]:
-    """The keys of all the dicts in a value, also below lists and dataclasses."""
-    if is_dict_or_frozendict(value):
-        inner = [_dict_keys(item) for item in value.values()]
-        return {key for key in value if isinstance(key, str)}.union(*inner)
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return set[str]().union(*(_dict_keys(item) for item in value))
-    if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return _dict_keys(
-            [getattr(value, f.name, None) for f in dataclasses.fields(value)]
-        )
-    return set()
+def _alias_problem(lost: tuple[Location, Any, Any], names: set[str]) -> _Problem:
+    """The error for a default that has the name of a TypedDict key with an alias.
 
-
-def _alias_problem(node: Node, info: FieldInfo, default: Any) -> _Problem | None:
-    """The error if a default has a TypedDict inside a value, whose key has an alias.
-
-    pydantic would ignore the name of the key, without an error if it can be
-    left out.
+    `lost` is where the default differs from what a config file would give, and
+    `names` has the keys with an alias. The key is on the way to the difference
+    if its own default took the place of the value, or else missing after it.
     """
-    keys = _dict_keys(default)
-    aliases = info.type.typeddict_aliases() if keys else {}
-    key = next((key for key in aliases if key in keys), None)
-    if key is None:
-        return None
-    return (), (
-        f"the default has the key {key!r} of a TypedDict, and the alias of "
-        f"that key is {aliases[key]!r}. Inside a value, the default is read "
-        f"as a config file is, where only the alias is known. Use a "
-        f"dataclass, or leave out the alias.\n    Value: {default!r} "
-        f"({_origin(node, info)})"
+    location, before, after = lost
+    for index, part in enumerate(location):
+        if part in names:
+            location, key = location[: index + 1], part
+            break
+    else:
+        kept = after if is_dict_or_frozendict(after) else {}
+        keys = before if is_dict_or_frozendict(before) else {}
+        key = next((key for key in keys if key in names and key not in kept), None)
+        if key is not None:
+            location = (*location, as_step(key))
+    what = "a field name" if key is None else f"the field name {key!r}"
+    return location, (
+        f"{what} cannot be used to specify a default, since inside a value, a "
+        f"field of a TypedDict is only known by its alias. Use a dataclass, or "
+        f"leave out the alias."
     )
 
 
@@ -295,16 +286,16 @@ def _default_problem(node: Node, info: FieldInfo) -> _Problem | None:
     What pydantic makes of the JSON form of the default is compared with
     what it makes of the default itself, for this field on its own, before
     a constructor can change it. A conversion that pydantic does anyway,
-    such as `1` to `1.0` for a float, does not count. Only a default that
-    `to_json_form` changes in more than the kinds of its containers is checked:
-    only then can the two forms give different results.
+    such as `1` to `1.0` for a float, does not count. A default that
+    `to_json_form` changes only in the kinds of its containers is not checked,
+    because the two forms give the same result. The exception is a type with a
+    `TypedDict` that has an alias: the default has the name of the key, which
+    is ignored in the JSON form, as in a config file.
     """
     default = node.default_value(info)
-    if default is MISSING:
+    names = info.type.aliased_typeddict_keys()
+    if default is MISSING or (is_json_form(default) and not names):
         return None
-    problem = _alias_problem(node, info, default)
-    if problem is not None or is_json_form(default):
-        return problem
     validator = field_validator(info)
     try:
         # The JSON form is made from the same object that it is compared
@@ -316,19 +307,31 @@ def _default_problem(node: Node, info: FieldInfo) -> _Problem | None:
         # rejects (a `ValidationError` is a `ValueError`).
         return None
     try:
-        direct = validator.validate_python(default)
+        direct = validator.validate_python(default, by_name=True)
     except ValidationError:
         # Only the JSON form is valid, as with `name: str = Path("x")`.
         return None
     lost = first_difference(direct, result)
     if lost is None:
         return None
+    origin = f"\n    Value: {default!r} ({_origin(node, info)})"
+    if names:
+        # If nothing is lost where the names are accepted, the alias is the cause.
+        try:
+            named = validator.validate_json(text, strict=True, by_name=True)
+        except ValidationError:
+            named = direct
+        other = first_difference(direct, named)
+        if other is None:
+            location, message = _alias_problem(lost, names)
+            return location, message + origin
+        lost = other
     inner, before, after = lost
     return inner, (
         f"the default loses its type: as a config file would hold "
         f"it, {before!r} becomes {after!r}. Give the field a type that builds "
         f"{type(before).__name__} from that, or a default that a config file "
-        f"can hold.\n    Value: {default!r} ({_origin(node, info)})"
+        f"can hold.{origin}"
     )
 
 

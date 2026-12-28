@@ -222,7 +222,10 @@ validation behaviour we would own.
   the kind of container changes which member pydantic picks:
   `list[Path] | set[str]` with the default `{"x"}` builds `{"x"}` from the
   default but `[Path("x")]` from its JSON form, and the field arrives as
-  `[Path("x")]` without an error.
+  `[Path("x")]` without an error. The exception is a field whose type has a
+  TypedDict with an alias in it: its default is always checked, because the
+  name of a key means something else in the two forms
+  ([below](#aliases)).
 - A date, a datetime and a time are written in JSON as their ISO strings,
   with `isoformat()`, whether they come from a default or from YAML, where
   an unquoted `2026-11-16` is a `date`. A `date` field gets its date back;
@@ -356,10 +359,17 @@ class Config:
   but not as a key on the command line or in a reference, whose grammars
   do not have it.
 - **A TypedDict inside a value**, such as an item of `list[Opt]`, takes its
-  aliases in a config file. In a default, it is an error if one of its keys
-  has an alias: such a default is read as a config file is, where
-  `learning_rate` is an unknown key, which pydantic ignores. A dataclass
-  inside a value can have aliases also in a default.
+  aliases in a config file. A default is written with the names of the keys,
+  but it is read as a config file is, where `learning_rate` is an unknown
+  key, which pydantic ignores. If the value of the key gets lost that way,
+  it is an error, found by the check for a default that loses its type: for
+  the default itself, that check lets pydantic accept the names as well
+  (`by_name=True`). The error says that the name cannot be used, and not that
+  a type is lost, if nothing is lost when the names are accepted in the JSON
+  form as well. A dict that pydantic does not read as that TypedDict,
+  such as one for the `dict[str, float]` in `dict[str, float] | list[Opt]`,
+  can have any key. A dataclass inside a value can have aliases also in a
+  default.
 
 ### Strict validation through JSON
 
@@ -585,7 +595,7 @@ describes a whole config without nematocyte, and nematocyte keeps no
 validation machinery of its own beyond mapping the errors back and the
 check for a default that loses its type, which pydantic does not make. That
 check still validates a field on its own, but only for a default that is
-not in JSON form.
+not in JSON form, or whose type has a TypedDict with an alias in it.
 
 ### Rejecting a bool for a number
 
