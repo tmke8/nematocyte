@@ -128,6 +128,32 @@ Give the field the type it holds (`color: Color`), or, for a choice between
 config classes, make it a group ([unions.md](design/unions.md)). See
 [deserializer.md](design/deserializer.md).
 
+### A value under `Any` keeps only what JSON holds
+
+nematocyte builds the config object from JSON. Where the type of a field
+does not say what to build, as with `Any`, a value from a config file or the
+command line arrives as JSON holds it. The keys of a mapping in JSON are
+strings, so a key that is an int in the YAML file becomes a string, without
+an error or a warning:
+
+| Field | In a config file | Hydra | nematocyte |
+| --- | --- | --- | --- |
+| `props: Any` | `props: {3: 1.0}` | `{3: 1.0}` | `{'3': 1.0}` |
+| `props: dict[Any, float]` | `props: {3: 1.0}` | `{3: 1.0}` | `{'3': 1.0}` |
+| `props: dict[int, Any]` | `props: {0: {1: 0.3}}` | `{0: {1: 0.3}}` | `{0: {'1': 0.3}}` |
+| `props: dict[int, dict[int, float]]` | `props: {0: {1: 0.3}}` | `{0: {1: 0.3}}` | `{0: {1: 0.3}}` |
+| `start: Any` | `start: 2026-11-16` | `'2026-11-16'` | `'2026-11-16'` |
+| `start: Any` | `start: 2026-11-16 12:30:00` | `'2026-11-16 12:30:00'` | `'2026-11-16T12:30:00'` |
+
+In the third row, the outer key is an int because the type says so, and the
+inner key is a string because its type is `Any`. Code that uses such a key
+as a number only fails later, when the program runs.
+
+Give the field the full type of what it holds, as in the fourth row. If a
+value can be a number or a mapping, use a union, such as
+`dict[int, dict[int, float] | float]`. See
+[api.md](design/api.md#reading-the-config-of-a-run-back).
+
 ### Dict fields are open, and replaced
 
 For a field typed `dict[...]`, such as
@@ -232,10 +258,27 @@ The key is `lr` in every place, such as `lr=0.1` on the command line and
 
 ### No `_target_` and no `instantiate`
 
-The class of every node comes from the schema. A config file never names
-Python code, and `_target_` is an unknown key like any other. A program that
-wants to name a class in its config keeps the import path in a `str` field
-and imports it itself. See [unions.md](design/unions.md).
+The class of every node comes from the schema, and `_target_` is an unknown
+key like any other. A config file can name a class only as the value of a
+field whose type allows it. For such a field, use pydantic's `ImportString`
+with the base class that the class must have:
+
+```python
+from pydantic import ImportString
+from torch.optim import Optimizer
+
+
+@dataclass
+class OptimizerCfg:
+    optimizer_cls: ImportString[type[Optimizer]]
+```
+
+With `optimizer_cls: torch.optim.AdamW` in a config file, the field holds
+the class `AdamW`, and the program calls it itself. A path that cannot be
+imported, or that leads to something other than a subclass of `Optimizer`,
+is an error when the config is composed. A default for such a field has to be
+the import path as a string, not the class. See
+[unions.md](design/unions.md#no-_target_).
 
 ### Switched off and on under `_defaults_` in a file
 

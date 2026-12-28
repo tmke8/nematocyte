@@ -559,9 +559,55 @@ key `_target_`, and `hydra.utils.instantiate` calls it with the other keys
 as arguments. nematocyte does not implement this.
 
 The class of every node comes from the schema: the type of the field, or
-the option of a group that is selected by name. A config file never names
-Python code.
+the option of a group that is selected by name. A config file can name a
+class only as the value of a field whose type allows it.
 
-A program that wants to name a class in its config holds the import path in
-a `str` field and imports it itself, as `opt.optimizer_cls` does in the
-example.
+### A field that names a class
+
+A program that wants to name a class in its config uses pydantic's
+[`ImportString`](https://docs.pydantic.dev/latest/api/types/#pydantic.types.ImportString),
+as `opt.optimizer_cls` does in the example:
+
+```python
+from pydantic import ImportString
+from torch.optim import Optimizer
+
+
+@dataclass
+class OptimizerCfg:
+    optimizer_cls: ImportString[type[Optimizer]] = field(  # ty: ignore[invalid-assignment]
+        default="torch.optim.AdamW",
+        doc="Import path of the optimizer class.",
+    )
+```
+
+The config holds the import path, as in
+`opt.optimizer_cls=torch.optim.SGD`, and the field of the config object
+holds the class. nematocyte only builds the config object with the class; it
+does not call it. This differs from `_target_` in that the config class
+decides which field can name a class, and which base class it must have.
+
+Compared with a `str` field and an import in the program:
+
+- A path that cannot be imported is an error when the config is composed,
+  also in the [`Validator`](validation.md). The error names the key and
+  where the value was set.
+- A class that is not a subclass of `Optimizer` is an error too.
+- `run_config()` and the saved `config.json` still hold the import path, and
+  `from_run_config` imports the class again.
+
+What to know when using it:
+
+- The default has to be the import path. The class itself, as in
+  `optimizer_cls: ImportString[type[Optimizer]] = AdamW`, is an error when
+  the config is composed, because JSON has no form for a class.
+- Type checkers see the type of the field as `type[Optimizer]`, so they
+  reject the string as a default, and the line needs a comment that turns
+  the error off. The comment above is the one for ty. A field without a
+  default, or with the default `None`, needs no comment.
+- The default is imported only when nematocyte builds the config object. An
+  `OptimizerCfg()` that the program or a test creates itself holds the string
+  `"torch.optim.AdamW"`.
+- Composing the config imports the module that the path names. This takes as
+  long as that import, runs the code at the top level of the module, and
+  needs the package to be installed, also where the config is only checked.

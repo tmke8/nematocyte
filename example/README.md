@@ -105,7 +105,7 @@ opt:                                   Config class for the optimisation.
                                          weight_decay_adamw    AdamW with a weight decay of 0.01.
 opt.lr=5e-05                           [float] Learning rate.
 opt.weight_decay=0.0                   [float] Weight decay.
-opt.optimizer_cls=torch.optim.AdamW    [str] Import path of the optimizer class.
+opt.optimizer_cls=torch.optim.AdamW    [is-subclass] Import path of the optimizer class.
 opt.optimizer_kwargs=null              [frozendict[str, any] | null] Further keyword
                                        arguments for the optimizer.
 

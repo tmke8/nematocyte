@@ -18,7 +18,15 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple, TypedDict
 from typing_extensions import sentinel
 
-from pydantic import AfterValidator, ConfigDict, Discriminator, Field, Tag, with_config
+from pydantic import (
+    AfterValidator,
+    ConfigDict,
+    Discriminator,
+    Field,
+    ImportString,
+    Tag,
+    with_config,
+)
 import pytest
 
 import nematocyte
@@ -889,3 +897,99 @@ def test_value_from_a_file_without_json_form_is_an_error(tmp_path: Path) -> None
     assert "c.yaml" in message
     assert "Root.blob" in message
     assert "Root.table" in message
+
+
+@pytest.mark.parametrize(
+    ("annotation", "text", "expected"),
+    [
+        # The table in DIFFERENCES.md, "A value under `Any` keeps only what
+        # JSON holds".
+        (Any, "{3: 1.0}", {"3": 1.0}),
+        (dict[Any, float], "{3: 1.0}", {"3": 1.0}),
+        (dict[int, Any], "{0: {1: 0.3}}", {0: {"1": 0.3}}),
+        (dict[int, dict[int, float]], "{0: {1: 0.3}}", {0: {1: 0.3}}),
+        (Any, "2026-11-16", "2026-11-16"),
+        (Any, "2026-11-16 12:30:00", "2026-11-16T12:30:00"),
+        # The union that the text below the table recommends.
+        (
+            dict[int, dict[int, float] | float],
+            "{0: {1: 0.3}, 2: 0.5}",
+            {0: {1: 0.3}, 2: 0.5},
+        ),
+    ],
+)
+def test_value_under_any_keeps_only_what_json_holds(
+    tmp_path: Path, annotation: Any, text: str, expected: object
+) -> None:
+    root = make_dataclass("Root", [("value", annotation, field(default=None))])
+    (tmp_path / "c.yaml").write_text(f"value: {text}\n")
+    assert nematocyte.compose(root, tmp_path, config_name="c").value == expected
+
+
+# -- a field that names a class (`design/unions.md`) ---------------------------
+
+
+@dataclass
+class NamesClass:
+    date_cls: ImportString[type[datetime.date]] = field(  # ty: ignore[invalid-assignment]
+        default="datetime.datetime",
+        doc="Import path of the date class.",
+    )
+    maybe_cls: ImportString[type[datetime.date]] | None = None
+
+
+@dataclass
+class NamesClassRoot:
+    sub: NamesClass = field(default_factory=NamesClass)
+
+
+def test_import_string_holds_the_class_and_the_dict_the_path() -> None:
+    config, data = nematocyte.compose_with_dict(
+        NamesClassRoot, overrides=["sub.maybe_cls=datetime.date"]
+    )
+    assert config.sub.date_cls is datetime.datetime
+    assert config.sub.maybe_cls is datetime.date
+    assert data == {
+        "sub": {
+            "date_cls": "datetime.datetime",
+            "maybe_cls": "datetime.date",
+        }
+    }
+    assert nematocyte.from_run_config(NamesClassRoot, data) == config
+
+
+def test_import_string_default_is_imported_only_by_nematocyte() -> None:
+    assert NamesClass().date_cls == "datetime.datetime"
+
+
+@pytest.mark.parametrize(
+    ("path", "problem"),
+    [
+        ("datetime.Typo", "datetime.Typo"),
+        ("no_such_module.Thing", "No module named 'no_such_module'"),
+        ("datetime.time", "subclass of date"),
+    ],
+)
+def test_import_string_error_names_the_key_and_the_file(
+    tmp_path: Path, path: str, problem: str
+) -> None:
+    (tmp_path / "c.yaml").write_text(f"sub:\n  date_cls: {path}\n")
+    result = nematocyte.Validator(NamesClassRoot, tmp_path).validate("c.yaml")
+    assert isinstance(result.error, ConfigError)
+    message = str(result.error)
+    assert "sub.date_cls: " in message
+    assert problem in message
+    assert "c.yaml" in message
+    assert "NamesClass.date_cls" in message
+
+
+def test_class_as_the_default_of_an_import_string_is_an_error() -> None:
+    @dataclass
+    class Root:
+        date_cls: ImportString[type[datetime.date]] = datetime.datetime
+
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(Root)
+    message = str(excinfo.value)
+    assert "date_cls: JSON has no form for" in message
+    assert "the default of Root.date_cls" in message
