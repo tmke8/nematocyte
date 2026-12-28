@@ -5,32 +5,7 @@ fewer features and more focus on usability.
 
 ## Where the design is
 
-The design documents are the specification. Read the relevant ones before
-changing code.
-
-| File | What it covers |
-| --- | --- |
-| `FEATURES.md` | The scope: the Hydra features the example project relies on |
-| `DIFFERENCES.md` | What works differently from Hydra, for users. Add an entry when a change makes nematocyte behave differently from Hydra in a way a user would notice |
-| `design/deserializer.md` | Building config instances from the config tree with one call to pydantic, and TypedDict configs |
-| `design/unions.md` | Config groups as tagged unions with `nematocyte.pick`, and how defaults work |
-| `design/composition.md` | How config files are found and merged into one tree |
-| `design/cli.md` | The override grammar, the flags, and the reserved `run` key |
-| `design/interpolation.md` | `${...}` references and the `now` resolver |
-| `design/api.md` | The public Python API |
-| `design/validation.md` | `validate_configs`, for checking every YAML file in a test |
-| `design/helptext.md` | `--help` and `--cfg` output, from `field(doc=...)` |
-| `design/multirun.md` | `--multirun`, sweepers and launchers (submitit, Optuna) |
-| `design/outputs.md` | Per-run output directories |
-| `design/logging.md` | `nematocyte.job()["log_level"]` and the opt-in `nematocyte.configure_logging()` |
-
-- **"Decided"** sections are binding.
-- **"Not in the first version"** means do not implement it, and do not build
-  hooks for it.
-- **"Rejected ideas"** were considered and turned down. Do not bring them
-  back.
-- **"How Hydra does it"** is background. Hydra's behaviour is only the
-  specification where a "Decided" section says "as in Hydra".
+The markdown files in `design/` contain the specification.
 
 If the documents do not cover something, or a decision turns out not to work
 when implemented, stop and ask. Do not settle it silently in the code. When
@@ -43,17 +18,6 @@ documents stay true.
 `pyproject.toml`; `python main.py` and `pytest` have to work there as its
 README describes. Its tests run from inside `example/`. It is GPL-licensed
 while the library is MIT, so do not copy code from it into `src/`.
-
-## Constraints
-
-- Do not use PyYAML; ruamel.yaml reads the config files as YAML 1.2.
-- No OmegaConf, Hydra or ANTLR at runtime. The override parser is written by
-  hand.
-- submitit and Optuna are optional extras, imported only when their option
-  is selected.
-- `hydra-core`, `hydra-qol` and `tyro` are in the `reference` dependency
-  group, to compare behaviour during development. The library must not
-  import them.
 
 ## Checks
 
@@ -140,3 +104,25 @@ A push to `main` needs CI to pass, so a release goes through a pull request:
 
 Do not create or push the tag. Publishing the draft on GitHub creates it,
 and the tag starts `release.yml`, which publishes to PyPI.
+
+## Avoid LLMisms in writing.
+
+- Avoid mannered prose. Mannered prose substitutes metaphor and flourish for
+  direct statement. Instead of "a parameter worth varying," the mannered writer
+  produces "a dial worth turning." Instead of "this point still matters," they
+  write "this point earns its keep." The phrases exist to display the writer,
+  not to convey the idea, and readers can tell. That is why mannered prose
+  irritates: it makes the reader work harder so the writer can perform. It is
+  also imprecise. Metaphors drag in connotations the writer did not choose and
+  cannot control. The fix is to say what you mean. When a literal phrase is
+  available, use it.
+- Be specific, not poetic. When writing material that faces a human or the
+  user, write plainly, simply, concretely, to be understood by a human who does
+  not have your context loaded.  Spell it out.  Use exact words instead of
+  vague ones.  Expand the sentence.  Include the context.  Move down the ladder
+  of abstraction.  Delete your darlings and eyeball kicks.  Optimizing for
+  poetry inevitably comes at the expense of optimizing for semantics, and the
+  words come out correspondingly vague and general so that poetic words and
+  turns can be substituted.  Look for exact, illuminating, non-poetic words at
+  just the right level of abstraction.  That is excellence.  To convey just the
+  right semantic information is its own beauty.
