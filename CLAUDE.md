@@ -60,6 +60,13 @@ while the library is MIT, so do not copy code from it into `src/`.
 Everything is run through uv, and everything that CI runs
 (`.github/workflows/ci.yml`) has to pass before work is reported as done.
 
+Do not run pytest as a background job of a shell script (`pytest &`), for
+example to run several suites at once. A shell starts such jobs with SIGINT
+ignored, and the tests that send Ctrl-C, such as
+`test_ctrl_c_ends_the_running_job_and_starts_no_other`, then fail although
+nothing is wrong. Run each suite in the foreground of its own command
+instead; separate commands can run in parallel.
+
 Do not loosen the ruff or ty configuration in `pyproject.toml` to make an
 error go away; fix the code, or ask. `ruff format` also formats the Python
 code blocks in the Markdown files.
