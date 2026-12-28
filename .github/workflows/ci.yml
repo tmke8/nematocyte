@@ -8,6 +8,9 @@ on:
   pull_request:
     branches:
       - main
+  # Every Monday, to find out about a new version of pydantic.
+  schedule:
+    - cron: "23 6 * * 1"
   # The release workflow runs all of CI before it publishes.
   workflow_call:
 
@@ -69,6 +72,42 @@ jobs:
       - name: Run tests
         run: |
           uv run pytest
+
+  # The format of pydantic's core schema, which nematocyte reads, is not covered
+  # by any guarantee of stability. The job `test` has the locked version.
+  pydantic:
+    name: pydantic (${{ matrix.version }})
+    runs-on: ubuntu-latest
+    # A prerelease that breaks something is a warning, and blocks no release.
+    # In the weekly run it is a failure, since GitHub sends mail only for those.
+    continue-on-error: ${{ matrix.version == 'prerelease' && github.event_name != 'schedule' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The lowest version that `pyproject.toml` allows.
+          - version: minimum
+            install: --resolution lowest-direct --upgrade-package pydantic --editable .
+          # The latest version, whether it is a prerelease or not.
+          - version: prerelease
+            install: --prerelease allow --upgrade-package pydantic --upgrade-package pydantic-core pydantic
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install the latest version of uv
+        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b # v8.1.0
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: |
+          uv sync --locked --group test
+      - name: Install the ${{ matrix.version }} version of pydantic
+        run: |
+          uv pip install ${{ matrix.install }}
+      # Without `--no-sync`, uv would install the locked version again.
+      - name: Run tests
+        run: |
+          uv run --no-sync python -c "import pydantic; print(pydantic.VERSION)"
+          uv run --no-sync pytest
 
   example:
     runs-on: ubuntu-latest
