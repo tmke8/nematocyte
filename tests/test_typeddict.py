@@ -114,15 +114,15 @@ def test_keys_of_a_typeddict_are_its_fields() -> None:
     assert fields["model"].kind is Kind.GROUP
     assert fields["seed"].required
     assert not fields["name"].required
-    assert fields["name"].annotation is str
+    assert fields["name"].is_text
 
 
 def test_total_required_readonly_and_inheritance() -> None:
     fields = class_fields(Child)
     assert list(fields) == ["a", "b", "c"]
     assert [info.required for info in fields.values()] == [True, False, True]
-    assert fields["b"].annotation is str
-    assert fields["c"].annotation == Annotated[list[int], "kept"]
+    assert fields["b"].is_text
+    assert fields["c"].type.text() == "list[int]"
 
 
 def test_typeddict_options_of_a_group() -> None:

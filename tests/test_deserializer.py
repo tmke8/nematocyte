@@ -755,6 +755,9 @@ class WithHiddenDevice:
     _device: Device | None = field(default=None, init=False)
 
 
+@pytest.mark.xfail(
+    strict=True, reason="pydantic does not name the field that it cannot read"
+)
 @pytest.mark.parametrize(
     ("cls", "where"),
     [

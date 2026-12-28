@@ -8,7 +8,7 @@ import math
 from pathlib import PurePath
 from typing import Any, cast
 
-from ._schema import is_dict_or_frozendict, is_exact_dict_or_frozendict
+from ._schema import input_keys, is_dict_or_frozendict, is_exact_dict_or_frozendict
 
 __all__ = ["first_difference", "is_json_form", "to_json_form", "without_json_form"]
 
@@ -52,9 +52,8 @@ def to_json_form(value: Any) -> Any:
     elif dataclasses.is_dataclass(value) and not isinstance(value, type):
         # A dataclass in the position of a value, such as an item of a list.
         result = {
-            field.name: to_json_form(getattr(value, field.name))
-            for field in dataclasses.fields(value)
-            if field.init
+            key: to_json_form(getattr(value, name))
+            for name, key in input_keys(type(value)).items()
         }
     return result
 

@@ -18,10 +18,11 @@ from pydantic import ValidationError
 from . import _check
 from ._build import build, build_settings, build_with_json
 from ._check import Check, run_check
+from ._core import class_adapter
 from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
 from ._interpolation import JobInfo, job_path, job_subdir_name, resolve
 from ._options import Options
-from ._schema import RESERVED_KEY, class_adapter
+from ._schema import RESERVED_KEY
 from ._settings import LEVELS, Settings
 from ._tree import Node, node_from_json_tree
 from ._types import JSONValue

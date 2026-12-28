@@ -1,0 +1,561 @@
+"""Reading pydantic's core schema, the only source for the fields of a class.
+
+This is the only module that knows the format of the core schema. pydantic
+gives no guarantee that the format is stable, so everything here is strict: a
+type or a key that is not known is a `SchemaError`, and never skipped. What
+could go missing without a trace, since it is optional, is covered by
+`_check_format`, which reads a class whose fields are known.
+"""
+
+from collections.abc import Iterator, Mapping
+from dataclasses import MISSING, dataclass, field
+import functools
+import pathlib
+from typing import Annotated, Any, Literal, NoReturn, TypedDict, cast
+import warnings
+
+import pydantic
+from pydantic import (
+    Discriminator,
+    Field,
+    PydanticSchemaGenerationError,
+    PydanticUserError,
+    SecretStr,
+    Tag,
+    TypeAdapter,
+)
+from pydantic_core import SchemaValidator
+
+from ._errors import SchemaError
+from ._overrides import format_value
+
+__all__ = ["CoreClass", "CoreField", "CoreType", "class_adapter", "core_class"]
+
+type _Schema = Mapping[str, Any]
+
+_COMMON = frozenset({"type", "metadata", "ref", "serialization"})
+
+_KNOWN_KEYS: dict[str, frozenset[str]] = {
+    "definitions": _COMMON | {"schema", "definitions"},
+    "definition-ref": _COMMON | {"schema_ref"},
+    "default": _COMMON
+    | {"schema", "default", "default_factory", "default_factory_takes_data"}
+    | {"on_error", "validate_default", "strict"},
+    "nullable": _COMMON | {"schema", "strict"},
+    "function-after": _COMMON | {"schema", "function"},
+    "function-before": _COMMON | {"schema", "function", "json_schema_input_schema"},
+    "function-wrap": _COMMON | {"schema", "function", "json_schema_input_schema"},
+    "union": _COMMON
+    | {"choices", "auto_collapse", "mode", "strict"}
+    | {"custom_error_type", "custom_error_message", "custom_error_context"},
+    "tagged-union": _COMMON
+    | {"choices", "discriminator", "strict", "from_attributes"}
+    | {"custom_error_type", "custom_error_message", "custom_error_context"},
+    "dataclass": _COMMON
+    | {"cls", "cls_name", "generic_origin", "schema", "fields", "config", "strict"}
+    | {"post_init", "frozen", "slots", "revalidate_instances"},
+    "dataclass-args": _COMMON
+    | {"dataclass_name", "fields", "computed_fields", "collect_init_only"}
+    | {"extra_behavior"},
+    "dataclass-field": _COMMON
+    | {"name", "schema", "kw_only", "init", "init_only", "frozen"}
+    | {"validation_alias", "serialization_alias"}
+    | {"serialization_exclude", "serialization_exclude_if"},
+    "typed-dict": _COMMON
+    | {"cls", "cls_name", "fields", "config", "strict", "total"}
+    | {"extra_behavior", "extras_schema", "computed_fields"},
+    "typed-dict-field": _COMMON
+    | {"schema", "required", "validation_alias", "serialization_alias"}
+    | {"serialization_exclude", "serialization_exclude_if"},
+}
+"""The keys of the parts of a schema that nematocyte interprets."""
+
+_VALUE_TYPES = frozenset(
+    [
+        "any",
+        "none",
+        "bool",
+        "int",
+        "float",
+        "decimal",
+        "fraction",
+        "str",
+        "bytes",
+        "date",
+        "time",
+        "datetime",
+        "timedelta",
+        "literal",
+        "missing-sentinel",
+        "ellipsis",
+        "enum",
+        "is-instance",
+        "is-subclass",
+        "callable",
+        "list",
+        "deque",
+        "tuple",
+        "set",
+        "frozenset",
+        "generator",
+        "dict",
+        "frozendict",
+        "ordered-dict",
+        "counter",
+        "function-plain",
+        "chain",
+        "lax-or-strict",
+        "json-or-python",
+        "model",
+        "named-tuple",
+        "arguments",
+        "arguments-v3",
+        "call",
+        "custom-error",
+        "json",
+        "url",
+        "multi-host-url",
+        "uuid",
+        "complex",
+    ]
+)
+"""The types that are values to nematocyte: only pydantic looks into them."""
+
+_CLASSES = frozenset({"dataclass", "typed-dict"})
+_FUNCTIONS = frozenset({"function-after", "function-before", "function-wrap"})
+
+_TAG_KEY = "pydantic_internal_union_tag_key"
+_UPDATES_KEY = "pydantic_js_updates"
+
+
+def _unknown(what: str) -> NoReturn:
+    raise SchemaError(
+        f"nematocyte cannot read the core schema of pydantic {pydantic.VERSION}: "
+        f"{what}. This is a problem of nematocyte, not of the config class."
+    )
+
+
+def _get(schema: _Schema, key: str) -> Any:
+    if key not in schema:
+        _unknown(f"a schema of type {schema.get('type')!r} has no key {key!r}")
+    return schema[key]
+
+
+def _text_or_none(schema: _Schema, key: str) -> str | None:
+    value = schema.get(key)
+    if value is not None and not isinstance(value, str):
+        _unknown(f"{key!r} is {value!r} in the place of a string")
+    return value
+
+
+def _checked(schema: Any) -> _Schema:
+    """`schema`, if its type is known, and its keys too where they are read."""
+    if not isinstance(schema, Mapping):
+        _unknown(f"{type(schema).__name__} is in the place of a schema")
+    schema = cast("_Schema", schema)
+    kind = _get(schema, "type")
+    known = _KNOWN_KEYS.get(kind)
+    if known is None:
+        if kind not in _VALUE_TYPES:
+            _unknown(f"the type {kind!r} is not known")
+    elif unknown := schema.keys() - known:
+        _unknown(f"a schema of type {kind!r} has the keys {sorted(unknown)}")
+    return schema
+
+
+def _expect(schema: Any, kind: str) -> _Schema:
+    schema = _checked(schema)
+    if schema["type"] != kind:
+        _unknown(f"the type is {schema['type']!r} in the place of {kind!r}")
+    return schema
+
+
+@dataclass(frozen=True)
+class CoreType:
+    """The type of a field, or a part of one: a schema and its definitions."""
+
+    schema: _Schema
+    """The schema, without the default and the functions around it."""
+    outer: _Schema
+    """The schema with the functions around it."""
+    definitions: Mapping[str, _Schema]
+    # `MISSING` as the default of a field would mean that it has none.
+    default: Any = field(default_factory=lambda: MISSING)
+    default_factory: Any = None
+    tag: str | None = None
+    """The `Tag` in the annotation, if there is one."""
+    validated: bool = False
+    """Whether there is a function around the schema, such as a validator."""
+
+    @staticmethod
+    def read(schema: Any, definitions: Mapping[str, _Schema]) -> CoreType:
+        """Take the default, the functions and the references off a schema."""
+        default: Any = MISSING
+        factory: Any = None
+        tag: str | None = None
+        validated = False
+        outer: _Schema | None = None
+        while True:
+            schema = _checked(schema)
+            tag = tag or _text_or_none(schema.get("metadata", {}), _TAG_KEY)
+            kind = schema["type"]
+            if kind == "default":
+                if default is MISSING and factory is None:
+                    default = schema.get("default", MISSING)
+                    factory = schema.get("default_factory")
+                if schema.get("default_factory_takes_data"):
+                    raise SchemaError(
+                        "a default_factory that takes the other fields is not supported"
+                    )
+                schema = _get(schema, "schema")
+                continue
+            outer = outer or schema
+            if kind == "definition-ref":
+                ref = _get(schema, "schema_ref")
+                if ref not in definitions:
+                    _unknown(f"there is no definition for {ref!r}")
+                schema = definitions[ref]
+            elif kind in _FUNCTIONS:
+                validated = True
+                schema = _get(schema, "schema")
+            else:
+                return CoreType(
+                    schema, outer, definitions, default, factory, tag, validated
+                )
+
+    @property
+    def has_default(self) -> bool:
+        return self.default is not MISSING or self.default_factory is not None
+
+    @property
+    def is_class(self) -> bool:
+        return self.schema["type"] in _CLASSES
+
+    @property
+    def is_text(self) -> bool:
+        """Whether the type is `str`, without a constraint or a validator."""
+        plain = self.schema.keys() <= {"type", "metadata", "ref"}
+        return self.schema["type"] in ("str",) and plain and not self.validated
+
+    def without_none(self) -> CoreType | None:
+        """What is inside, if the type is `X | None`."""
+        if self.schema["type"] != "nullable":
+            return None
+        return CoreType.read(_get(self.schema, "schema"), self.definitions)
+
+    @property
+    def discriminator(self) -> Any:
+        """The discriminator of a union; `None` if it has none."""
+        if self.schema["type"] != "tagged-union":
+            return None
+        return _get(self.schema, "discriminator")
+
+    def literals(self) -> list[Any] | None:
+        """The values of a `Literal`; `None` for any other type."""
+        if self.schema["type"] != "literal":
+            return None
+        return _get(self.schema, "expected")
+
+    def members(self) -> list[tuple[str | None, CoreType]]:
+        """The members of a union, with their tags; any other type is one member."""
+        kind = self.schema["type"]
+        if kind == "tagged-union":
+            choices = _get(self.schema, "choices").items()
+            return [
+                (tag, CoreType.read(choice, self.definitions))
+                for tag, choice in choices
+            ]
+        if kind == "union":
+            choices = [
+                # A choice can come with a label, for the location of an error.
+                CoreType.read(choice[0] if isinstance(choice, tuple) else choice, defs)
+                for defs in [self.definitions]
+                for choice in _get(self.schema, "choices")
+            ]
+            return [(choice.tag, choice) for choice in choices]
+        return [(self.tag, self)]
+
+    def text(self) -> str:
+        """The type, the way `--help` shows it."""
+        return _text(self.schema, self.definitions, frozenset())
+
+    def validator(self, owner: CoreClass) -> SchemaValidator:
+        """A validator for the type on its own, with the config of its class."""
+        schema = {
+            "type": "definitions",
+            "schema": self.outer,
+            "definitions": list(self.definitions.values()),
+        }
+        return SchemaValidator(cast("Any", schema), cast("Any", owner.config))
+
+
+def _text(schema: Any, definitions: Mapping[str, _Schema], seen: frozenset[str]) -> str:
+    """The type as text: what a config file holds, so the JSON side of a type."""
+    schema = CoreType.read(schema, definitions).schema
+    ref = _text_or_none(schema, "ref")
+    if ref is not None:
+        if ref in seen:
+            # A type that refers to itself.
+            return "..."
+        seen |= {ref}
+
+    def inner(schema: Any) -> str:
+        return _text(schema, definitions, seen)
+
+    match schema:
+        case {"type": "nullable", "schema": item}:
+            text = f"{inner(item)} | null"
+        case {"type": "union" | "tagged-union"}:
+            members = CoreType(schema, schema, definitions).members()
+            text = " | ".join(inner(member.outer) for _, member in members)
+        case {"type": "lax-or-strict", "strict_schema": item}:
+            text = inner(item)
+        case {"type": "json-or-python", "json_schema": item}:
+            text = _special_text(schema) or inner(item)
+        case {"type": "dict", "keys_schema": keys, "values_schema": values}:
+            text = f"dict[{inner(keys)}, {inner(values)}]"
+        case {"type": "tuple", "items_schema": items}:
+            parts = [inner(item) for item in items]
+            if (index := schema.get("variadic_item_index")) is not None:
+                parts.insert(index + 1, "...")
+            text = f"tuple[{', '.join(parts)}]"
+        case {"type": kind, "items_schema": Mapping() as item}:
+            # An `Iterable` is a generator to pydantic; a config file holds a list.
+            name = "list" if kind == "generator" else kind
+            text = f"{name}[{inner(item)}]"
+        case _:
+            text = _simple_text(schema)
+    return text
+
+
+def _special_text(schema: _Schema) -> str | None:
+    """The text for a type whose JSON side, a string, says too little about it."""
+    python = schema.get("python_schema", {})
+    for part in (python, *python.get("choices", ())):
+        cls = part.get("cls") if isinstance(part, Mapping) else None
+        if isinstance(cls, type) and issubclass(cls, pathlib.PurePath):
+            return "path"
+        if isinstance(cls, type) and issubclass(cls, SecretStr):
+            return cls.__name__
+    return None
+
+
+def _simple_text(schema: _Schema) -> str:
+    """The text for a type that has no other types in it."""
+    match schema:
+        case {
+            "type": "dataclass" | "typed-dict" | "model" | "is-instance",
+            "cls": type() as cls,
+        }:
+            return cls.__name__
+        case {"type": "none"}:
+            return "null"
+        case {"type": "literal", "expected": values}:
+            return "|".join(format_value(value) for value in values)
+        case {"type": "enum", "members": members}:
+            return "|".join(format_value(member.value) for member in members)
+        case _:
+            return str(schema["type"])
+
+
+@dataclass(frozen=True)
+class CoreField:
+    """A field of a config class, as pydantic reads it."""
+
+    name: str
+    """The name of the attribute, or of the key of the built dict."""
+    alias: str | None
+    """The name in the input, if it is another one."""
+    type: CoreType
+    doc: str
+    required: bool
+    """False for a key that a `TypedDict` can leave out."""
+    initvar: bool
+
+
+@dataclass(frozen=True)
+class CoreClass:
+    """A config class, as pydantic reads it: a dataclass or a `TypedDict`."""
+
+    cls: type
+    schema: _Schema
+    definitions: Mapping[str, _Schema]
+
+    @staticmethod
+    def of(tp: CoreType) -> CoreClass:
+        return CoreClass(_get(tp.schema, "cls"), tp.schema, tp.definitions)
+
+    @property
+    def config(self) -> _Schema:
+        return self.schema.get("config", {})
+
+    @functools.cached_property
+    def _fields_schema(self) -> _Schema:
+        if self.schema["type"] == "typed-dict":
+            return self.schema
+        # Validators of a pydantic dataclass can be around the arguments.
+        arguments = _get(self.schema, "schema")
+        while _checked(arguments)["type"] in _FUNCTIONS:
+            arguments = _get(arguments, "schema")
+        return _expect(arguments, "dataclass-args")
+
+    @property
+    def extra(self) -> str | None:
+        """What the class does with an unknown key, if it says so."""
+        return _text_or_none(self._fields_schema, "extra_behavior") or _text_or_none(
+            self.config, "extra_fields_behavior"
+        )
+
+    def fields(self) -> Iterator[CoreField]:
+        """The fields that are in the input, in the order of the class."""
+        fields = _get(self._fields_schema, "fields")
+        if self.schema["type"] == "typed-dict":
+            for name, schema in fields.items():
+                schema = _expect(schema, "typed-dict-field")
+                required = schema.get("required", self.schema.get("total", True))
+                yield self._field(name, schema, required=required)
+            return
+        for schema in self._in_order(fields):
+            # A field with `init=False` is here if it has a default.
+            if schema.get("init", True):
+                yield self._field(_get(schema, "name"), schema, required=True)
+
+    def _in_order(self, fields: list[Any]) -> list[_Schema]:
+        """The fields of a dataclass as it declares them.
+
+        pydantic puts the keyword-only fields last. The names in the class are
+        in order, but without the `InitVar` fields: each stays behind the
+        field that it follows.
+        """
+        order = {name: i for i, name in enumerate(_get(self.schema, "fields"))}
+        positions: list[tuple[int, _Schema]] = []
+        last = -1
+        for schema in fields:
+            schema = _expect(schema, "dataclass-field")
+            name = _get(schema, "name")
+            if name in order:
+                last = order[name]
+            elif not schema.get("init_only"):
+                _unknown(f"the field {name!r} is not in the list of fields")
+            positions.append((last, schema))
+        return [schema for _, schema in sorted(positions, key=lambda item: item[0])]
+
+    def _field(self, name: str, schema: _Schema, *, required: bool) -> CoreField:
+        where = f"{self.cls.__name__}.{name}"
+        updates = schema.get("metadata", {}).get(_UPDATES_KEY, {})
+        try:
+            tp = CoreType.read(_get(schema, "schema"), self.definitions)
+        except SchemaError as exc:
+            raise SchemaError(f"{where}: {exc}") from None
+        return CoreField(
+            name=name,
+            alias=self._alias(schema.get("validation_alias"), where),
+            type=tp,
+            doc=_text_or_none(updates, "description") or "",
+            required=required,
+            initvar=schema.get("init_only", False),
+        )
+
+    def _alias(self, alias: Any, where: str) -> str | None:
+        if alias is None or not self.config.get("validate_by_alias", True):
+            return None
+        if not isinstance(alias, str):
+            raise SchemaError(
+                f"{where}: the alias {alias!r} is not supported. A field has one "
+                "key in the config, so an alias is a string, and not an "
+                "AliasChoices or an AliasPath."
+            )
+        return alias
+
+
+_CLASS_ADAPTERS: dict[type, TypeAdapter[Any]] = {}
+
+
+def class_adapter(cls: type) -> TypeAdapter[Any]:
+    """The adapter for a whole config class, with everything under it.
+
+    A class that pydantic cannot read is a `SchemaError`.
+    """
+    cached = _CLASS_ADAPTERS.get(cls)
+    if cached is None:
+        try:
+            with warnings.catch_warnings():
+                # pydantic warns that it does not enforce `ReadOnly` in a
+                # TypedDict, which nematocyte ignores anyway.
+                warnings.filterwarnings("ignore", "Item .* `ReadOnly` qualifier")
+                cached = TypeAdapter(cls)
+        except (
+            PydanticSchemaGenerationError,
+            PydanticUserError,
+            # Annotations that cannot be resolved, or an option name used twice.
+            NameError,
+            TypeError,
+        ) as exc:
+            raise SchemaError(
+                f"{cls.__name__}: pydantic cannot handle the class:\n{exc}"
+            ) from exc
+        _CLASS_ADAPTERS[cls] = cached
+    return cached
+
+
+def _core_class(cls: type) -> CoreClass:
+    schema = _checked(class_adapter(cls).core_schema)
+    definitions: dict[str, _Schema] = {}
+    if schema["type"] == "definitions":
+        for definition in _get(schema, "definitions"):
+            definitions[_get(definition, "ref")] = definition
+        schema = _get(schema, "schema")
+    tp = CoreType.read(schema, definitions)
+    if not tp.is_class:
+        raise SchemaError(
+            f"{cls.__name__}: pydantic does not read the class as a dataclass or "
+            f"a TypedDict, but as {tp.schema['type']!r}."
+        )
+    return CoreClass.of(tp)
+
+
+def core_class(cls: type) -> CoreClass:
+    """Read the core schema that pydantic makes for a dataclass or a `TypedDict`."""
+    _check_format()
+    return _core_class(cls)
+
+
+class _ProbeDict(TypedDict):
+    key: Annotated[int, Field(alias="k", description="doc")]
+
+
+@dataclass
+class _Probe:
+    tagged: Annotated[_ProbeDict, Tag("tag")]
+    group: Annotated[
+        Annotated[_ProbeDict, Tag("x")] | Annotated[int, Tag("y")], Discriminator(len)
+    ]
+    aliased: Annotated[Literal["x"] | None, Field(alias="a")] = field(
+        default=None, doc="doc"
+    )
+    made: list[int] = field(default_factory=list)
+
+
+@functools.cache
+def _check_format() -> None:
+    """Check that nothing is lost when a class with known fields is read.
+
+    A key that pydantic renames is an error where it is required, but an
+    alias, a doc, a tag or a default would only seem not to be there.
+    """
+    tagged, group, aliased, made = _core_class(_Probe).fields()
+    (key,) = CoreClass.of(tagged.type).fields()
+    found = {
+        "the tag of a class": tagged.type.tag == "tag",
+        "the discriminator": group.type.discriminator is len,
+        "the tags of a union": [tag for tag, _ in group.type.members()] == ["x", "y"],
+        "the alias of a dataclass field": aliased.alias == "a",
+        "the alias of a TypedDict key": key.alias == "k",
+        "the doc of a dataclass field": aliased.doc == "doc",
+        "the doc of a TypedDict key": key.doc == "doc",
+        "a default": aliased.type.default is None and key.type.default is MISSING,
+        "a default_factory": made.type.default_factory is list,
+        "None in a type": aliased.type.without_none() is not None,
+    }
+    if missing := [what for what, ok in found.items() if not ok]:
+        _unknown(f"it does not have {', '.join(missing)} where it is expected")

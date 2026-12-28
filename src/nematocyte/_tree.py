@@ -15,10 +15,12 @@ from ._schema import (
     RESERVED_KEY,
     SOME,
     FieldInfo,
+    Fields,
     Kind,
     class_fields,
     is_dict_or_frozendict,
     is_typeddict_class,
+    subconfig,
 )
 
 __all__ = [
@@ -37,9 +39,6 @@ __all__ = [
 ]
 
 type Path = tuple[str, ...]
-
-_TEXT_TYPES: tuple[Any, ...] = (str, str | None)
-"""The types of the fields that an int is converted to text for (design/cli.md)."""
 
 
 def format_path(path: Path) -> str:
@@ -96,10 +95,10 @@ class Node:
         self,
         cls: type,
         path: Path,
+        fields: Fields,
         *,
         default: Any = MISSING,
         option: str | None = None,
-        fields: dict[str, FieldInfo] | None = None,
         expand: bool = True,
     ) -> None:
         self.cls = cls
@@ -108,7 +107,7 @@ class Node:
         """The default instance that missing values are taken from, if any."""
         self.option = option
         """For a node of a group: the name of the option that its class is."""
-        self.fields = class_fields(cls) if fields is None else fields
+        self.fields = fields
         self.children: dict[str, Node] = {}
         self.off: dict[str, int] = {}
         """The optional subconfigs and groups that are switched off (null).
@@ -154,13 +153,19 @@ class Node:
                     f"{type(default).__name__}, but the field is declared as "
                     f"{info.config_cls.__name__}."
                 )
-            self.children[info.name] = Node(info.config_cls, path, default=default)
+            fields = info.fields_of(info.config_cls)
+            self.children[info.name] = Node(
+                info.config_cls, path, fields, default=default
+            )
         elif default is not MISSING:
             name = self._default_option(info, default, where)
             cls = (
                 info.options[name] if is_dict_or_frozendict(default) else type(default)
             )
-            self.children[info.name] = Node(cls, path, default=default, option=name)
+            fields = info.fields_of(cls)
+            self.children[info.name] = Node(
+                cls, path, fields, default=default, option=name
+            )
 
     @staticmethod
     def _default_option(info: FieldInfo, default: Any, where: str) -> str:
@@ -218,7 +223,8 @@ class Node:
         if child is None:
             assert info.optional
             assert info.config_cls is not None
-            child = Node(info.config_cls, (*self.path, info.name))
+            fields = info.fields_of(info.config_cls)
+            child = Node(info.config_cls, (*self.path, info.name), fields)
             self.children[info.name] = child
         self.off.pop(info.name, None)
         child.touched = True
@@ -234,9 +240,10 @@ class Node:
         """The value of a field that nothing has set, or ``MISSING``."""
         if is_dict_or_frozendict(self.default):
             # The default of a `TypedDict` node; a key it leaves out is not set.
-            return self.default.get(info.name, MISSING)
+            value = self.default.get(info.attribute, MISSING)
+            return info.class_default() if value is MISSING else value
         if self.default is not MISSING and not info.initvar:
-            return getattr(self.default, info.name)
+            return getattr(self.default, info.attribute)
         return info.class_default()
 
     def value(self, info: FieldInfo) -> Any:
@@ -256,7 +263,7 @@ class Node:
         float or a bool is left to pydantic, which rejects it.
         """
         value = self.value(info)
-        if type(value) is int and info.annotation in _TEXT_TYPES:
+        if type(value) is int and info.is_text:
             return str(value)
         return value
 
@@ -343,16 +350,13 @@ class Node:
         return self.touched or any(c.any_touched() for c in self.children.values())
 
 
-def _from_json_tree(
-    cls: type,
-    tree: Mapping[Any, Any],
-    path: Path,
-    option: str | None,
-    rebuild: _Rebuild,
-) -> Node:
-    node = Node(cls, path, option=option, expand=False)
+def _fill_from_json_tree(
+    node: Node, tree: Mapping[Any, Any], rebuild: _Rebuild
+) -> None:
+    """Fill `node`, which was made without its children, from its mapping."""
+    path = node.path
     for key, value in tree.items():
-        if key == OPTION_KEY and option is not None:
+        if key == OPTION_KEY and node.option is not None:
             # The option of a group node, which was read by the parent.
             continue
         info = node.fields.get(key) if isinstance(key, str) else None
@@ -380,9 +384,10 @@ def _from_json_tree(
         value = cast("Mapping[Any, Any]", value)
         if info.kind is Kind.CONFIG:
             assert info.config_cls is not None
-            node.children[info.name] = _from_json_tree(
-                info.config_cls, value, child_path, None, rebuild
-            )
+            cls = info.config_cls
+            child = Node(cls, child_path, info.fields_of(cls), expand=False)
+            node.children[info.name] = child
+            _fill_from_json_tree(child, value, rebuild)
             continue
         options = ", ".join(info.options)
         name = value.get(OPTION_KEY)
@@ -398,9 +403,11 @@ def _from_json_tree(
                 f"{node.describe()}. Options: {options}."
             )
         else:
-            node.children[info.name] = _from_json_tree(
-                info.options[name], value, child_path, name, rebuild
-            )
+            cls = info.options[name]
+            fields = info.fields_of(cls)
+            child = Node(cls, child_path, fields, option=name, expand=False)
+            node.children[info.name] = child
+            _fill_from_json_tree(child, value, rebuild)
     for info in node.fields.values():
         if info.kind is Kind.VALUE or info.name in tree:
             continue
@@ -413,7 +420,6 @@ def _from_json_tree(
                 f"this group of {node.describe()}, and the field has no default. "
                 f"Options: {', '.join(info.options)}."
             )
-    return node
 
 
 @dataclass(frozen=True)
@@ -433,28 +439,24 @@ def node_from_json_tree(cls: type, tree: Mapping[Any, Any], *, source: str) -> N
     a mapping are errors, which are collected and raised together.
     """
     rebuild = _Rebuild(source, [])
-    node = _from_json_tree(cls, tree, (), None, rebuild)
+    node = Node(cls, (), class_fields(cls), expand=False)
+    _fill_from_json_tree(node, tree, rebuild)
     if rebuild.errors:
         raise ConfigError("Error in the configuration:\n" + "\n".join(rebuild.errors))
     return node
 
 
-def root_fields(config_cls: type, settings_cls: type) -> dict[str, FieldInfo]:
+def root_fields(config_cls: type, settings_cls: type) -> Fields:
     """The fields of the root: the user's config, and nematocyte's run settings."""
-    fields = dict(class_fields(config_cls))
-    fields[RESERVED_KEY] = FieldInfo(
-        name=RESERVED_KEY,
-        kind=Kind.CONFIG,
-        annotation=settings_cls,
-        owner=None,
-        config_cls=settings_cls,
-    )
-    return fields
+    return {
+        **class_fields(config_cls),
+        RESERVED_KEY: subconfig(RESERVED_KEY, settings_cls),
+    }
 
 
 def make_root(config_cls: type, settings_cls: type) -> Node:
     """The root of the tree: the user's config, and nematocyte's run settings."""
-    return Node(config_cls, (), fields=root_fields(config_cls, settings_cls))
+    return Node(config_cls, (), root_fields(config_cls, settings_cls))
 
 
 def switched_off_message(

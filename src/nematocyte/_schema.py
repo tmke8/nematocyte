@@ -3,63 +3,42 @@
 A config class is a dataclass or a `TypedDict`.
 """
 
-from collections.abc import Iterator, Mapping
+import builtins
+from collections.abc import Mapping
 import dataclasses
-from dataclasses import MISSING, dataclass
+from dataclasses import dataclass
 import enum
 import inspect
 import re
 import sys
-import types
-import typing
-from typing import (
-    Annotated,
-    Any,
-    ClassVar,
-    Literal,
-    NotRequired,
-    ReadOnly,
-    Required,
-    TypeIs,
-    Union,
-    cast,
-    get_args,
-    get_origin,
-)
+from typing import Any, TypeIs, cast
 
 # Unlike `typing.is_typeddict`, this also recognises `typing_extensions.TypedDict`,
 # which is a class of its own, for `closed=True` and other newer features.
 from typing_extensions import TypeForm, is_typeddict
-import warnings
 
-from pydantic import (
-    Discriminator,
-    PydanticSchemaGenerationError,
-    PydanticUserError,
-    Tag,
-    TypeAdapter,
-)
+from pydantic_core import SchemaValidator
 
+from ._core import CoreClass, CoreType, core_class
 from ._errors import SchemaError
-from ._types import type_text, unwrap
 
 __all__ = [
     "RESERVED_KEY",
     "FieldInfo",
+    "Fields",
     "Kind",
-    "class_adapter",
     "class_doc",
-    "field_adapter",
     "class_fields",
     "config_class",
+    "field_validator",
     "first_paragraph",
+    "input_keys",
     "is_config_class",
     "is_dict_or_frozendict",
     "is_exact_dict_or_frozendict",
     "is_typeddict_class",
     "pick",
-    "reachable_classes",
-    "typeddict_option",
+    "subconfig",
     "validate_schema",
 ]
 
@@ -129,46 +108,59 @@ class Kind(enum.Enum):
     """A group: one of several config classes, selected by name."""
 
 
+type Fields = dict[str, FieldInfo]
+
+
 @dataclass(frozen=True)
 class FieldInfo:
     """One config key of a config class."""
 
     name: str
+    """The key in the config: the alias of the field, if it has one."""
+    attribute: str
+    """The name of the field in the class."""
     kind: Kind
-    annotation: Any
-    """The type of the field, as written; for a value, this is given to pydantic.
-
-    For a key of a `TypedDict`, `Required`, `NotRequired` and `ReadOnly` are
-    stripped.
-    """
-    owner: type | None
+    type: CoreType
+    owner: CoreClass
     """The config class that the field belongs to."""
-    options: Mapping[str, type] = dataclasses.field(default_factory=dict)
+    options: Mapping[str, builtins.type] = dataclasses.field(default_factory=dict)
     """For a group: the classes of the options, by name."""
-    config_cls: type | None = None
+    config_cls: builtins.type | None = None
     """For a subconfig: its class."""
+    nested: Mapping[builtins.type, CoreClass] = dataclasses.field(default_factory=dict)
+    """The classes of the options, or the class of the subconfig, as they are here.
+
+    The fields of a class depend on where it is used: it can be generic, and
+    it takes the pydantic config of the class around it.
+    """
     tagged: bool = False
     """For a group: whether the union has a `Discriminator`.
 
     pydantic then puts the option into the location of an error, after the
     name of the field.
     """
-    field: dataclasses.Field[Any] | None = None
     initvar: bool = False
     required: bool = True
     """False for a `NotRequired` key of a `TypedDict`, which may be left out."""
     optional: bool = False
     """Whether the type is `X | None`, so that the subconfig or group can be off."""
+    own_doc: str = ""
 
     def class_default(self) -> Any:
         """The default from the class definition, or ``MISSING``."""
-        if self.field is None:
-            return MISSING
-        if self.field.default is not MISSING:
-            return self.field.default
-        if self.field.default_factory is not MISSING:
-            return self.field.default_factory()
-        return MISSING
+        if self.type.default_factory is not None:
+            return self.type.default_factory()
+        return self.type.default
+
+    def fields_of(self, cls: builtins.type) -> Fields:
+        """The fields of the subconfig, or of an option of the group."""
+        return _fields(self.nested[cls])
+
+    @property
+    def is_text(self) -> bool:
+        """Whether the type is `str` or `str | None`, and nothing more."""
+        inner = self.type.without_none()
+        return (inner or self.type).is_text
 
     @property
     def doc(self) -> str:
@@ -177,16 +169,22 @@ class FieldInfo:
         The doc is looked up along the MRO, so that it is not lost when a
         subclass declares the field again.
         """
-        classes = self.owner.__mro__ if self.owner is not None else ()
-        for klass in classes:
-            fields = klass.__dict__.get("__dataclass_fields__")
-            found = fields.get(self.name) if fields is not None else None
-            doc = found.doc if found is not None else None
-            if isinstance(doc, str) and doc.strip():
-                return first_paragraph(doc)
+        if self.own_doc.strip():
+            return first_paragraph(self.own_doc)
+        for base in self.owner.cls.__mro__[1:]:
+            if not dataclasses.is_dataclass(base):
+                continue
+            try:
+                fields = core_class(base).fields()
+                docs = [f.doc for f in fields if f.name == self.attribute]
+            except SchemaError:
+                # A base that is no config class on its own.
+                continue
+            if docs and docs[0].strip():
+                return first_paragraph(docs[0])
         return ""
 
-    def option_of(self, cls: type) -> str | None:
+    def option_of(self, cls: builtins.type) -> str | None:
         """The name under which `cls` is an option of this group."""
         for name, option_cls in self.options.items():
             if option_cls is cls:
@@ -236,66 +234,29 @@ def config_class(config_cls: TypeForm[Any]) -> type:
     return cast("type", config_cls)
 
 
-_QUALIFIERS = (Required, NotRequired, ReadOnly)
-
-
-def _strip_qualifiers(tp: Any) -> Any:
-    """Strip `Required`, `NotRequired` and `ReadOnly` from a key of a `TypedDict`.
-
-    They can be nested in each other and in `Annotated`; `Annotated` is kept.
-    """
-    if get_origin(tp) in _QUALIFIERS:
-        return _strip_qualifiers(get_args(tp)[0])
-    if get_origin(tp) is Annotated:
-        inner = _strip_qualifiers(tp.__origin__)
-        if inner is not tp.__origin__:
-            return Annotated[inner, *tp.__metadata__]
-    return tp
-
-
-def _members(tp: Any) -> Iterator[tuple[Any, list[Any]]]:
-    """The members of a union, each with its metadata; a non-union is one member."""
-    inner, metadata = unwrap(tp)
-    if get_origin(inner) in (Union, types.UnionType):
-        for arg in get_args(inner):
-            yield from _members(arg)
-    else:
-        yield inner, metadata
-
-
-def _type_name(tp: Any) -> str:
-    return tp.__name__ if isinstance(tp, type) else str(tp)
-
-
-def _type_hints(cls: type) -> dict[str, Any]:
-    try:
-        return typing.get_type_hints(cls, include_extras=True)
-    except Exception as exc:
-        raise SchemaError(
-            f"The type annotations of {cls.__name__} cannot be resolved: {exc}"
-        ) from exc
-
-
-def typeddict_option(cls: type) -> str | None:
+def _declared_option(member: CoreClass) -> str | None:
     """The option name that a `TypedDict` declares in its `_option_` key.
 
     `None` if it has no such key. The key has to be a required
     ``Literal["name"]`` with exactly one string.
     """
-    hints = _type_hints(cls)
-    if OPTION_KEY not in hints:
+    if not is_typeddict_class(member.cls):
         return None
-    where = f"{cls.__name__}.{OPTION_KEY}"
-    tp, _ = unwrap(_strip_qualifiers(hints[OPTION_KEY]))
-    args = get_args(tp)
-    if get_origin(tp) is not Literal or len(args) != 1 or not isinstance(args[0], str):
+    found = next((f for f in member.fields() if f.name == OPTION_KEY), None)
+    if found is None:
+        return None
+    where = f"{member.cls.__name__}.{OPTION_KEY}"
+    names = found.type.literals()
+    if names is None or len(names) != 1 or not isinstance(names[0], str):
         raise SchemaError(
             f"{where}: the key {OPTION_KEY!r} of a TypedDict names its option, and "
             f'has to be a Literal of one string, such as Literal["name"].'
         )
-    if OPTION_KEY not in cast("Any", cls).__required_keys__:
+    if not found.required:
         raise SchemaError(f"{where}: the key {OPTION_KEY!r} cannot be NotRequired.")
-    return _check_option_name(args[0], where)
+    if found.alias is not None:
+        raise SchemaError(f"{where}: the key {OPTION_KEY!r} cannot have an alias.")
+    return _check_option_name(names[0], where)
 
 
 _GROUP_SPELLING = (
@@ -305,224 +266,228 @@ _GROUP_SPELLING = (
 _TYPEDDICT_GROUP_SPELLING = 'Annotated[A | B, Discriminator("_option_")]'
 
 
-def _option_name(member: type, tags: list[Tag], where: str) -> str:
+def _option_name(member: CoreClass, tag: str | None, where: str) -> str:
     """The name of a member of a group: from its `Tag`, or a TypedDict's key."""
-    if is_typeddict_class(member):
-        name = typeddict_option(member)
+    if is_typeddict_class(member.cls):
+        name = _declared_option(member)
         if name is None:
             raise SchemaError(
-                f"{where}: the TypedDict {member.__name__} is a member of a "
+                f"{where}: the TypedDict {member.cls.__name__} is a member of a "
                 f"group, and so has to name its option in the key "
                 f'{OPTION_KEY}: Literal["..."].'
             )
         return name
-    if len(tags) != 1:
-        problem = "has no name" if not tags else "has more than one name"
+    if tag is None:
         raise SchemaError(
-            f"{where}: the member {member.__name__} of the group {problem}. "
+            f"{where}: the member {member.cls.__name__} of the group has no name. "
             f"Every member needs one Tag, and the union needs nematocyte.pick: "
             f"{_GROUP_SPELLING}."
         )
-    return _check_option_name(tags[0].tag, where)
+    return _check_option_name(tag, where)
 
 
-def _check_member_extra(member: type, where: str) -> None:
+def _check_member_extra(member: CoreClass, where: str) -> None:
     """Refuse a dataclass option whose pydantic config handles unknown keys.
 
     nematocyte passes the option of a group to pydantic as the key
     `_option_` next to the fields, and pydantic drops it as an unknown key.
     """
-    config = getattr(member, "__pydantic_config__", None) or {}
-    extra = config.get("extra")
+    extra = member.extra
     if extra in ("forbid", "allow"):
         raise SchemaError(
-            f"{where}: the option {member.__name__} of the group sets "
+            f"{where}: the option {member.cls.__name__} of the group sets "
             f"extra={extra!r} in its pydantic config. nematocyte passes the "
             f"option of a group to pydantic under the key {OPTION_KEY!r}, which "
             f"the class has to ignore, so it cannot set 'extra' for itself."
         )
 
 
-def _check_discriminator(
-    metadata: list[Any], *, typeddicts: bool, optional: bool, where: str
-) -> None:
-    """Check that the union of a group has the discriminator that it needs."""
-    found = [m for m in metadata if isinstance(m, Discriminator)]
-    if len(found) == 1 and (
-        found[0].discriminator == OPTION_KEY
-        if typeddicts
-        else found[0].discriminator is pick
-    ):
-        return
-    spelling = _TYPEDDICT_GROUP_SPELLING if typeddicts else _GROUP_SPELLING
-    if optional:
-        spelling += " | None"
-    raise SchemaError(
-        f"{where}: the union of a group needs exactly one Discriminator, as in "
-        f"{spelling}."
-    )
-
-
-def _group_members(annotation: Any) -> tuple[list[tuple[Any, list[Any]]], list[Any]]:
-    """The members of a union with their metadata, and the metadata of the union."""
-    inner, outer = unwrap(annotation)
-    if get_origin(inner) in (Union, types.UnionType):
-        return list(_members(inner)), outer
-    # A group with one option: its Tag and the Discriminator are both in the
-    # metadata that was unwrapped.
-    return [(inner, outer)], outer
-
-
 @dataclass(frozen=True)
 class _Analysis:
     kind: Kind
-    options: dict[str, type] = dataclasses.field(default_factory=dict)
-    config_cls: type | None = None
+    options: dict[str, CoreClass] = dataclasses.field(default_factory=dict)
+    config_cls: CoreClass | None = None
     tagged: bool = False
     optional: bool = False
 
 
-def _without_none(annotation: Any) -> tuple[Any, bool]:
-    """The annotation without a `None` in its outermost union, and whether it had one.
-
-    `X | None` is an optional subconfig, and `Annotated[A | B, Discriminator(...)]
-    | None` an optional group. A `None` inside the union that carries the
-    `Discriminator` is not taken off, and is an error later.
-    """
-    inner, outer = unwrap(annotation)
-    if get_origin(inner) not in (Union, types.UnionType) or any(
-        isinstance(m, Discriminator) for m in outer
-    ):
-        return annotation, False
-    args = get_args(inner)
-    rest = tuple(arg for arg in args if arg is not type(None))
-    if len(rest) == len(args):
-        return annotation, False
-    if len(rest) == 1:
-        return rest[0], True
-    return Union[rest], True  # noqa: UP007
-
-
-def _analyse(annotation: Any, where: str) -> _Analysis:
-    members, _ = _group_members(annotation)
-    if not any(is_config_class(member) for member, _ in members):
+def _analyse(tp: CoreType, where: str) -> _Analysis:
+    """Whether a type is a value, a subconfig or a group."""
+    inner = tp.without_none()
+    optional = inner is not None
+    if inner is not None:
+        # In `Annotated[X, Tag("x")] | None`, the tag is on the inside.
+        tp = inner
+    members = tp.members()
+    if not any(member.is_class for _, member in members):
         return _Analysis(Kind.VALUE)
-    present, optional = _without_none(annotation)
-    analysis = _analyse_present(present, where, optional=optional)
-    if optional and analysis.kind is Kind.GROUP and len(analysis.options) == 1:
+    discriminated = tp.discriminator is not None
+    if len(members) == 1 and not discriminated:
+        tag, member = members[0]
+        config_cls = CoreClass.of(member)
+        if tag is None and _declared_option(config_cls) is None:
+            return _Analysis(Kind.CONFIG, config_cls=config_cls, optional=optional)
+    options = _options(members, where)
+    typeddicts = any(is_typeddict_class(cls.cls) for cls in options.values())
+    if len(options) > 1 and (
+        tp.discriminator != OPTION_KEY if typeddicts else tp.discriminator is not pick
+    ):
+        # pydantic needs no discriminator to pick the only option.
+        spelling = _TYPEDDICT_GROUP_SPELLING if typeddicts else _GROUP_SPELLING
+        raise SchemaError(
+            f"{where}: the union of a group needs exactly one Discriminator, as in "
+            f"{spelling}{' | None' if optional else ''}."
+        )
+    if optional and len(options) == 1:
         # A name that switches on the only class: `_some_` does that for an
         # optional subconfig.
-        (name, cls), *_ = analysis.options.items()
+        (name, cls), *_ = options.items()
         typeddict = (
-            f", where {cls.__name__} is a TypedDict without the key {OPTION_KEY!r}"
-            if is_typeddict_class(cls)
+            f", where {cls.cls.__name__} is a TypedDict without the key {OPTION_KEY!r}"
+            if typeddicts
             else ""
         )
         raise SchemaError(
             f"{where}: None is not allowed next to a group with one option "
             f"({name!r}). An optional group needs two or more options. For one "
-            f"class, an optional subconfig is typed {cls.__name__} | None"
+            f"class, an optional subconfig is typed {cls.cls.__name__} | None"
             f"{typeddict}, and {SOME} switches it on."
         )
-    return dataclasses.replace(analysis, optional=optional)
+    return _Analysis(
+        Kind.GROUP, options=options, tagged=discriminated, optional=optional
+    )
 
 
-def _analyse_present(annotation: Any, where: str, *, optional: bool) -> _Analysis:
-    """Analyse a subconfig or a group, without the `None` of an optional one."""
-    members, outer = _group_members(annotation)
-    tags = [[m for m in metadata if isinstance(m, Tag)] for _, metadata in members]
-    for (member, _), member_tags in zip(members, tags, strict=True):
-        if is_typeddict_class(member) and member_tags:
-            raise SchemaError(
-                f"{where}: a Tag is not used for a TypedDict "
-                f"({member.__name__}). A TypedDict names its option in its own "
-                f'key instead: {OPTION_KEY}: Literal["..."].'
-            )
-    discriminated = any(isinstance(m, Discriminator) for m in outer)
-    if len(members) == 1 and not tags[0] and not discriminated:
-        config_cls = members[0][0]
-        if is_config_class(config_cls) and (
-            not is_typeddict_class(config_cls) or typeddict_option(config_cls) is None
-        ):
-            return _Analysis(Kind.CONFIG, config_cls=config_cls)
-
-    typeddicts = [m for m, _ in members if is_typeddict_class(m)]
-    dataclasses_ = [
-        m for m, _ in members if is_config_class(m) and not is_typeddict_class(m)
-    ]
-    if typeddicts and dataclasses_:
-        raise SchemaError(
-            f"{where}: the options of a group are either all dataclasses or all "
-            f"TypedDicts; {dataclasses_[0].__name__} is a dataclass and "
-            f"{typeddicts[0].__name__} is a TypedDict."
-        )
-
-    spelling = _TYPEDDICT_GROUP_SPELLING if typeddicts else _GROUP_SPELLING
-    options: dict[str, type] = {}
-    for (member, _), member_tags in zip(members, tags, strict=True):
-        if member is type(None):
-            raise SchemaError(
-                f"{where}: None is not allowed inside the union of a group. An "
-                f"optional group has None outside the union that carries the "
-                f"Discriminator: {spelling} | None."
-            )
-        if not is_config_class(member):
+def _options(
+    members: list[tuple[str | None, CoreType]], where: str
+) -> dict[str, CoreClass]:
+    """The options of a group by name, each checked."""
+    options: dict[str, CoreClass] = {}
+    for tag, tp in members:
+        if not tp.is_class:
             raise SchemaError(
                 f"{where}: a union with a dataclass or a TypedDict in it is a "
                 f"config group, and all of its members have to be dataclasses "
-                f"or TypedDicts; {_type_name(member)} is not."
+                f"or TypedDicts; {tp.text()} is not."
             )
-        name = _option_name(member, member_tags, where)
-        if name in options:
-            raise SchemaError(
-                f"{where}: the option name {name!r} is used for both "
-                f"{options[name].__name__} and {member.__name__}."
-            )
-        if member in options.values():
-            raise SchemaError(
-                f"{where}: the class {member.__name__} is listed twice in the group."
-            )
-        if not typeddicts:
+        member = CoreClass.of(tp)
+        if is_typeddict_class(member.cls):
+            if tp.tag is not None:
+                raise SchemaError(
+                    f"{where}: a Tag is not used for a TypedDict "
+                    f"({member.cls.__name__}). A TypedDict names its option in its "
+                    f'own key instead: {OPTION_KEY}: Literal["..."].'
+                )
+        else:
             _check_member_extra(member, where)
+        name = _option_name(member, tag, where)
+        for other_name, other in options.items():
+            if other_name == name:
+                raise SchemaError(
+                    f"{where}: the option name {name!r} is used for both "
+                    f"{other.cls.__name__} and {member.cls.__name__}."
+                )
+            if other.cls is member.cls:
+                raise SchemaError(
+                    f"{where}: the class {member.cls.__name__} is listed twice in "
+                    f"the group."
+                )
+            if is_typeddict_class(other.cls) != is_typeddict_class(member.cls):
+                raise SchemaError(
+                    f"{where}: the options of a group are either all dataclasses or "
+                    f"all TypedDicts, unlike {other.cls.__name__} and "
+                    f"{member.cls.__name__}."
+                )
         options[name] = member
-    if len(options) > 1:
-        # pydantic needs no discriminator to pick the only option.
-        _check_discriminator(
-            outer, typeddicts=bool(typeddicts), optional=optional, where=where
-        )
-    return _Analysis(Kind.GROUP, options=options, tagged=discriminated)
+    return options
 
 
-_FIELDS_CACHE: dict[type, dict[str, FieldInfo]] = {}
+_FIELDS_CACHE: dict[int, tuple[CoreClass, Fields]] = {}
+"""The fields by the identity of the schema, which the entry keeps alive."""
 
 
-def class_fields(cls: type) -> dict[str, FieldInfo]:
-    """The config keys of a config class, in the order of its fields.
+def class_fields(cls: type) -> Fields:
+    """The config keys of a root config class, in the order of its fields.
 
     For a dataclass, these are the arguments of its constructor: the fields
     with `init=True`, and the `InitVar` pseudo-fields. For a `TypedDict`,
-    they are its keys.
+    they are its keys. The fields of a class below the root are given by
+    `FieldInfo.fields_of`.
     """
-    cached = _FIELDS_CACHE.get(cls)
-    if cached is not None:
-        return cached
-    if not is_config_class(cls):
-        raise SchemaError(f"{_type_name(cls)} is not a dataclass or a TypedDict.")
-    hints = _type_hints(cls)
+    return _fields(core_class(cls))
 
-    result: dict[str, FieldInfo] = {}
-    # Registered before the fields are analysed, so that a class which refers
-    # to itself does not recurse forever.
-    _FIELDS_CACHE[cls] = result
-    try:
-        if is_typeddict(cls):
-            _typeddict_fields(cls, hints, result)
-        else:
-            _dataclass_fields(cls, hints, result)
-    except BaseException:
-        del _FIELDS_CACHE[cls]
-        raise
+
+def _fields(owner: CoreClass) -> Fields:
+    cached = _FIELDS_CACHE.get(id(owner.schema))
+    if cached is not None:
+        return cached[1]
+    result: Fields = {}
+    for field in owner.fields():
+        if field.name == OPTION_KEY and is_typeddict_class(owner.cls):
+            # Not a config key: nematocyte fills it in with the option's name.
+            continue
+        where = f"{owner.cls.__name__}.{field.name}"
+        key = field.alias or field.name
+        _check_name(key, where)
+        if key in result:
+            raise SchemaError(
+                f"{where}: the key {key!r} is also that of the field "
+                f"{result[key].attribute!r}."
+            )
+        analysis = _analyse(field.type, where)
+        can_be_missing = not (field.required or field.type.has_default)
+        if can_be_missing and analysis.kind is not Kind.VALUE:
+            raise SchemaError(
+                f"{where}: a subconfig or a group cannot be NotRequired; only a "
+                "value can be left out. A subconfig or a group that can be "
+                "switched off is typed X | None."
+            )
+        config_cls = analysis.config_cls
+        nested = [*analysis.options.values(), *([config_cls] if config_cls else [])]
+        result[key] = FieldInfo(
+            name=key,
+            attribute=field.name,
+            kind=analysis.kind,
+            type=field.type,
+            owner=owner,
+            options={name: option.cls for name, option in analysis.options.items()},
+            config_cls=config_cls.cls if config_cls else None,
+            nested={member.cls: member for member in nested},
+            tagged=analysis.tagged,
+            initvar=field.initvar,
+            required=field.required,
+            optional=analysis.optional,
+            own_doc=field.doc,
+        )
+    _FIELDS_CACHE[id(owner.schema)] = (owner, result)
     return result
+
+
+def input_keys(cls: type) -> dict[str, str]:
+    """The key in the input for each attribute of a dataclass inside a value.
+
+    A class that pydantic cannot read, such as that of a default for `Any`,
+    has the names of its attributes; an alias in it cannot be known.
+    """
+    try:
+        fields = [*core_class(cls).fields()]
+    except SchemaError:
+        return {f.name: f.name for f in dataclasses.fields(cast("Any", cls)) if f.init}
+    return {f.name: f.alias or f.name for f in fields if not f.initvar}
+
+
+def subconfig(name: str, cls: type) -> FieldInfo:
+    """A field that holds the config class `cls`, and that no class declares."""
+    core = core_class(cls)
+    return FieldInfo(
+        name=name,
+        attribute=name,
+        kind=Kind.CONFIG,
+        type=CoreType(core.schema, core.schema, core.definitions),
+        owner=core,
+        config_cls=cls,
+        nested={cls: core},
+    )
 
 
 def _check_name(name: str, where: str) -> None:
@@ -532,73 +497,10 @@ def _check_name(name: str, where: str) -> None:
         )
 
 
-def _dataclass_fields(
-    cls: type, hints: dict[str, Any], result: dict[str, FieldInfo]
-) -> None:
-    dataclass_fields: dict[str, dataclasses.Field[Any]] = cast(
-        "Any", cls
-    ).__dataclass_fields__
-    for name, field in dataclass_fields.items():
-        hint = hints.get(name, field.type)
-        if hint is ClassVar or get_origin(hint) is ClassVar:
-            continue
-        initvar = isinstance(hint, dataclasses.InitVar)
-        if initvar:
-            hint = hint.type
-        elif not field.init:
-            continue
-        where = f"{cls.__name__}.{name}"
-        _check_name(name, where)
-        analysis = _analyse(hint, where)
-        result[name] = FieldInfo(
-            name=name,
-            kind=analysis.kind,
-            annotation=hint,
-            owner=cls,
-            options=analysis.options,
-            config_cls=analysis.config_cls,
-            tagged=analysis.tagged,
-            field=field,
-            initvar=initvar,
-            optional=analysis.optional,
-        )
-
-
-def _typeddict_fields(
-    cls: type, hints: dict[str, Any], result: dict[str, FieldInfo]
-) -> None:
-    required_keys = frozenset[str](cast("Any", cls).__required_keys__)
-    for name, raw_hint in hints.items():
-        if name == OPTION_KEY:
-            # Not a config key: nematocyte fills it in with the option's name.
-            continue
-        hint = _strip_qualifiers(raw_hint)
-        where = f"{cls.__name__}.{name}"
-        _check_name(name, where)
-        analysis = _analyse(hint, where)
-        required = name in required_keys
-        if not required and analysis.kind is not Kind.VALUE:
-            raise SchemaError(
-                f"{where}: a subconfig or a group cannot be NotRequired; only a "
-                "value can be left out. A subconfig or a group that can be "
-                "switched off is typed X | None."
-            )
-        result[name] = FieldInfo(
-            name=name,
-            kind=analysis.kind,
-            annotation=hint,
-            owner=cls,
-            options=analysis.options,
-            config_cls=analysis.config_cls,
-            tagged=analysis.tagged,
-            required=required,
-            optional=analysis.optional,
-        )
-
-
 def validate_schema(cls: type, *, root: bool = True) -> None:
     """Check `cls` and every config class that can be reached from it."""
-    if root and is_typeddict_class(cls) and typeddict_option(cls) is not None:
+    core = core_class(cls)
+    if root and _declared_option(core) is not None:
         raise SchemaError(
             f"{cls.__name__}.{OPTION_KEY}: the root config class is not an option "
             f"of a group, and cannot have the key {OPTION_KEY!r}."
@@ -609,10 +511,16 @@ def validate_schema(cls: type, *, root: bool = True) -> None:
             "nematocyte's run settings and cannot be the name of a field of the "
             "root config class."
         )
-    for current in reachable_classes(cls):
-        for info in class_fields(current).values():
-            _check_option_directories(info, f"{current.__name__}.{info.name}")
-    class_adapter(cls)
+    seen: set[int] = set()
+    todo = [core]
+    while todo:
+        current = todo.pop()
+        if id(current.schema) in seen:
+            continue
+        seen.add(id(current.schema))
+        for info in _fields(current).values():
+            _check_option_directories(info, f"{current.cls.__name__}.{info.attribute}")
+            todo.extend(info.nested.values())
 
 
 def _check_option_directories(info: FieldInfo, where: str) -> None:
@@ -623,7 +531,7 @@ def _check_option_directories(info: FieldInfo, where: str) -> None:
     configs, or, for a value, an error.
     """
     for option_name, option_cls in info.options.items():
-        for name in class_fields(option_cls):
+        for name in info.fields_of(option_cls):
             if name in info.options:
                 raise SchemaError(
                     f"{where}: {name!r} is an option of the group, and also a "
@@ -634,107 +542,14 @@ def _check_option_directories(info: FieldInfo, where: str) -> None:
                 )
 
 
-def reachable_classes(cls: type) -> Iterator[type]:
-    """`cls` and every config class under it, each checked by `class_fields`."""
-    seen: set[type] = set()
-    todo = [cls]
-    while todo:
-        current = todo.pop()
-        if current in seen:
-            continue
-        seen.add(current)
-        yield current
-        for info in class_fields(current).values():
-            if info.config_cls is not None:
-                todo.append(info.config_cls)
-            todo.extend(info.options.values())
+_VALIDATORS: dict[int, tuple[FieldInfo, SchemaValidator]] = {}
 
 
-_CLASS_ADAPTERS: dict[type, TypeAdapter[Any]] = {}
-
-
-def class_adapter(cls: type) -> TypeAdapter[Any]:
-    """The adapter for a whole config class, with everything under it.
-
-    A field whose type pydantic cannot read is a `SchemaError`.
-    """
-    cached = _CLASS_ADAPTERS.get(cls)
-    if cached is None:
-        try:
-            with warnings.catch_warnings():
-                # pydantic warns that it does not enforce `ReadOnly` in a
-                # TypedDict, which nematocyte ignores anyway.
-                warnings.filterwarnings("ignore", "Item .* `ReadOnly` qualifier")
-                cached = TypeAdapter(cls)
-        except (PydanticSchemaGenerationError, PydanticUserError) as exc:
-            raise SchemaError(_unreadable(cls, exc)) from exc
-        _CLASS_ADAPTERS[cls] = cached
-    return cached
-
-
-def _adapter_for(annotation: Any, owner: type | None) -> TypeAdapter[Any] | None:
-    """An adapter for the type of a field, with the pydantic config of its class.
-
-    `None` if pydantic cannot read the type.
-    """
-    config = getattr(owner, "__pydantic_config__", None)
-    for attempt in (config, None) if config is not None else (None,):
-        try:
-            return TypeAdapter(annotation, config=attempt)
-        except PydanticUserError:
-            # A type with a config of its own, such as a dataclass, refuses
-            # another one, and is tried without; a type that pydantic cannot
-            # read fails either way.
-            continue
-    return None
-
-
-_FIELD_ADAPTERS: dict[tuple[type | None, str], TypeAdapter[Any] | None] = {}
-
-
-def field_adapter(info: FieldInfo) -> TypeAdapter[Any] | None:
-    """The adapter for the type of one field; `None` if pydantic cannot read it."""
-    key = (info.owner, info.name)
-    if key not in _FIELD_ADAPTERS:
-        _FIELD_ADAPTERS[key] = _adapter_for(info.annotation, info.owner)
-    return _FIELD_ADAPTERS[key]
-
-
-def _unreadable(cls: type, exc: Exception) -> str:
-    """The error for a config class that pydantic cannot read, naming the field."""
-    for config_cls in reachable_classes(cls):
-        for info in class_fields(config_cls).values():
-            if info.kind is Kind.VALUE and field_adapter(info) is None:
-                return (
-                    f"{config_cls.__name__}.{info.name}: pydantic cannot handle "
-                    f"the type {type_text(info.annotation)}, so a config file "
-                    f"could not set the field. A value that is made from the "
-                    f"config, such as a torch.device, can be a property of the "
-                    f"class instead."
-                )
-        for name, annotation in _hidden_fields(config_cls):
-            if _adapter_for(annotation, config_cls) is None:
-                return (
-                    f"{config_cls.__name__}.{name}: pydantic cannot handle the "
-                    f"type {type_text(annotation)}. It reads a field with "
-                    f"init=False too, if the field has a default. Leave out the "
-                    f"default and set the field in __post_init__, or make the "
-                    f"value a property of the class."
-                )
-    return f"{cls.__name__}: pydantic cannot handle the class:\n{exc}"
-
-
-def _hidden_fields(cls: type) -> Iterator[tuple[str, Any]]:
-    """The fields with `init=False` and a default, which pydantic reads too."""
-    if not dataclasses.is_dataclass(cls):
-        return
-    hints = typing.get_type_hints(cls, include_extras=True)
-    for field in dataclasses.fields(cls):
-        has_default = (
-            field.default is not MISSING or field.default_factory is not MISSING
-        )
-        if not field.init and has_default:
-            yield field.name, hints.get(field.name, field.type)
+def field_validator(info: FieldInfo) -> SchemaValidator:
+    """The validator for the type of one field on its own."""
+    if id(info) not in _VALIDATORS:
+        _VALIDATORS[id(info)] = (info, info.type.validator(info.owner))
+    return _VALIDATORS[id(info)][1]
 
 
 def first_paragraph(text: str) -> str:

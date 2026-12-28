@@ -1,0 +1,262 @@
+"""Reading the config classes from pydantic's core schema."""
+
+from dataclasses import InitVar, dataclass, field
+from pathlib import Path
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
+
+from pydantic import (
+    AliasChoices,
+    AliasPath,
+    ConfigDict,
+    Discriminator,
+    Field,
+    Tag,
+    with_config,
+)
+from pydantic.alias_generators import to_camel
+import pytest
+
+import nematocyte
+from nematocyte import ConfigError, SchemaError, _core
+from nematocyte._core import CoreType
+from nematocyte._schema import class_fields, validate_schema
+
+from .helpers import write_files
+from .test_help import cfg_text, help_text
+
+
+@dataclass
+class Aliased:
+    learning_rate: Annotated[float, Field(alias="lr")]
+
+
+class AliasedDict(TypedDict):
+    learning_rate: Annotated[float, Field(alias="lr", description="The step size.")]
+
+
+@dataclass
+class Sgd:
+    learning_rate: Annotated[float, Field(alias="lr")] = field(
+        default=0.1, doc="The step size."
+    )
+
+
+@dataclass
+class Adam:
+    beta: float = 0.9
+
+
+@dataclass
+class Root:
+    sub_config: Annotated[Sgd, Field(alias="sub")] = field(default_factory=Sgd)
+    the_optimizer: Annotated[
+        Annotated[Sgd, Tag("sgd")] | Annotated[Adam, Tag("adam")],
+        Discriminator(nematocyte.pick),
+        Field(alias="opt"),
+    ] = field(default_factory=Adam)
+    typed: AliasedDict = field(default_factory=lambda: AliasedDict(learning_rate=0.3))
+    copy_of: float = 0.0
+
+
+# -- aliases ----------------------------------------------------------------
+
+
+def test_alias_on_the_command_line() -> None:
+    config = nematocyte.compose(Aliased, overrides=["lr=0.5"])
+    assert config == Aliased(learning_rate=0.5)
+
+
+def test_alias_of_a_typeddict_key() -> None:
+    config = nematocyte.compose(AliasedDict, overrides=["lr=0.5"])
+    # As pydantic does it: the alias is for the input only.
+    assert config == {"learning_rate": 0.5}
+
+
+@pytest.mark.parametrize("cls", [Aliased, AliasedDict])
+def test_name_of_an_aliased_field_is_not_a_key(cls: type) -> None:
+    with pytest.raises(ConfigError, match=r"(?s)'learning_rate'.*Available fields: lr"):
+        nematocyte.compose(cls, overrides=["learning_rate=0.5"])
+
+
+@pytest.mark.parametrize("cls", [Aliased, AliasedDict])
+def test_missing_or_wrong_value_names_the_alias(cls: type) -> None:
+    with pytest.raises(ConfigError, match="lr: a value is required"):
+        nematocyte.compose(cls)
+    with pytest.raises(ConfigError, match=r"(?s)lr: .*learning_rate \(float\)"):
+        nematocyte.compose(cls, overrides=["lr=abc"])
+
+
+def test_aliases_in_files_groups_and_interpolations(tmp_path: Path) -> None:
+    directory = write_files(
+        tmp_path / "c",
+        {
+            "main.yaml": "_defaults_: {opt: sgd}\n"
+            "sub: {lr: 0.5}\nopt: {lr: 0.6}\ncopy_of: ${opt.lr}\n",
+            "sub/fast.yaml": "lr: 0.9\n",
+        },
+    )
+    config = nematocyte.compose(Root, directory, config_name="main")
+    assert config == Root(Sgd(0.5), Sgd(0.6), {"learning_rate": 0.3}, 0.6)
+    config = nematocyte.compose(Root, directory, overrides=["sub=fast"])
+    assert config.sub_config == Sgd(0.9)
+
+
+def test_default_instances_with_aliased_fields() -> None:
+    assert nematocyte.compose(Root) == Root()
+
+
+def test_dict_form_has_the_aliases() -> None:
+    config, data = nematocyte.compose_with_dict(Root)
+    assert data["sub"] == {"lr": 0.1}
+    assert data["typed"] == {"lr": 0.3}
+    assert nematocyte.from_run_config(Root, data) == config
+
+
+def test_alias_in_help_and_cfg() -> None:
+    assert "sub.lr=0.1" in help_text(Root)
+    assert "[float] The step size." in help_text(Root)
+    assert "learning_rate" not in help_text(Root)
+    assert "sub:\n  # The step size. (float)\n  lr: 0.1\n" in cfg_text(Root)
+
+
+def test_alias_in_a_default_inside_a_value() -> None:
+    @dataclass
+    class C:
+        items: list[Sgd] = field(default_factory=lambda: [Sgd(0.7)])
+
+    assert nematocyte.compose(C) == C([Sgd(0.7)])
+
+
+def test_alias_generator_reaches_nested_classes() -> None:
+    @dataclass
+    class Inner:
+        some_value: int = 1
+
+    @with_config(ConfigDict(alias_generator=to_camel))
+    @dataclass
+    class Outer:
+        inner_config: Inner = field(default_factory=Inner)
+
+    config = nematocyte.compose(Outer, overrides=["innerConfig.someValue=3"])
+    assert config == Outer(Inner(3))
+    # On its own, the class has no alias.
+    assert nematocyte.compose(Inner, overrides=["some_value=3"]) == Inner(3)
+
+
+def test_validation_by_name_ignores_the_alias() -> None:
+    @with_config(ConfigDict(validate_by_name=True, validate_by_alias=False))
+    @dataclass
+    class C:
+        x: Annotated[int, Field(alias="ex")] = 1
+
+    assert nematocyte.compose(C, overrides=["x=2"]) == C(2)
+
+
+@pytest.mark.parametrize("alias", [AliasChoices("a", "b"), AliasPath("a", 0)])
+def test_alias_with_several_keys_is_an_error(alias: AliasChoices | AliasPath) -> None:
+    @dataclass
+    class C:
+        x: Annotated[int, Field(validation_alias=alias)] = 1
+
+    with pytest.raises(SchemaError, match=r"C\.x: the alias"):
+        validate_schema(C)
+
+
+@pytest.mark.parametrize("alias", ["_option_", "run", "y"])
+def test_alias_that_is_taken_is_an_error(alias: str) -> None:
+    @dataclass
+    class C:
+        y: int = 1
+        x: Annotated[int, Field(alias=alias)] = 1
+
+    with pytest.raises(SchemaError, match=alias):
+        validate_schema(C)
+
+
+# -- other features of pydantic ---------------------------------------------
+
+
+@dataclass
+class Box[T]:
+    value: T
+
+
+def test_generic_subconfigs() -> None:
+    @dataclass
+    class C:
+        a: Box[int]
+        b: Box[str]
+
+    config = nematocyte.compose(C, overrides=["a.value=1", "b.value=1"])
+    # An int becomes text for a `str` field, so the two are told apart.
+    assert config == C(Box(1), Box("1"))
+
+
+def test_default_in_a_typeddict() -> None:
+    class C(TypedDict):
+        x: Annotated[int, Field(default=3)]
+        y: NotRequired[int]
+
+    assert nematocyte.compose(C) == {"x": 3}
+    assert "x: 3" in cfg_text(C)
+
+
+def test_default_factory_that_takes_data_is_an_error() -> None:
+    @dataclass
+    class C:
+        x: int = 1
+        y: int = Field(default_factory=lambda data: data["x"])
+
+    with pytest.raises(SchemaError, match=r"C\.y.*default_factory"):
+        validate_schema(C)
+
+
+def test_type_that_refers_to_itself_has_a_text() -> None:
+    type Tree = int | list[Tree]
+
+    @dataclass
+    class C:
+        tree: Tree = 1
+
+    assert class_fields(C)["tree"].type.text() == "int | list[...]"
+
+
+def test_fields_are_in_the_order_of_the_class() -> None:
+    @dataclass
+    class C:
+        a: int = field(default=1, kw_only=True)
+        b: int = 1
+        c: InitVar[int] = 1
+        d: int = field(default=1, kw_only=True)
+
+    assert list(class_fields(C)) == ["a", "b", "c", "d"]
+
+
+# -- a core schema that is not as expected ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("schema", "problem"),
+    [
+        ({"type": "brand-new"}, "'brand-new'"),
+        ({"type": "nullable", "schema": {"type": "int"}, "new": 1}, "'new'"),
+        ({"type": "default", "default": 1}, "no key 'schema'"),
+        ({"type": "definition-ref", "schema_ref": "x"}, "no definition for 'x'"),
+        ({}, "no key 'type'"),
+        (None, "NoneType"),
+    ],
+)
+def test_unknown_core_schema_is_an_error(schema: Any, problem: str) -> None:
+    with pytest.raises(SchemaError, match=f"core schema of pydantic.*{problem}"):
+        CoreType.read(schema, {})
+
+
+@pytest.mark.parametrize("name", ["_TAG_KEY", "_UPDATES_KEY"])
+def test_renamed_metadata_is_an_error(
+    name: Literal["_TAG_KEY", "_UPDATES_KEY"], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Without the check, a doc or a tag would only seem not to be there.
+    monkeypatch.setattr(_core, name, "renamed")
+    _core._check_format.cache_clear()
+    with pytest.raises(SchemaError, match="where it is expected"):
+        class_fields(Aliased)

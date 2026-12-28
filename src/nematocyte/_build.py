@@ -8,13 +8,13 @@ from typing import Any
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
+from ._core import class_adapter
 from ._errors import ConfigError
 from ._json_form import first_difference, is_json_form, to_json_form, without_json_form
 from ._overrides import format_value
-from ._schema import RESERVED_KEY, FieldInfo, Kind, class_adapter, field_adapter
+from ._schema import RESERVED_KEY, FieldInfo, Kind, field_validator
 from ._settings import Settings
 from ._tree import Node, format_path, unknown_key_message
-from ._types import type_text
 
 __all__ = ["build", "build_settings", "build_with_json"]
 
@@ -92,11 +92,11 @@ def _locate(node: Node, loc: _Loc) -> tuple[Node, FieldInfo | None, _Loc]:
 def _origin(node: Node, info: FieldInfo) -> str:
     if info.name in node.sources:
         return f"set in {node.sources[info.name]}"
-    return f"the default of {node.class_name}.{info.name}"
+    return f"the default of {node.class_name}.{info.attribute}"
 
 
 def _field_line(node: Node, info: FieldInfo) -> str:
-    described = f"{node.class_name}.{info.name} ({type_text(info.annotation)})"
+    described = f"{node.class_name}.{info.attribute} ({info.type.text()})"
     return f"\n    Field: {described}{'. ' + info.doc if info.doc else ''}"
 
 
@@ -212,21 +212,18 @@ def _default_problem(node: Node, info: FieldInfo) -> str | None:
     default = node.default_value(info)
     if default is MISSING or is_json_form(default):
         return None
-    adapter = field_adapter(info)
-    if adapter is None:
-        # A type that only the class's own pydantic config lets through.
-        return None
+    validator = field_validator(info)
     try:
         # The JSON form is made from the same object that it is compared
         # with: a `default_factory` makes a new one each time.
         text = json.dumps(to_json_form(default))
-        result = adapter.validate_json(text, strict=True)
+        result = validator.validate_json(text, strict=True)
     except TypeError, ValueError:
         # No JSON form, which the build reports, or a value that pydantic
         # rejects (a `ValidationError` is a `ValueError`).
         return None
     try:
-        direct = adapter.validate_python(default)
+        direct = validator.validate_python(default)
     except ValidationError:
         # Only the JSON form is valid, as with `name: str = Path("x")`.
         return None

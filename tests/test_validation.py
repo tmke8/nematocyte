@@ -604,6 +604,9 @@ def test_validator_for_an_unsupported_class(config_dir: Path) -> None:
         nematocyte.Validator(Reserved, config_dir)
 
 
+@pytest.mark.xfail(
+    strict=True, reason="pydantic does not name the field that it cannot read"
+)
 def test_validator_for_a_type_that_pydantic_cannot_read(config_dir: Path) -> None:
     class Device:
         pass

@@ -16,7 +16,7 @@ from ._multirun import check_params, parse_params
 from ._options import Options, check_options
 from ._overrides import AddedConfig, Override, split_arguments
 from ._run import check_stand_in
-from ._schema import SOME, Kind, class_fields, config_class
+from ._schema import SOME, Kind, config_class
 from ._settings import Settings
 from ._tree import Path as KeyPath
 from ._tree import root_fields
@@ -103,12 +103,7 @@ def _classify(composer: Composer, relative: Path) -> tuple[KeyPath, str] | None:
             )
         path.append(part)
         options = {name for info in nested for name in info.options}
-        candidates = [
-            class_fields(cls)
-            for info in nested
-            for cls in (info.options.values() if info.options else [info.config_cls])
-            if cls is not None
-        ]
+        candidates = [info.fields_of(cls) for info in nested for cls in info.nested]
     if path and relative.stem == SOME:
         raise ConfigError(
             f"{relative.as_posix()} cannot be selected: {SOME} switches an "
@@ -159,7 +154,7 @@ def _selections(
     for option_name, option_cls in info.options.items():
         if child is not None and option_cls is child.cls:
             continue
-        found = class_fields(option_cls).get(following)
+        found = info.fields_of(option_cls).get(following)
         if found is not None and found.kind is not Kind.VALUE:
             key = path[:depth]
             selection = Override(key, option_name, f"{'.'.join(key)}={option_name}")

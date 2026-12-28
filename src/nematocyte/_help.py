@@ -12,7 +12,6 @@ from ._compose import Composer
 from ._overrides import format_value
 from ._schema import RESERVED_KEY, FieldInfo, Kind, class_doc
 from ._tree import Node
-from ._types import type_text
 
 __all__ = ["format_cfg", "format_help"]
 
@@ -94,7 +93,7 @@ class _Help:
             if info.kind is Kind.VALUE:
                 doc = info.doc
                 note = _missing_note(node, info)
-                text = f"[{type_text(info.annotation)}]{note} {doc}".rstrip()
+                text = f"[{info.type.text()}]{note} {doc}".rstrip()
                 self.row(f"{key}={_value_text(node, info)}", text)
                 continue
             child = node.children.get(info.name)
@@ -117,7 +116,7 @@ class _Help:
                 left = f"{key}:"
                 if info.optional:
                     # An optional subconfig shows its type, and `null` if off.
-                    doc = f"[{type_text(info.annotation)}] {doc}".rstrip()
+                    doc = f"[{info.type.text()}] {doc}".rstrip()
                     left = left if child is not None else f"{key}=null"
                 self.row(left, doc, _listing("Presets:", files))
             if child is not None:
@@ -211,7 +210,7 @@ def _cfg_node_doc(node: Node, info: FieldInfo) -> str:
     doc = info.doc or class_doc(info.config_cls)
     if info.optional:
         # An optional subconfig shows its type, as a value does.
-        doc = f"{doc} ({type_text(info.annotation)})".strip()
+        doc = f"{doc} ({info.type.text()})".strip()
     return doc
 
 
@@ -231,9 +230,7 @@ def _cfg_node(
         empty = False
         if info.kind is Kind.VALUE:
             doc = info.doc
-            lines += _comment(
-                f"{doc} ({type_text(info.annotation)})".strip(), indent, width
-            )
+            lines += _comment(f"{doc} ({info.type.text()})".strip(), indent, width)
             value = node.value_as_built(info)
             if value is MISSING and not info.required:
                 lines.append(f"{indent}# {info.name}: not set")
