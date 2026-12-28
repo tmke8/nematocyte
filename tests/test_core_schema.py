@@ -148,7 +148,7 @@ class Wrapper:
 def test_aliased_typeddict_in_a_default_inside_a_value(tp: Any, default: Any) -> None:
     # pydantic would drop the key `learning_rate`, and take 0.1 without an error.
     cls = make_dataclass("C", [("items", tp, field(default_factory=lambda: default))])
-    with pytest.raises(ConfigError, match=r"items: .*\blr\b"):
+    with pytest.raises(ConfigError, match=r"items(\[0\])?.*\blr\b"):
         nematocyte.compose(cls)
 
 
