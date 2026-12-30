@@ -161,7 +161,7 @@ class _Resolver:
             parts = _split(value)
             if len(parts) == 1 and isinstance(parts[0], _Reference) and not as_text:
                 # Exactly one interpolation: the value keeps the type of its target.
-                return self._evaluate(parts[0].body)
+                return self._evaluate(parts[0].body, whole=True)
             return "".join(
                 part if isinstance(part, str) else str(self._evaluate(part.body))
                 for part in parts
@@ -172,7 +172,8 @@ class _Resolver:
             return {key: self._resolve(item) for key, item in value.items()}
         return value
 
-    def _evaluate(self, body: str) -> Any:
+    def _evaluate(self, body: str, *, whole: bool = False) -> Any:
+        """The value of an interpolation; `whole` if there is no text around it."""
         expression = "${" + body + "}"
         if ":" in body:
             name, _, argument = body.partition(":")
@@ -182,7 +183,13 @@ class _Resolver:
             if name == "nematocyte":
                 return self._run_value(argument.strip(), expression)
             if name == "env":
-                return self._variable(argument, expression)[0]
+                text, is_set = self._variable(argument, expression)
+                # A default of `null` is None in analogy to the command line,
+                # where `key=null` is None for a field of any type. The text
+                # of a variable that is set comes from outside, and is kept.
+                if whole and not is_set and read_scalar(text) is None:
+                    return None
+                return text
             raise ConfigError(
                 f"{expression}: there is no resolver called {name!r}. The "
                 "resolvers are 'now', as in ${now:%Y-%m-%d}, "
@@ -207,8 +214,8 @@ class _Resolver:
             self._check_reference_to_settings(path, expression)
         return self._lookup(path, expression)
 
-    def _variable(self, argument: str, expression: str) -> tuple[str, str]:
-        """The text that `${env:NAME,default}` stands for, and where it is from.
+    def _variable(self, argument: str, expression: str) -> tuple[str, bool]:
+        """The text that `${env:NAME,default}` stands for, and if the variable is set.
 
         The default is only for a variable that is not set, and not for one
         that is empty.
@@ -222,11 +229,9 @@ class _Resolver:
             )
         text = self.at_start.environment.get(name)
         if text is not None:
-            return text, f"the environment variable {name!r} is"
+            return text, True
         if comma:
-            return default.strip(), (
-                f"the environment variable {name!r} is not set, and the default is"
-            )
+            return default.strip(), False
         raise ConfigError(
             f"{expression}: the environment variable {name!r} is not set, and "
             f"there is no default, as in ${{env:{name},default}}."
@@ -238,7 +243,7 @@ class _Resolver:
         The text is read as the value of an override is.
         """
         expression = "${env:" + argument + "}"
-        text, origin = self._variable(argument, expression)
+        text, is_set = self._variable(argument, expression)
         value = read_scalar(text.strip())
         inner = info.type.without_none()
         tp = inner or info.type
@@ -251,8 +256,10 @@ class _Resolver:
         if fits or validated:
             return value
         path = format_path((*node.path, info.name))
+        name = argument.partition(",")[0].strip()
+        origin = "is" if is_set else "is not set, and the default is"
         raise ConfigError(
-            f"{expression}: {origin} {text!r}, which does not fit the type "
+            f"{expression}: the environment variable {name!r} {origin} {text!r}, which does not fit the type "
             f"of {path!r}.\n"
             f"Field: {node.class_name}.{info.attribute} ({info.type.text()})"
         )

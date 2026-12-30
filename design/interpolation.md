@@ -159,6 +159,7 @@ a run.
 | --- | --- |
 | `${env:NAME}` | The environment variable `NAME`. If it is not set, an error that names the variable, the key and the file |
 | `${env:NAME,default}` | The same, or the text `default` if the variable is not set |
+| `${env:NAME,null}` | The same, or `None` if the variable is not set ([below](#a-default-of-null-is-none)) |
 
 It is for values that are the same wherever the program is started, but
 differ between users or machines:
@@ -215,9 +216,10 @@ A variable is always text. If the value of a field is exactly one
 ([cli.md](cli.md)), without the whitespace around it. The same holds for the
 default. A constraint or a validator on the type, as in
 `Annotated[int, Field(ge=1)]`, makes no difference. Everywhere else, the
-value is the text.
+value is the text, apart from a default of `null`
+([below](#a-default-of-null-is-none)).
 
-| Field | Text | Value |
+| Field | Text of the variable | Value |
 | --- | --- | --- |
 | `int` | `4` | `4` |
 | `int` | `abc`, `1.0`, `007` | Error, which names the variable, its text, the key and the class |
@@ -230,9 +232,6 @@ value is the text.
 | `Literal[1, 2]`, or an item of a `list[int]` | `1` | Error: it stays text |
 | A key in a `dict[str, Any]` | `1e-8` | The text `'1e-8'`, without an error |
 
-So `${env:WANDB_ENTITY,null}` in a field typed `str | None` is the text
-`'null'`, and not `None`.
-
 For a number in a dict, put the variable into a typed field and refer to
 that. The reference takes the type of the field:
 
@@ -242,6 +241,28 @@ opt:
   optimizer_kwargs:
     eps: ${eps}
 ```
+
+#### A default of `null` is `None`
+
+This is done in analogy to the command line, where an unquoted `null` is
+`None` for a field of any type ([cli.md](cli.md#values-are-typed-by-the-grammar-as-in-a-yaml-file)):
+`wandb.entity=${env:WANDB_ENTITY,null}` gives what `wandb.entity=null` gives
+if the variable is not set. As there, `NULL` is the same as `null`, and it is
+an error in a field that cannot be `None`, such as one typed `str`.
+
+| Value of a field typed `str \| None` | `NAME` is not set | `NAME` is set to `null` |
+| --- | --- | --- |
+| `${env:NAME,null}` | `None` | `'null'` |
+| `run-${env:NAME,null}` | `'run-null'` | `'run-null'` |
+| `${env:NAME}` | Error | `'null'` |
+
+- Only the default is read this way. It is written by the author of the
+  config, like an override, while the text of a variable comes from outside
+  and arrives as it is. (In an `int | None` field, `null` is `None` in both,
+  [above](#the-text-is-read-as-a-number-or-a-bool-if-the-field-is-one).)
+- It has to be the whole value, or a whole item of a list or a dict. Inside a
+  longer string, it is text.
+- The text `'null'` cannot be given as a default.
 
 ### A single interpolation is not converted to the type of the field
 
@@ -318,6 +339,15 @@ write `${dm.default_res}`.
 `num_workers: ${env:NUM_WORKERS,4}` would then be an error in an `int`
 field, whether the variable is set or not. A program would have to declare
 the field as a `str` and convert it itself.
+
+### An unset variable is `None` if the field allows it
+
+`${env:NAME}` without a default could be `None` in a field typed
+`str | None`. **Rejected because** a typo in the name of the variable would
+give `None` without an error, and a config file could not require a variable
+for such a field. Whether an unset variable is an error would also depend on
+the type of the field, which the config file does not show.
+`${env:NAME,null}` says it there.
 
 ### `${env:...}` is parsed as YAML
 

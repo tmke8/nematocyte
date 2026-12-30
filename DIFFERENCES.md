@@ -686,7 +686,7 @@ of `${hydra:...}`. See [interpolation.md](design/interpolation.md).
 | Which environment is read | That of the process that reads the value. With the submitit launcher, that is the job on the compute node | That of the process that starts the program, such as the one on the login node, once for all jobs |
 | `${oc.env:N,4}` or `${env:N,4}` in an `int`, `float` or `bool` field | Converted to the type of the field | Read as `n=4` on the command line is. `yes` or `1` for a `bool` is an error |
 | In a field typed `Any`, or inside a dict | Text | Text |
-| A default of `null` | `None` | `None` for `int \| None`, but the text `'null'` for `str \| None` |
+| A default of `null` | `None` | `None`, as for `n=null` on the command line |
 
 So a config that uses `${oc.env:SLURM_JOB_ID}`, or another variable that
 depends on the job or its machine, gets a different value or an error. Read

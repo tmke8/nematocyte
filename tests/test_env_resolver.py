@@ -201,6 +201,42 @@ def test_text_is_not_converted_for_a_literal_or_in_a_list_or_dict() -> None:
     assert config.kwargs == {"eps": "1e-8"}
 
 
+@pytest.mark.parametrize("null", ["null", "NULL", " null "])
+@pytest.mark.parametrize("field", ["text_or_none", "number_or_none", "anything"])
+def test_default_of_null_is_none_as_on_the_command_line(field: str, null: str) -> None:
+    assert getattr(compose(f"{field}=1", f"{field}={null}"), field) is None
+    override = f"{field}=${{env:NEMA_TEST,{null}}}"
+    assert getattr(compose(f"{field}=1", override), field) is None
+
+
+def test_default_of_null_in_a_dict() -> None:
+    config = compose("kwargs={a:null,b:${env:NEMA_TEST,null}}")
+    assert config.kwargs == {"a": None, "b": None}
+
+
+@pytest.mark.parametrize("field", ["text", "path", "number"])
+def test_default_of_null_for_a_field_that_cannot_be_none(field: str) -> None:
+    for value in ["null", "${env:NEMA_TEST,null}"]:
+        with pytest.raises(ConfigError, match=rf"\b{field}\b"):
+            compose(f"{field}={value}")
+
+
+def test_default_of_null_inside_a_longer_text_is_text() -> None:
+    assert compose("text=run-${env:NEMA_TEST,null}").text == "run-null"
+
+
+def test_variable_that_is_set_to_null_is_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("NEMA_TEST", "null")
+    assert compose("text_or_none=${env:NEMA_TEST,null}").text_or_none == "null"
+
+
+def test_unset_variable_without_a_default_is_an_error_for_an_optional_field() -> None:
+    with pytest.raises(ConfigError, match="'NEMA_TEST' is not set"):
+        compose("text_or_none=${env:NEMA_TEST}")
+
+
 def test_longer_text_is_not_converted() -> None:
     with pytest.raises(ConfigError, match="number"):
         compose("number=1${env:NEMA_TEST,2}")
