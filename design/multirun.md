@@ -163,6 +163,9 @@ selections, so a key under it in `params` applies on top of it
 ([cli.md](cli.md#a-dict-for-a-typeddict-replaces-it)). `interval(...)` is an
 error that names the `optuna` sweeper.
 
+A sweeper file that extends another replaces the parent's `params`, as with
+the [`optuna` sweeper](#the-optuna-sweeper).
+
 Hydra's `max_batch_size` is left out.
 
 ### The `optuna` sweeper

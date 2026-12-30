@@ -671,8 +671,8 @@ directory of the option:
 partition: kyiv
 ```
 
-A sweeper file extends another in the same way. `params` of the Optuna
-sweeper is a dict, so a sweeper that extends another replaces its `params`
+A sweeper file extends another in the same way. `params` of both sweepers
+is a dict, so a sweeper that extends another replaces its `params`
 ([above](#dict-fields-are-open-and-replaced)): the search space holds only
 the keys the child gives. In Hydra the child adds them to the parent's. To
 add to the parent's search space, write `_replace_: false` in `params`:
