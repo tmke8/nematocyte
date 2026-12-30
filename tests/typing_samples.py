@@ -154,7 +154,7 @@ def takes_another_class(config: Opt) -> None:
 
 
 # A function that does not take `Config` is an error.
-nematocyte.main(Config, config_path="configs")(takes_another_class)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.main(Config, config_path="configs")(takes_another_class)  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
 # Options of the entry point: a TypedDict in which no key is required.
 base_options = nematocyte.Options()
@@ -205,17 +205,17 @@ def check_without_job(config: Config) -> None:
 
 
 # A check of another class is an error, as is one that does not take the job.
-nematocyte.main(Config, config_path="configs", check=check_another_class)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
-nematocyte.main(Config, config_path="configs", check=check_without_job)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
-nematocyte.Job(dir=Path("x"))  # type: ignore[typeddict-item]  # pyright: ignore[reportCallIssue]  # ty: ignore[missing-typed-dict-key]
+nematocyte.main(Config, config_path="configs", check=check_another_class)  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+nematocyte.main(Config, config_path="configs", check=check_without_job)  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+nematocyte.Job(dir=Path("x"))  # pyright: ignore[reportCallIssue]  # mypy: ignore[typeddict-item]  # ty: ignore[missing-typed-dict-key]
 
 # An unknown option, or a value of the wrong type, is an error.
-nematocyte.Options(reserve_output_dir=True)  # type: ignore[typeddict-unknown-key]  # pyright: ignore[reportCallIssue]  # ty: ignore[unknown-typed-dict-constructor-key]
-nematocyte.Options(existing_output_dir="fail")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
-nematocyte.Options(flat_single_run="yes")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
-nematocyte.Options(logging={"stderr"})  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.Options(reserve_output_dir=True)  # pyright: ignore[reportCallIssue]  # mypy: ignore[typeddict-unknown-key]  # ty: ignore[unknown-typed-dict-constructor-key]
+nematocyte.Options(existing_output_dir="fail")  # pyright: ignore[reportArgumentType]  # mypy: ignore[typeddict-item]  # ty: ignore[invalid-argument-type]
+nematocyte.Options(flat_single_run="yes")  # pyright: ignore[reportArgumentType]  # mypy: ignore[typeddict-item]  # ty: ignore[invalid-argument-type]
+nematocyte.Options(logging={"stderr"})  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 # A string is not a collection of destinations.
-nematocyte.Options(logging="stdout")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.Options(logging="stdout")  # pyright: ignore[reportArgumentType]  # mypy: ignore[typeddict-item]  # ty: ignore[invalid-argument-type]
 
 # -- compose ----------------------------------------------------------------------
 
@@ -275,9 +275,9 @@ assert_type(
     dict[str, nematocyte.JSONValue],
 )
 # It takes the plain dicts, not the config object.
-nematocyte.filter_config(composed, exclude=["lr"])  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.filter_config(composed, exclude=["lr"])  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 # The values have to be JSON values.
-nematocyte.from_run_config(Config, {"opt": Opt()})  # type: ignore[dict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.from_run_config(Config, {"opt": Opt()})  # pyright: ignore[reportArgumentType]  # mypy: ignore[dict-item]  # ty: ignore[invalid-argument-type]
 
 # -- the other functions -------------------------------------------------------------
 
@@ -285,9 +285,9 @@ assert_type(nematocyte.job(), nematocyte.Job)
 assert_type(nematocyte.job()["dir"], Path)
 assert_type(nematocyte.job()["num"], int)
 assert_type(nematocyte.job()["log_level"], int)
-nematocyte.job()["number"]  # type: ignore[typeddict-item]  # pyright: ignore[reportGeneralTypeIssues]  # ty: ignore[invalid-typed-dict-key]
+nematocyte.job()["number"]  # pyright: ignore[reportGeneralTypeIssues]  # mypy: ignore[typeddict-item]  # ty: ignore[invalid-typed-dict-key]
 assert_type(nematocyte.set_global(check_pydantic_format=False), None)
-nematocyte.set_global(check_format=False)  # type: ignore[call-arg]  # pyright: ignore[reportCallIssue]  # ty: ignore[missing-argument, unknown-argument]
+nematocyte.set_global(check_format=False)  # pyright: ignore[reportCallIssue]  # mypy: ignore[call-arg]  # ty: ignore[missing-argument, unknown-argument]
 # Replaced by the option `logging`; the function is deprecated (PEP 702). ty
 # reports it, pyright with `reportDeprecated` and mypy with
 # `--enable-error-code deprecated`.
@@ -437,8 +437,8 @@ def takes_a_typed_config(config: TypedConfig) -> None:
 
 # A function that takes another class than the TypedDict is an error, and the
 # other way round.
-nematocyte.main(Config, config_path="configs")(takes_a_typed_config)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
-nematocyte.main(TypedConfig, config_path="configs")(takes_another_class)  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.main(Config, config_path="configs")(takes_a_typed_config)  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
+nematocyte.main(TypedConfig, config_path="configs")(takes_another_class)  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
 assert_type(
     nematocyte.validate_configs(TypedConfig, "configs"),

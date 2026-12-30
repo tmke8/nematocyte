@@ -292,7 +292,7 @@ dev = [
     { name = "hydra-core", specifier = "==1.4.0rc3" },
     { name = "hydra-qol", specifier = ">=0.2.3" },
     { name = "json5", specifier = ">=0.17" },
-    { name = "mypy", specifier = ">=2.4.1" },
+    { name = "mypy", specifier = ">=2.5.0" },
     { name = "optuna", specifier = ">=4" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=8" },
@@ -317,7 +317,7 @@ test = [
     { name = "submitit", specifier = ">=1.5" },
 ]
 typecheck = [
-    { name = "mypy", specifier = ">=2.4.1" },
+    { name = "mypy", specifier = ">=2.5.0" },
     { name = "pyright", specifier = ">=1.1.414" },
 ]
 

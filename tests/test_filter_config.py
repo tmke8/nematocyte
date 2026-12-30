@@ -123,7 +123,7 @@ def test_the_config_object_is_an_error() -> None:
     """It takes the plain dicts, not the object built from them."""
     config = nematocyte.compose(Config, empty_config_dir())
     with pytest.raises(TypeError, match="Config") as info:
-        nematocyte.filter_config(config, exclude=["seed"])  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+        nematocyte.filter_config(config, exclude=["seed"])  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
     assert "run_config()" in str(info.value)
 
 
