@@ -66,7 +66,7 @@ part of pydantic's `ConfigDict`.
   | --- | --- | --- |
   | `existing_output_dir` | `"number"` | What happens if the directory of the program start already exists: `"number"` adds a number to its name, `"error"` stops the program ([outputs.md](outputs.md#or-an-error-if-the-program-asks-for-it)) |
   | `flat_single_run` | `False` | With `True`, a single run has no subdirectory: its directory is that of the program start, as in Hydra ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)) |
-  | `logging` | `"off"` | Whether nematocyte sets up `logging` for each job, and where the messages go: `"stdout"`, `"file"` or `"stdout+file"` ([logging.md](logging.md)) |
+  | `logging` | Empty | Whether nematocyte sets up `logging` for each job, and where the messages go: a collection of `"stdout"` and `"file"`, best written as a set, such as `{"stdout", "file"}` ([logging.md](logging.md)) |
 
 - The options are checked when the function is decorated: an unknown key,
   or a value of the wrong type or not among the allowed ones, is a
@@ -416,7 +416,7 @@ called, with the level of `run.log`:
 @nematocyte.main(
     Config,
     config_path="configs",
-    options=nematocyte.Options(logging="stdout+file"),
+    options=nematocyte.Options(logging={"stdout", "file"}),
 )
 def main(config: Config) -> None: ...
 ```

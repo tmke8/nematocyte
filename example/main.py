@@ -8,20 +8,21 @@ from src.run import Config
 #         configuration. The function below receives an instance of it.
 #     config_path: The path to the directory containing the yaml config files,
 #         relative to this file.
+#     options: How nematocyte behaves in this program. `logging={"stdout", "file"}`
+#         sets up Python's `logging` module before the function below is called:
+#         messages go to standard output and to `run.log` in the output directory
+#         of the run. The level comes from the setting `run.log`, which is `info`
+#         unless you change it, for example with `run.log=debug` on the command
+#         line.
 # There is no default config file: unless you name one on the command line, as in
 # `python main.py +good_run`, all values come from the defaults in the `Config`
 # class.
-#     options: How nematocyte behaves in this program. `logging="stdout+file"` sets
-#         up Python's `logging` module before the function below is called: messages
-#         go to standard output and to `run.log` in the output directory of the run.
-#         The level comes from the setting `run.log`, which is `info` unless you
-#         change it, for example with `run.log=debug` on the command line.
 
 
 @nematocyte.main(
     Config,
     config_path="configs",
-    options=nematocyte.Options(logging="stdout+file"),
+    options=nematocyte.Options(logging={"stdout", "file"}),
 )
 def main(config: Config) -> float:
     # `run_config` returns the config of this run as plain dicts, lists, strings

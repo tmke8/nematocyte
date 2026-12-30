@@ -400,8 +400,8 @@ def _set_up_logging(context: _Context, *, stdout: bool, file: bool) -> None:
 
 @deprecated(
     "nematocyte.configure_logging() is replaced by an option of "
-    '@nematocyte.main: options=nematocyte.Options(logging="stdout+file"), or '
-    'logging="stdout" for file=False.'
+    '@nematocyte.main: options=nematocyte.Options(logging={"stdout", "file"}), '
+    'or logging={"stdout"} for file=False.'
 )
 def configure_logging(*, file: bool = True) -> None:
     """Set up `logging` for the current job, with the level of `run.log`.
@@ -486,13 +486,13 @@ def _running(entry: Entry, directory: Path, job: Job) -> Generator[None]:
     previous = _current
     context = _Context(directory, job)
     _current = context
-    destination = entry.options.get("logging", "off")
+    destinations = entry.options.get("logging", ())
     try:
-        if destination != "off":
+        if destinations:
             _set_up_logging(
                 context,
-                stdout=destination in ("stdout", "stdout+file"),
-                file=destination in ("file", "stdout+file"),
+                stdout="stdout" in destinations,
+                file="file" in destinations,
             )
         yield
     except Exception as exc:

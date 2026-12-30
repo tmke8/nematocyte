@@ -1,6 +1,6 @@
 """`run.log`, `job()["log_level"]` and the option `logging` (`design/logging.md`)."""
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 import logging
 import os
 from pathlib import Path
@@ -102,7 +102,7 @@ def test_logging_option_writes_to_stdout_and_to_a_file(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         del config
@@ -129,7 +129,7 @@ def test_logging_option_with_the_level_of_the_setting(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout"),
+        options=nematocyte.Options(logging={"stdout"}),
     )
     def main(config: Config) -> None:
         del config
@@ -148,7 +148,7 @@ def test_logging_option_without_a_file_writes_no_file(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout"),
+        options=nematocyte.Options(logging={"stdout"}),
     )
     def main(config: Config) -> None:
         del config
@@ -166,7 +166,7 @@ def test_logging_option_with_only_a_file(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="file"),
+        options=nematocyte.Options(logging={"file"}),
     )
     def main(config: Config) -> None:
         del config
@@ -183,7 +183,16 @@ def test_logging_option_with_only_a_file(
     assert "RuntimeError: boom" in text
 
 
-@pytest.mark.parametrize("options", [None, nematocyte.Options(logging="off")])
+@pytest.mark.parametrize(
+    "options",
+    [
+        None,
+        nematocyte.Options(logging=set()),
+        nematocyte.Options(logging=()),
+        nematocyte.Options(logging={}),
+        nematocyte.Options(logging={"file"}) | nematocyte.Options(logging=set()),
+    ],
+)
 def test_logging_is_left_alone_by_default(
     options: nematocyte.Options | None, tmp_path: Path
 ) -> None:
@@ -201,11 +210,64 @@ def test_logging_is_left_alone_by_default(
     assert not list(tmp_path.glob("outputs/*/*/0/run.log"))
 
 
-@pytest.mark.parametrize("value", ["stderr", True])
+@pytest.mark.parametrize(
+    "value",
+    [
+        # A string is a collection too, of its characters.
+        "stdout",
+        "",
+        True,
+        None,
+        {"stderr"},
+        {"stdout", "stderr"},
+        [["stdout"]],
+        # The keys alone would turn the file on.
+        {"file": False},
+    ],
+)
 def test_logging_option_with_another_value_is_an_error(value: object) -> None:
     options = cast("nematocyte.Options", {"logging": value})
-    with pytest.raises(TypeError, match=r"'logging'.*'stdout\+file'"):
+    with pytest.raises(TypeError, match=r"'logging'.*'stdout', 'file'.*\{'stdout'\}"):
         nematocyte.main(Config, config_path=empty_config_dir(), options=options)
+
+
+@pytest.mark.parametrize(
+    "destinations", [["file"], ("file",), frozenset({"file"}), ["file", "file"]]
+)
+def test_logging_option_takes_any_collection(
+    destinations: Collection[Literal["stdout", "file"]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging=destinations),
+    )
+    def main(config: Config) -> None:
+        del config
+        logging.getLogger("train").info("progress")
+
+    main([])
+    assert "progress" not in capsys.readouterr().out
+    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
+    assert path.read_text().count("progress") == 1
+
+
+def test_logging_option_does_not_change_after_the_decorator(tmp_path: Path) -> None:
+    destinations: set[Literal["stdout", "file"]] = {"file"}
+
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging=destinations),
+    )
+    def main(config: Config) -> None:
+        del config
+
+    destinations.clear()
+    main([])
+    assert list(tmp_path.glob("outputs/*/*/0/run.log"))
 
 
 def test_logging_option_gives_each_job_its_own_file(
@@ -216,7 +278,7 @@ def test_logging_option_gives_each_job_its_own_file(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         logging.getLogger("train").info("seed %d", config.seed)
@@ -242,7 +304,7 @@ def test_further_rank_appends_to_the_same_run_log(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         del config
@@ -275,7 +337,7 @@ def test_traceback_of_a_failed_job_is_in_run_log(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         del config
@@ -301,7 +363,7 @@ def test_traceback_is_in_the_run_log_of_the_job_that_failed(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         if config.seed != 1:
@@ -319,16 +381,16 @@ def test_traceback_is_in_the_run_log_of_the_job_that_failed(
     assert "RuntimeError: boom 3" in (start / "2" / "run.log").read_text()
 
 
-@pytest.mark.parametrize("destination", ["off", "stdout"])
+@pytest.mark.parametrize("destinations", [set(), {"stdout"}])
 def test_traceback_is_not_logged_without_a_file(
-    destination: Literal["off", "stdout"],
+    destinations: set[Literal["stdout", "file"]],
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging=destination),
+        options=nematocyte.Options(logging=destinations),
     )
     def main(config: Config) -> None:
         del config
@@ -346,7 +408,7 @@ def test_exit_and_ctrl_c_are_not_logged(error: BaseException, tmp_path: Path) ->
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         del config
@@ -362,7 +424,7 @@ def test_traceback_is_logged_after_another_setup_of_logging(tmp_path: Path) -> N
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         del config
@@ -386,7 +448,7 @@ def test_log_file_that_cannot_be_opened_does_not_hide_the_error() -> None:
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         del config
@@ -409,7 +471,7 @@ def test_traceback_of_a_further_rank_is_in_the_same_run_log(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         del config
@@ -460,7 +522,7 @@ def test_configure_logging_replaces_the_setup_of_the_option(
     @nematocyte.main(
         Config,
         config_path=empty_config_dir(),
-        options=nematocyte.Options(logging="stdout+file"),
+        options=nematocyte.Options(logging={"stdout", "file"}),
     )
     def main(config: Config) -> None:
         del config

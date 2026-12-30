@@ -251,11 +251,10 @@ again is ever added, it can read this file, which holds every value and
 every choice.
 
 A log file, `run.log`, is only written if the program asks for it with the
-option `logging="file"` or `logging="stdout+file"`
+option `logging={"file"}` or `logging={"stdout", "file"}`
 ([logging.md](logging.md)). If the job then fails, its traceback is in that
-file too. On SLURM, the
-standard output of a job is in the files of submitit, under
-`.submitit/JOBID/`.
+file too. On SLURM, the standard output of a job is in the files of
+submitit, under `.submitit/JOBID/`.
 
 ### A directory is never shared
 

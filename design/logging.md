@@ -57,20 +57,20 @@ point ([api.md](api.md#options-of-the-entry-point)):
 @nematocyte.main(
     Config,
     config_path="configs",
-    options=nematocyte.Options(logging="stdout+file"),
+    options=nematocyte.Options(logging={"stdout", "file"}),
 )
 def main(config: Config) -> float: ...
 ```
 
 | `logging` | Where the messages go |
 | --- | --- |
-| `"off"` (default) | nematocyte leaves `logging` alone |
-| `"stdout"` | Standard output |
-| `"file"` | `run.log` in the directory of the job |
-| `"stdout+file"` | Both |
+| Empty (default) | nematocyte leaves `logging` alone |
+| `{"stdout"}` | Standard output |
+| `{"file"}` | `run.log` in the directory of the job |
+| `{"stdout", "file"}` | Both |
 
 The setup is made for each job, right before the function is called. With
-`"stdout+file"` it is what this does:
+`{"stdout", "file"}` it is what this does:
 
 ```python
 job = nematocyte.job()
@@ -87,13 +87,20 @@ logging.basicConfig(
 
 - The root logger gets the level, so the messages of libraries are shown at
   that level too.
-- `"stdout+file"` is what Hydra does by default: the messages go to standard
-  output, and to `run.log` in the directory of the job
+- `{"stdout", "file"}` is what Hydra does by default: the messages go to
+  standard output, and to `run.log` in the directory of the job
   ([outputs.md](outputs.md)).
-- `"file"` is for programs whose log messages would disturb what else is in
+- `{"file"}` is for programs whose log messages would disturb what else is in
   the terminal, such as a progress bar, or the output of other jobs that run
   at the same time.
-- **The default is `"off"`**, since the setup replaces the handlers of the
+- **The value is a collection of strings, best written as a set.** Any
+  collection is accepted, such as a list or a tuple, but a tuple with one
+  element needs a comma that is easy to forget: `("stdout")` is a string. A
+  string is an error that shows the set, and type checkers report it too.
+  The empty set is `set()`; it is only needed to override other options that
+  are merged. `{}` is accepted for it, but any other dict is an error, since
+  `{"file": False}` would turn the file on.
+- **The default is empty**, since the setup replaces the handlers of the
   root logger, which a program may have set up itself before the run.
 - **The option is fixed in the program**: it cannot depend on the config or
   on the launcher. On SLURM, where submitit keeps the output of each job,
@@ -131,10 +138,11 @@ logger.add(sys.stdout, level=job["log_level"])
 logger.add(job["dir"] / "run.log", level=job["log_level"])
 ```
 
-With `logging="stdout+file"` as well, the messages of the libraries that use
-`logging` are in the same places.
+With the option `logging={"stdout", "file"}` as well, the messages of the
+libraries that use `logging` are in the same places. loguru and `logging`
+both append to the file.
 
-Both append to the file. `logger.remove()` is needed for multiruns, as
+`logger.remove()` is needed for multiruns, as
 `force=True` is above: without it, the messages of a job also go to the
 files of the jobs before it.
 
@@ -145,8 +153,8 @@ config, also to a job on SLURM.
 ### `configure_logging()` is deprecated
 
 Up to version 0.6.0, the decorated function called
-`nematocyte.configure_logging()` for the setup of `"stdout+file"`, or
-`nematocyte.configure_logging(file=False)` for that of `"stdout"`. With the
+`nematocyte.configure_logging()` for the setup of `{"stdout", "file"}`, or
+`nematocyte.configure_logging(file=False)` for that of `{"stdout"}`. With the
 option, the setup is there from the start of the function, so the traceback
 of a job is in `run.log` wherever the function fails, and no job of a
 multirun can be left with the setup of the job before it.
@@ -159,9 +167,9 @@ rest of the job.
 
 ### The traceback of a failed job goes to `run.log`
 
-If the decorated function raises an exception, and the option `logging` is
-`"file"` or `"stdout+file"`, nematocyte appends the traceback to `run.log`,
-and passes the exception on:
+If the decorated function raises an exception, and the option `logging`
+contains `"file"`, nematocyte appends the traceback to `run.log`, and passes
+the exception on:
 
 ```
 [2026-12-30 14:00:00,000][nematocyte][ERROR] - Job failed
@@ -174,8 +182,8 @@ So the directory of a job shows that the job failed, and why.
 - **Only the file gets it.** The terminal shows the traceback anyway: Python
   prints it in a single run, and nematocyte at the end of a multirun
   ([multirun.md](multirun.md)).
-- **Without a file, there is nothing to write to.** That is the case with
-  `"off"` and `"stdout"`.
+- **Without a file, there is nothing to write to.** That is the case if the
+  option `logging` does not contain `"file"`.
 - **Only an `Exception` counts**, as in Hydra. `KeyboardInterrupt` and
   `SystemExit`, which `sys.exit()` raises, are passed on and not logged.
 - **It is the same for every launcher**, and in the further processes of a

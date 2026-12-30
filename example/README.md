@@ -278,7 +278,7 @@ log = logging.getLogger(__name__)
 log.info("Starting a run with seed %d on %s.", self.seed, device)
 ```
 
-`main.py` asks nematocyte to set up `logging` for each run, with `options=nematocyte.Options(logging="stdout+file")` in `@nematocyte.main(...)`. The messages then go to standard output, and to the file `run.log` in the output directory of the run, such as `outputs/2026-11-17/11-50-24/0/run.log`. If the run fails with an exception, the traceback is written to that file as well. If you don't want the file, use `logging="stdout"`; if you want only the file, use `logging="file"`. Without the option, nematocyte leaves `logging` alone.
+`main.py` asks nematocyte to set up `logging` for each run, with `options=nematocyte.Options(logging={"stdout", "file"})` in `@nematocyte.main(...)`. The messages then go to standard output, and to the file `run.log` in the output directory of the run, such as `outputs/2026-11-17/11-50-24/0/run.log`. If the run fails with an exception, the traceback is written to that file as well. If you don't want the file, use `logging={"stdout"}`; if you want only the file, use `logging={"file"}`. Without the option, nematocyte leaves `logging` alone.
 
 How much is logged is not part of the experiment, so it is not a field of `Config`. It is one of nematocyte's run settings, `run.log`, which is `info` by default. To also see the debug messages, such as the full config of the run:
 ```bash

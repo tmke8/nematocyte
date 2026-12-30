@@ -77,7 +77,7 @@ def wait_for(path):
 
 
 @nematocyte.main(
-    Config, config_path="configs", options=nematocyte.Options(logging="stdout+file")
+    Config, config_path="configs", options=nematocyte.Options(logging={"stdout", "file"})
 )
 def main(config: Config):
     directory = nematocyte.job()["dir"]

@@ -159,9 +159,15 @@ nematocyte.main(Config, config_path="configs")(takes_another_class)  # type: ign
 # Options of the entry point: a TypedDict in which no key is required.
 base_options = nematocyte.Options()
 merged_options = base_options | nematocyte.Options(
-    existing_output_dir="error", flat_single_run=True, logging="stdout+file"
+    existing_output_dir="error", flat_single_run=True, logging={"stdout", "file"}
 )
 assert_type(merged_options, nematocyte.Options)
+# `logging` takes any collection. An empty one leaves `logging` alone.
+nematocyte.Options(logging={"stdout"})
+nematocyte.Options(logging=["file"])
+nematocyte.Options(logging=("stdout", "file"))
+nematocyte.Options(logging=frozenset({"file"}))
+assert_type(merged_options | nematocyte.Options(logging=set()), nematocyte.Options)
 
 
 @nematocyte.main(Config, config_path="configs", options=merged_options)
@@ -207,7 +213,9 @@ nematocyte.Job(dir=Path("x"))  # type: ignore[typeddict-item]  # pyright: ignore
 nematocyte.Options(reserve_output_dir=True)  # type: ignore[typeddict-unknown-key]  # pyright: ignore[reportCallIssue]  # ty: ignore[unknown-typed-dict-constructor-key]
 nematocyte.Options(existing_output_dir="fail")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 nematocyte.Options(flat_single_run="yes")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
-nematocyte.Options(logging="stderr")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.Options(logging={"stderr"})  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+# A string is not a collection of destinations.
+nematocyte.Options(logging="stdout")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 
 # -- compose ----------------------------------------------------------------------
 
