@@ -98,6 +98,7 @@ as the place for model checkpoints; see [outputs.md](outputs.md).
 | submitit and Optuna are optional extras | [unions.md](unions.md) |
 | The return value of the entry point is the objective | [api.md](api.md) |
 | `${now:...}` has the same value in every job | [interpolation.md](interpolation.md) |
+| `${env:...}` reads the environment of the process that starts the program, not of the job | [interpolation.md](interpolation.md#the-env-resolver) |
 | Keys and values under `params` are checked when config files are validated, and again at the start of a multirun | [validation.md](validation.md) |
 
 ### The same two roles, without a plugin interface

@@ -254,6 +254,14 @@ class CoreType:
         plain = self.schema.keys() <= {"type", "metadata", "ref"}
         return self.kind == "str" and plain and not self.validated
 
+    @property
+    def is_number_or_bool(self) -> bool:
+        """Whether the type is `int`, `float` or `bool`.
+
+        A constraint or a validator on it makes no difference.
+        """
+        return self.kind in {"int", "float", "bool"}
+
     def without_none(self) -> CoreType | None:
         """What is inside, if the type is `X | None`."""
         if self.kind != "nullable":

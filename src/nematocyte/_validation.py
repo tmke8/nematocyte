@@ -12,6 +12,7 @@ from ._check import Check, Job
 from ._compose import Composer
 from ._errors import ConfigError
 from ._files import SUFFIXES
+from ._interpolation import StartValues
 from ._multirun import check_params, parse_params
 from ._options import Options, check_options
 from ._overrides import AddedConfig, Override, split_arguments
@@ -191,7 +192,10 @@ def _check_tree(
     # stand-in directory, which is not created. nematocyte's run settings are
     # always built: their classes are its own.
     settings = check_stand_in(
-        root, datetime.now(), arguments.check, flat=arguments.flat
+        root,
+        StartValues(datetime.now(), os.environ),
+        arguments.check,
+        flat=arguments.flat,
     )
     if settings.sweeper.params is not None:
         where = relative.as_posix()

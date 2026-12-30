@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
 import itertools
 from pathlib import Path
 import sys
@@ -13,7 +12,7 @@ from ruamel.yaml import YAML
 
 from ._compose import Composer
 from ._errors import ConfigError
-from ._interpolation import JobInfo
+from ._interpolation import JobInfo, StartValues
 from ._launcher import launch_basic, launch_slurm, launch_subprocess
 from ._overrides import (
     AddedConfig,
@@ -124,7 +123,7 @@ class Multirun:
     undeclared: frozenset[KeyPath]
     """The swept keys that are given as `+key=value`: keys in a dict."""
     settings: Settings
-    now: datetime
+    at_start: StartValues
     start: StartDir
     program: str
     """The name of the script, without `.py`."""
@@ -144,7 +143,7 @@ class Multirun:
             root = self.composer.compose(self.config_name, overrides, self.added)
             config, name = check_job(
                 root,
-                self.now,
+                self.at_start,
                 self.entry.check,
                 JobInfo(number, self.start.create, LEVELS[self.settings.log]),
             )

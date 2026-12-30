@@ -39,6 +39,7 @@ __all__ = [
     "parse_argument",
     "parse_override",
     "parse_value",
+    "read_scalar",
     "split_arguments",
 ]
 
@@ -355,7 +356,7 @@ class _Parser:
             text = text.strip(_WHITESPACE)
             if not text:
                 raise self._error("A value is missing.", start)
-            return _typed(text)
+            return read_scalar(text)
         # Only whitespace that was not escaped is trimmed. An escaped space is
         # rare enough that the difference is ignored at the right-hand end.
         return text.lstrip(_WHITESPACE) if text.strip(_WHITESPACE) else text
@@ -408,7 +409,8 @@ class _Parser:
             raise self._error(str(exc), start) from exc
 
 
-def _typed(text: str) -> Any:
+def read_scalar(text: str) -> Any:
+    """Unquoted text as an int, a float, a bool or null, or else as a string."""
     if _INT.fullmatch(text):
         return int(text)
     if _FLOAT.fullmatch(text):
@@ -650,7 +652,7 @@ def _format_string(value: str) -> str:
     if (
         _SAFE_STRING.fullmatch(value)
         and value == value.strip()
-        and isinstance(_typed(value), str)
+        and isinstance(read_scalar(value), str)
     ):
         return value
     escaped = value.replace("\\", "\\\\").replace("'", "\\'")

@@ -271,6 +271,10 @@ of a multirun, before any job is submitted ([multirun.md](multirun.md)).
   ([interpolation.md](interpolation.md#the-nematocyte-resolver)). Nothing is
   created. `${nematocyte:job.log_level}` is the level of the setting.
   `run.job_subdir` is resolved for job `0` and checked.
+- `${env:NAME}` reads the environment of the process that validates. If the
+  variable is not set there, the file has an error unless the interpolation
+  gives a default
+  ([interpolation.md](interpolation.md#the-env-resolver)).
 - `options` takes the options of the entry point, as `nematocyte.main`
   takes them ([api.md](api.md#options-of-the-entry-point)), and they are
   checked in the same way. Only `flat_single_run` changes what is checked:

@@ -3,6 +3,7 @@
 import argparse
 from collections.abc import Callable, Sequence
 from datetime import datetime
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -10,7 +11,7 @@ from typing import Any
 from ._compose import Composer
 from ._errors import ConfigError
 from ._help import format_cfg, format_help
-from ._interpolation import JobInfo
+from ._interpolation import JobInfo, StartValues
 from ._launcher import check_not_importing_main
 from ._multirun import Multirun, run_multirun
 from ._overrides import AddedConfig, Override, split_arguments
@@ -104,7 +105,7 @@ def run_cli(
 def _run(
     entry: Entry, wrapper: Callable[..., Any], args: argparse.Namespace, program: str
 ) -> int:
-    now = datetime.now()
+    at_start = StartValues(datetime.now(), dict(os.environ))
     added, overrides = split_arguments(args.overrides)
     config_name = entry.config_name
     if args.config_name is not None:
@@ -129,7 +130,7 @@ def _run(
         # The tree is printed with the interpolations as written. It is then
         # resolved, built and checked as in a normal run, to report any
         # error. The output directory is a stand-in, which is not created.
-        check_stand_in(root, now, entry.check, flat=flat)
+        check_stand_in(root, at_start, entry.check, flat=flat)
         return 0
 
     warn_about_rank_without_job()
@@ -142,7 +143,7 @@ def _run(
             added=added,
             fixed=fixed,
             sweeps=sweeps,
-            now=now,
+            at_start=at_start,
             program=program,
         )
 
@@ -150,7 +151,7 @@ def _run(
     _require_multirun(root)
     if flat:
         ignore_job_subdir(root)
-    settings = resolve_settings(root, now)
+    settings = resolve_settings(root, at_start)
     start = _start_dir(entry, settings)
     # The directory is created before the config is resolved, since
     # `${nematocyte:job.dir}` needs its name. A config with an error
@@ -159,7 +160,7 @@ def _run(
     try:
         config, subdir = check_job(
             root,
-            now,
+            at_start,
             entry.check,
             JobInfo(0, start.create, LEVELS[settings.log], flat=flat),
         )
@@ -181,7 +182,7 @@ def _multirun(
     added: list[AddedConfig],
     fixed: list[Override],
     sweeps: list[Override],
-    now: datetime,
+    at_start: StartValues,
     program: str,
 ) -> int:
     for override in sweeps:
@@ -194,7 +195,7 @@ def _multirun(
     # reserved key.
     own = [override for override in fixed if override.key[0] == RESERVED_KEY]
     root = composer.compose(config_name, own, added)
-    settings = resolve_settings(root, now)
+    settings = resolve_settings(root, at_start)
     run = Multirun(
         entry=entry,
         wrapper=wrapper,
@@ -205,7 +206,7 @@ def _multirun(
         sweeps={override.key: override.value for override in sweeps},
         undeclared=frozenset(o.key for o in sweeps if o.undeclared),
         settings=settings,
-        now=now,
+        at_start=at_start,
         start=_start_dir(entry, settings),
         program=program,
     )

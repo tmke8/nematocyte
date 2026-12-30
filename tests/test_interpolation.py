@@ -11,9 +11,9 @@ import pytest
 
 import nematocyte
 from nematocyte import ConfigError
-from nematocyte._interpolation import resolve
+from nematocyte._interpolation import StartValues, resolve
 
-from .helpers import Config, compose_tree, empty_config_dir, write_files
+from .helpers import AT_START, Config, compose_tree, empty_config_dir, write_files
 
 
 @dataclass(kw_only=True)
@@ -163,7 +163,7 @@ def test_interpolation_with_text_around_it_is_a_string() -> None:
 
 def test_now_resolver() -> None:
     root = compose_tree(Root, overrides=["tag=${now:%Y-%m-%d}-cnn-dropout"])
-    resolve(root, datetime(2026, 11, 16, 16, 49, 10))
+    resolve(root, AT_START)
     assert root.values["tag"] == "2026-11-16-cnn-dropout"
 
 
@@ -171,7 +171,7 @@ def test_now_is_computed_once() -> None:
     root = compose_tree(
         Root, overrides=["tag=${now:%H-%M-%S.%f}", "model.name=${now:%H-%M-%S.%f}"]
     )
-    resolve(root, datetime.now())
+    resolve(root, StartValues(datetime.now(), {}))
     assert root.values["tag"] == root.children["model"].values["name"]
 
 
@@ -218,10 +218,11 @@ def test_nested_interpolation_is_not_supported(tmp_path: Path) -> None:
     assert "primary.yaml" in str(excinfo.value)
 
 
-def test_only_the_now_and_nematocyte_resolvers_exist() -> None:
+def test_only_the_built_in_resolvers_exist() -> None:
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(Root, overrides=["tag=${oc.env:HOME}"])
     assert "'now'" in str(excinfo.value)
+    assert "'env'" in str(excinfo.value)
     assert "'nematocyte'" in str(excinfo.value)
 
 
@@ -237,7 +238,6 @@ def test_interpolation_in_a_dataclass_default_is_not_resolved() -> None:
 def test_setting_refers_to_the_default_of_another_setting() -> None:
     # The defaults of nematocyte's run settings are resolved, unlike the
     # defaults of the program's classes, so another setting can use them.
-    at = datetime(2026, 11, 16, 16, 49, 10)
     root = compose_tree(
         Config,
         overrides=[
@@ -246,7 +246,7 @@ def test_setting_refers_to_the_default_of_another_setting() -> None:
             "run.launcher.name=log-${run.log}",
         ],
     )
-    resolve(root, at)
+    resolve(root, AT_START)
     settings = root.children["run"]
     assert settings.values["output_dir"] == "outputs/2026-11-16/16-49-10"
     assert not settings.touched
@@ -263,7 +263,7 @@ def test_setting_refers_to_the_config() -> None:
             "run.launcher.cpus_per_task=${seed}",
         ],
     )
-    resolve(root, datetime(2026, 11, 16, 16, 49, 10))
+    resolve(root, AT_START)
     assert root.children["run"].children["launcher"].values["cpus_per_task"] == 42
 
 
@@ -480,7 +480,7 @@ def test_compose_does_not_resolve_the_settings(override: str) -> None:
     assert config.wandb.group == "g42"
     root = compose_tree(Config, overrides=[override])
     with pytest.raises(ConfigError, match="'run.output_dir'"):
-        resolve(root, datetime(2026, 11, 16, 16, 49, 10))
+        resolve(root, AT_START)
 
 
 @pytest.mark.parametrize(
