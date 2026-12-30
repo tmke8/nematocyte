@@ -76,7 +76,9 @@ def wait_for(path):
         time.sleep(0.01)
 
 
-@nematocyte.main(Config, config_path="configs")
+@nematocyte.main(
+    Config, config_path="configs", options=nematocyte.Options(logging="stdout+file")
+)
 def main(config: Config):
     directory = nematocyte.job()["dir"]
     seen = {
@@ -88,9 +90,6 @@ def main(config: Config):
     os.environ["LEAKED"] = "yes"
     (directory / "started").touch()
     if config.what == "raise":
-        raise OddError("odd", "even")
-    if config.what == "log_and_raise":
-        nematocyte.configure_logging()
         raise OddError("odd", "even")
     if config.what == "exit":
         sys.exit(0)
@@ -211,12 +210,12 @@ def test_failed_job_does_not_stop_the_others(project: Path) -> None:
 
 
 def test_traceback_of_a_failed_job_is_in_its_run_log(project: Path) -> None:
-    done = launch(project, "what=log_and_raise,raise")
+    done = launch(project, "what=raise,ok")
     assert done.returncode == 1
     text = (project / "out" / "0" / "run.log").read_text()
     assert "[nematocyte][ERROR] - Job failed" in text
     assert 'raise OddError("odd", "even")' in text
-    assert not (project / "out" / "1" / "run.log").exists()
+    assert (project / "out" / "1" / "run.log").read_text() == ""
 
 
 def test_optuna_gets_the_return_value(project: Path) -> None:

@@ -11,6 +11,7 @@ import sys
 import tempfile
 from typing import Any, Literal, cast
 import warnings
+from warnings import deprecated
 
 from pydantic import ValidationError
 
@@ -257,7 +258,7 @@ class _Context:
     directory: Path
     job: Job
     log_file: logging.FileHandler | None = None
-    """The handler for `run.log`, once `configure_logging` has made one."""
+    """The handler for `run.log`, if `logging` was set up with a file."""
 
 
 def _entry_name(entry: Entry) -> str:
@@ -374,8 +375,39 @@ LOG_FILE = "run.log"
 LOG_FORMAT = "[%(asctime)s][%(name)s][%(levelname)s] - %(message)s"
 
 
+def _set_up_logging(context: _Context, *, stdout: bool, file: bool) -> None:
+    """Set up `logging` for a job, and replace any earlier setup of the root logger.
+
+    Without the replacement, the jobs of a multirun that run in one process
+    would all log into the file of the first.
+    """
+    handlers: list[logging.Handler] = []
+    if stdout:
+        handlers.append(logging.StreamHandler(sys.stdout))
+    context.log_file = None
+    if file:
+        context.log_file = logging.FileHandler(
+            context.directory / LOG_FILE, encoding="utf-8"
+        )
+        handlers.append(context.log_file)
+    logging.basicConfig(
+        level=context.job.log_level,
+        format=LOG_FORMAT,
+        handlers=handlers,
+        force=True,
+    )
+
+
+@deprecated(
+    "nematocyte.configure_logging() is replaced by an option of "
+    '@nematocyte.main: options=nematocyte.Options(logging="stdout+file"), or '
+    'logging="stdout" for file=False.'
+)
 def configure_logging(*, file: bool = True) -> None:
     """Set up `logging` for the current job, with the level of `run.log`.
+
+    Deprecated: the option `logging` of `nematocyte.Options` does this before
+    the function is called. If that is set too, this call replaces its setup.
 
     The root logger gets the level, and a handler that writes to standard
     output. With `file`, a second handler writes to `run.log` in the
@@ -389,20 +421,7 @@ def configure_logging(*, file: bool = True) -> None:
             the file can be left out, since submitit keeps the output of
             each job.
     """
-    context = _context("configure_logging")
-    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
-    context.log_file = None
-    if file:
-        context.log_file = logging.FileHandler(
-            context.directory / LOG_FILE, encoding="utf-8"
-        )
-        handlers.append(context.log_file)
-    logging.basicConfig(
-        level=context.job.log_level,
-        format=LOG_FORMAT,
-        handlers=handlers,
-        force=True,
-    )
+    _set_up_logging(_context("configure_logging"), stdout=True, file=file)
 
 
 def _config_object(
@@ -427,7 +446,7 @@ def run_job(entry: Entry, job: Job, start: StartDir) -> Any:
     """Build the config object of a job, create its directory, and call the function."""
     config = _config_object(entry, job)
     directory = _create_job_dir(entry, job, start)
-    with _running(directory, job), _announced(directory):
+    with _running(entry, directory, job), _announced(directory):
         return entry.function(config)
 
 
@@ -457,16 +476,24 @@ def job_label(job: Job) -> str:
 
 
 @contextmanager
-def _running(directory: Path, job: Job) -> Generator[None]:
+def _running(entry: Entry, directory: Path, job: Job) -> Generator[None]:
     """Make `job()` and the other functions answer for this job.
 
+    `logging` is set up first, if the options of the entry point ask for it.
     An exception of the job is written to its log file, if it has one.
     """
     global _current  # noqa: PLW0603
     previous = _current
     context = _Context(directory, job)
     _current = context
+    destination = entry.options.get("logging", "off")
     try:
+        if destination != "off":
+            _set_up_logging(
+                context,
+                stdout=destination in ("stdout", "stdout+file"),
+                file=destination in ("file", "stdout+file"),
+            )
         yield
     except Exception as exc:
         if context.log_file is not None:
@@ -605,7 +632,7 @@ def run_attached(entry: Entry, attached: AttachedJob) -> Any:
             f"The job of rank 0 in {JOB_DIR_VARIABLE}={attached.directory} "
             f"does not fit {entry.config_cls.__name__}:\n{exc}"
         ) from None
-    with _running(attached.directory, attached.job):
+    with _running(entry, attached.directory, attached.job):
         return entry.function(config)
 
 

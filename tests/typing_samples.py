@@ -159,7 +159,7 @@ nematocyte.main(Config, config_path="configs")(takes_another_class)  # type: ign
 # Options of the entry point: a TypedDict in which no key is required.
 base_options = nematocyte.Options()
 merged_options = base_options | nematocyte.Options(
-    existing_output_dir="error", flat_single_run=True
+    existing_output_dir="error", flat_single_run=True, logging="stdout+file"
 )
 assert_type(merged_options, nematocyte.Options)
 
@@ -207,6 +207,7 @@ nematocyte.Job(dir=Path("x"))  # type: ignore[typeddict-item]  # pyright: ignore
 nematocyte.Options(reserve_output_dir=True)  # type: ignore[typeddict-unknown-key]  # pyright: ignore[reportCallIssue]  # ty: ignore[unknown-typed-dict-constructor-key]
 nematocyte.Options(existing_output_dir="fail")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 nematocyte.Options(flat_single_run="yes")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
+nematocyte.Options(logging="stderr")  # type: ignore[typeddict-item]  # pyright: ignore[reportArgumentType]  # ty: ignore[invalid-argument-type]
 
 # -- compose ----------------------------------------------------------------------
 
@@ -279,8 +280,11 @@ assert_type(nematocyte.job()["log_level"], int)
 nematocyte.job()["number"]  # type: ignore[typeddict-item]  # pyright: ignore[reportGeneralTypeIssues]  # ty: ignore[invalid-typed-dict-key]
 assert_type(nematocyte.set_global(check_pydantic_format=False), None)
 nematocyte.set_global(check_format=False)  # type: ignore[call-arg]  # pyright: ignore[reportCallIssue]  # ty: ignore[missing-argument, unknown-argument]
-assert_type(nematocyte.configure_logging(), None)
-assert_type(nematocyte.configure_logging(file=False), None)
+# Replaced by the option `logging`; the function is deprecated (PEP 702). ty
+# reports it, pyright with `reportDeprecated` and mypy with
+# `--enable-error-code deprecated`.
+assert_type(nematocyte.configure_logging(), None)  # ty: ignore[deprecated]
+assert_type(nematocyte.configure_logging(file=False), None)  # ty: ignore[deprecated]
 assert_type(
     nematocyte.validate_configs(Config, "configs"), list[nematocyte.ValidationResult]
 )

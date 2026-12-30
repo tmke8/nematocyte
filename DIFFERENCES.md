@@ -880,16 +880,18 @@ See [outputs.md](design/outputs.md#the-processes-that-pytorch-lightning-starts-f
 
 ### `logging` is not set up unless asked for
 
-Hydra configures `logging` before each job. nematocyte does so only when the
-program calls `nematocyte.configure_logging()`, and then:
+Hydra configures `logging` before each job. nematocyte does so only if the
+program asks for it, with `options=nematocyte.Options(logging="stdout+file")`
+in `@nematocyte.main`, and then:
 
 - the log file is `run.log`, not `NAME.log`;
 - the level is set with `run.log=debug`, in place of
   `hydra.verbose=true`. There is no level for named loggers only
   (`hydra.verbose=[train]`).
 
-The traceback of a failed job is written to the log file, as with Hydra, but
-only if the job called `configure_logging()` before it failed.
+The traceback of a failed job is written to the log file, as with Hydra.
+`logging="stdout"` leaves out the file, and `logging="file"` leaves out
+standard output.
 
 The setup cannot be changed from the config, as `hydra/job_logging` does. A
 program that sets up `logging` itself reads the level with

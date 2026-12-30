@@ -49,18 +49,28 @@ is shown by `--help` with its doc ([helptext.md](helptext.md)), and a
 config file can set it under `run:`. Like the other settings, it is
 the same for every job of a multirun and cannot be swept.
 
-nematocyte does not set up `logging` by itself. A program that wants the
-setup that Hydra makes calls a function for it, inside the decorated
-function:
+nematocyte does not set up `logging` unless it is asked to. A program that
+wants the setup that Hydra makes asks for it with an option of the entry
+point ([api.md](api.md#options-of-the-entry-point)):
 
 ```python
-@nematocyte.main(Config, config_path="configs")
-def main(config: Config) -> float:
-    nematocyte.configure_logging()
-    ...
+@nematocyte.main(
+    Config,
+    config_path="configs",
+    options=nematocyte.Options(logging="stdout+file"),
+)
+def main(config: Config) -> float: ...
 ```
 
-`nematocyte.configure_logging()` does what this does:
+| `logging` | Where the messages go |
+| --- | --- |
+| `"off"` (default) | nematocyte leaves `logging` alone |
+| `"stdout"` | Standard output |
+| `"file"` | `run.log` in the directory of the job |
+| `"stdout+file"` | Both |
+
+The setup is made for each job, right before the function is called. With
+`"stdout+file"` it is what this does:
 
 ```python
 job = nematocyte.job()
@@ -77,10 +87,19 @@ logging.basicConfig(
 
 - The root logger gets the level, so the messages of libraries are shown at
   that level too.
-- The messages go to standard output, as in Hydra, and to `run.log` in the
-  directory of the job ([outputs.md](outputs.md)).
-  `configure_logging(file=False)` leaves the file out,
-  for example on SLURM, where submitit keeps the output of each job.
+- `"stdout+file"` is what Hydra does by default: the messages go to standard
+  output, and to `run.log` in the directory of the job
+  ([outputs.md](outputs.md)).
+- `"file"` is for programs whose log messages would disturb what else is in
+  the terminal, such as a progress bar, or the output of other jobs that run
+  at the same time.
+- **The default is `"off"`**, since the setup replaces the handlers of the
+  root logger, which a program may have set up itself before the run.
+- **The option is fixed in the program**: it cannot depend on the config or
+  on the launcher. On SLURM, where submitit keeps the output of each job,
+  `run.log` holds the same messages a second time. A program that has to
+  decide during the run sets up `logging` itself, as below; nematocyte then
+  writes no traceback to its file.
 - In the processes that PyTorch Lightning starts for further GPUs, and in
   the tasks of a SLURM job with several tasks, the file is the same as in
   rank 0, and every process appends to it
@@ -101,33 +120,48 @@ own config; the config cannot refer to the setting `run.log` itself
 ([interpolation.md](interpolation.md#the-nematocyte-resolver)). It was `nematocyte.log_level()` up to
 version 0.4.
 
-`configure_logging()` only sets up `logging`. A program that logs with
+The option only sets up `logging`. A program that logs with
 [loguru](https://github.com/Delgan/loguru) sets up loguru as well, with the
-same level and the same file:
+same level and the same file, inside the decorated function:
 
 ```python
-nematocyte.configure_logging()  # For the libraries that use `logging`.
 job = nematocyte.job()
 logger.remove()
 logger.add(sys.stdout, level=job["log_level"])
 logger.add(job["dir"] / "run.log", level=job["log_level"])
 ```
 
+With `logging="stdout+file"` as well, the messages of the libraries that use
+`logging` are in the same places.
+
 Both append to the file. `logger.remove()` is needed for multiruns, as
 `force=True` is above: without it, the messages of a job also go to the
 files of the jobs before it.
 
-`configure_logging()` works only while the decorated function is running,
-as `nematocyte.job()` does; outside a run it is an error. The level
-is not part of the config object that the function receives, which holds
-only the program's own config. It is passed to each job next to the config,
-also to a job on SLURM.
+The level is not part of the config object that the function receives, which
+holds only the program's own config. It is passed to each job next to the
+config, also to a job on SLURM.
+
+### `configure_logging()` is deprecated
+
+Up to version 0.6.0, the decorated function called
+`nematocyte.configure_logging()` for the setup of `"stdout+file"`, or
+`nematocyte.configure_logging(file=False)` for that of `"stdout"`. With the
+option, the setup is there from the start of the function, so the traceback
+of a job is in `run.log` wherever the function fails, and no job of a
+multirun can be left with the setup of the job before it.
+
+The function is deprecated since 0.6.1, with a `DeprecationWarning` that
+names the option, and will be removed in 0.7 or later. Until then it works
+as before: only while the decorated function is running, and an error
+outside a run. If the option is set too, the call replaces its setup for the
+rest of the job.
 
 ### The traceback of a failed job goes to `run.log`
 
-If the decorated function raises an exception after it called
-`configure_logging()`, nematocyte appends the traceback to `run.log`, and
-passes the exception on:
+If the decorated function raises an exception, and the option `logging` is
+`"file"` or `"stdout+file"`, nematocyte appends the traceback to `run.log`,
+and passes the exception on:
 
 ```
 [2026-12-30 14:00:00,000][nematocyte][ERROR] - Job failed
@@ -140,16 +174,15 @@ So the directory of a job shows that the job failed, and why.
 - **Only the file gets it.** The terminal shows the traceback anyway: Python
   prints it in a single run, and nematocyte at the end of a multirun
   ([multirun.md](multirun.md)).
-- **Without a file, there is nothing to write to.** That is the case if the
-  program did not call `configure_logging()`, or if the last call in the job
-  was `configure_logging(file=False)`.
+- **Without a file, there is nothing to write to.** That is the case with
+  `"off"` and `"stdout"`.
 - **Only an `Exception` counts**, as in Hydra. `KeyboardInterrupt` and
   `SystemExit`, which `sys.exit()` raises, are passed on and not logged.
 - **It is the same for every launcher**, and in the further processes of a
   job that runs on several GPUs. Every rank that fails appends its own
   traceback.
 - **It does not depend on the root logger.** The traceback is also written
-  if the program has set up `logging` again after `configure_logging()`.
+  if the program has set up `logging` again in the function.
 - A failure outside the function is not logged there, such as a process that
   is killed, or a return value that Optuna cannot use as the objective.
 

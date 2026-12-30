@@ -22,10 +22,18 @@ class Options(TypedDict, total=False):
             instead of in a subdirectory `0/`. `run.job_subdir` is
             ignored in such a run, with a `nematocyte.DroppedValueWarning`.
             Default: `False`.
+        logging: Whether nematocyte sets up `logging` for each job, before
+            it calls the function, and where the messages go: `"stdout"` is
+            standard output, `"file"` is `run.log` in the directory of
+            the job, and `"stdout+file"` is both. With a file, the traceback
+            of a job that fails is written to it too. The level is that of
+            the setting `run.log`. With `"off"`, `logging` is left alone.
+            Default: `"off"`.
     """
 
     existing_output_dir: Literal["number", "error"]
     flat_single_run: bool
+    logging: Literal["off", "stdout", "file", "stdout+file"]
 
 
 def check_options(options: object, caller: str = "nematocyte.main()") -> Options:

@@ -156,7 +156,7 @@ run.job_subdir='${nematocyte:job.num}'  [str] Name of the directory of each job,
                                         output_dir. It cannot contain '/' or start with
                                         '.'.
 run.log=info                            [debug|info|warn] Level of log messages, for
-                                        nematocyte.configure_logging() and
+                                        the option 'logging' of the program and
                                         nematocyte.job()['log_level'].
 
 Flags:
@@ -278,7 +278,7 @@ log = logging.getLogger(__name__)
 log.info("Starting a run with seed %d on %s.", self.seed, device)
 ```
 
-`main.py` sets up `logging` at the start of the run, by calling `nematocyte.configure_logging()`. The messages then go to standard output, and to the file `run.log` in the output directory of the run, such as `outputs/2026-11-17/11-50-24/0/run.log`. If the run fails with an exception, the traceback is written to that file as well. If you don't want the file, call `nematocyte.configure_logging(file=False)`. If you don't call `configure_logging()` at all, nematocyte leaves `logging` alone.
+`main.py` asks nematocyte to set up `logging` for each run, with `options=nematocyte.Options(logging="stdout+file")` in `@nematocyte.main(...)`. The messages then go to standard output, and to the file `run.log` in the output directory of the run, such as `outputs/2026-11-17/11-50-24/0/run.log`. If the run fails with an exception, the traceback is written to that file as well. If you don't want the file, use `logging="stdout"`; if you want only the file, use `logging="file"`. Without the option, nematocyte leaves `logging` alone.
 
 How much is logged is not part of the experiment, so it is not a field of `Config`. It is one of nematocyte's run settings, `run.log`, which is `info` by default. To also see the debug messages, such as the full config of the run:
 ```bash
