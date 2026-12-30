@@ -947,9 +947,15 @@ There is no `HydraConfig.get()`. In its place:
 | `HydraConfig.get().runtime.output_dir` | `nematocyte.job()["dir"]` |
 | `HydraConfig.get().job.num` | `nematocyte.job()["num"]` |
 | `HydraConfig.get().verbose` | `nematocyte.job()["log_level"]` |
+| `HydraConfig.get().overrides.task` | `nematocyte.overrides()` |
 
-The rest of Hydra's runtime information, such as the job's name, id and
-overrides, has no counterpart. See [api.md](design/api.md).
+As in Hydra's `overrides.task`, the values of a sweep for the job are in
+`nematocyte.overrides()`, and the overrides of nematocyte's own settings,
+`run.*`, are not. `HydraConfig.get().overrides.hydra` has no counterpart; the
+job's `.nematocyte/overrides.json` holds both kinds.
+
+The rest of Hydra's runtime information, such as the job's name and id, has
+no counterpart. See [api.md](design/api.md).
 
 ### A plain dict for logging
 

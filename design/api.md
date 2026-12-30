@@ -257,6 +257,44 @@ that is the value, because pydantic reads enums by value
 ([deserializer.md](deserializer.md)). `hydra-qol` uses the name instead,
 because Hydra reads enums by name.
 
+### The overrides of the current job
+
+```python
+command = shlex.join(["python", "main.py", *nematocyte.overrides()])
+```
+
+Returns the command-line overrides that the config of the current job was
+composed with, as a `list[str]`, for example to log the command that repeats
+the job. It plays the part of Hydra's `HydraConfig.get().overrides.task`.
+
+- The added configs (`+NAME`) come first, in their order, and then the
+  overrides. In a multirun these include the values of the sweep for the
+  job, such as `opt.lr=0.00026`, also those that come from the `params` of
+  the sweeper. A key that is given more than once is there once, with its
+  last value.
+- The overrides of nematocyte's run settings, the key `run`, are left out,
+  as `run_config()` leaves out the settings. They say how the job was
+  started and not what its config is, and with `run.launcher` or
+  `run.sweeper` in it the list could not be used to repeat a job of a
+  multirun as a single run, where they are an error
+  ([multirun.md](multirun.md#a-launcher-without---multirun-is-an-error)).
+  The job's `.nematocyte/overrides.json` is the complete record, and has
+  them too ([outputs.md](outputs.md#what-nematocyte-writes)).
+- An added config stays in the list, whatever it sets. If its file selects a
+  launcher or a sweeper, the job can only be repeated with `--multirun`.
+- The config that `--config-name` selects is not an override, and is not in
+  the list.
+- It is a function of its own and not a key of `Job`. The check of the entry
+  point gets a `Job` too, and `Validator` calls the check without a command
+  line; and a check should depend on the values in the config, not on
+  whether an override or a file set them.
+- It returns a new list on every call, which can be changed freely.
+- Outside a run it is an error, as for `job()`. `compose` takes the
+  overrides from its caller, who has them already, so there is no
+  counterpart for it. Calling `compose` inside a run does not change what
+  `overrides()` returns. `compose` takes the list as its argument
+  `overrides`.
+
 ### Leaving out parts of the config
 
 ```python

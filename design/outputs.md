@@ -230,14 +230,14 @@ When the directory of a job is created, three files are written into
 | File | Content |
 | --- | --- |
 | `config.json` | The resolved config of the job, as `nematocyte.run_config()` returns it, with `_option_` for the groups ([api.md](api.md#the-config-of-a-run-as-plain-dicts)) |
-| `overrides.json` | The arguments of the job: the added configs (`+NAME`) in their order, then the overrides, including its values of the sweep |
+| `overrides.json` | The arguments of the job: the added configs (`+NAME`) in their order, then the overrides, including its values of the sweep. `nematocyte.overrides()` returns them without those of the run settings, `run.*` ([api.md](api.md#the-overrides-of-the-current-job)) |
 | `job.json` | What else the job needs, which is not in the config: `{"dir": "/…/outputs/2026-11-16/16-49-10/3", "num": 3, "log_level": 20, "entry": "__main__:main"}`. That is the `nematocyte.Job` that the check of the entry point got ([api.md](api.md#a-check-of-the-whole-config-and-its-job)), with the directory as a string, and the module and name of the decorated function. The level is that of `logging`, `20` for `info` |
 
 `job.json` is what the processes for more GPUs read
 ([below](#the-processes-that-pytorch-lightning-starts-for-more-gpus)),
-together with `config.json`; they take the directory from the environment,
-not from `dir`. It also records the number of a job whose directory is
-named otherwise with `run.job_subdir`. `entry` is not in
+together with `config.json` and `overrides.json`; they take the directory
+from the environment, not from `dir`. It also records the number of a job
+whose directory is named otherwise with `run.job_subdir`. `entry` is not in
 `nematocyte.Job`, since `Validator` and `validate_configs` call the check
 without a decorated function.
 
@@ -389,9 +389,9 @@ rank 0. They do not compose a config of their own:
   point, before the command line is read, nematocyte looks for
   `NEMATOCYTE_JOB_DIR` and a `LOCAL_RANK` above 0. If both are there, and the
   `entry` in `job.json` names the decorated function of this program, the
-  process runs that job: it reads `config.json` and `job.json`, builds the
-  config object from them, and calls the function. `job()` and
-  `run_config()` give what they give in rank 0.
+  process runs that job: it reads `config.json`, `overrides.json` and
+  `job.json`, builds the config object, and calls the function. `job()`,
+  `run_config()` and `overrides()` give what they give in rank 0.
 - **It does nothing else.** It does not read the command line, not even
   `-m` and the sweep of a multirun, does not compose or resolve a config,
   does not create a directory, does not call the check of the entry point
@@ -399,13 +399,12 @@ rank 0. They do not compose a config of their own:
   file of its own. The config files are not read, so an edit to them after
   rank 0 has started does not reach the process.
 - **A job that cannot be read is an error.** If the variable and the rank
-  are there, and the entry matches, but `config.json` or `job.json` is
-  missing, `job.json` does not describe a job, such as a `log_level` that is
-  not one of `10`, `20` and `30`, or the config does not fit the class, that
-  is a `ConfigError` that names the file, the variable `NEMATOCYTE_JOB_DIR`
-  and the class. The
-  process does not compose a config of its own instead, which would give it
-  another directory.
+  are there, and the entry matches, but one of the three files is missing,
+  `job.json` does not describe a job, such as a `log_level` that is not one
+  of `10`, `20` and `30`, `overrides.json` is not a list of strings, or the
+  config does not fit the class, that is a `ConfigError` that names the file,
+  the variable `NEMATOCYTE_JOB_DIR` and the class. The process does not
+  compose a config of its own instead, which would give it another directory.
 - **Another program ignores the variable.** A nematocyte program that a job
   starts as a subprocess inherits the variable. Without a `LOCAL_RANK` above
   0, or with another `entry` in `job.json`, the variable is ignored, and the

@@ -19,6 +19,7 @@ def test_public_names() -> None:
         "compose",
         "from_run_config",
         "run_config",
+        "overrides",
         "configure_logging",
         "set_global",
         "pick",

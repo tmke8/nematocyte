@@ -40,6 +40,7 @@ __all__ = [
     "check_stand_in",
     "configure_logging",
     "job",
+    "overrides",
     "resolve_settings",
     "run_attached",
     "run_config",
@@ -371,6 +372,36 @@ def run_config() -> dict[str, JSONValue]:
     return cast("dict[str, JSONValue]", json.loads(config))
 
 
+def overrides() -> list[str]:
+    """Return the command-line overrides of the current job, as they are typed.
+
+    They are the arguments that its config was composed with: the added
+    configs (`+NAME`), then the overrides, which in a multirun include the
+    values of the sweep for this job. The overrides of nematocyte's run
+    settings, such as `run.launcher=slurm`, are left out, as `run_config()`
+    leaves out the settings; the job's `.nematocyte/overrides.json` has them
+    too. The config that `--config-name` selects is not an override, and is
+    not in the list.
+
+    The result is a new list on every call, which can be changed freely.
+    Outside a run this is an error.
+    """
+    arguments = _context("overrides").job.overrides
+    return [text for text in arguments if not _is_run_setting(text)]
+
+
+def _is_run_setting(argument: str) -> bool:
+    """Whether an argument of the command line is an override of a key under `run`.
+
+    It has been parsed before, so only the forms that are allowed can occur:
+    `key=value`, `+key=value`, `~key`, and `+NAME`, which is a config.
+    """
+    if argument.startswith("+") and "=" not in argument:
+        return False
+    key = argument.partition("=")[0].lstrip("+~ \t").rstrip(" \t")
+    return key.split(".")[0] == RESERVED_KEY
+
+
 LOG_FILE = "run.log"
 LOG_FORMAT = "[%(asctime)s][%(name)s][%(levelname)s] - %(message)s"
 
@@ -471,8 +502,7 @@ def log(message: str) -> None:
 
 def job_label(job: Job) -> str:
     """The overrides of a job, without nematocyte's run settings."""
-    shown = [o for o in job.overrides if not o.startswith(f"{RESERVED_KEY}.")]
-    return " ".join(shown)
+    return " ".join(o for o in job.overrides if not _is_run_setting(o))
 
 
 @contextmanager
@@ -589,10 +619,18 @@ def attached_job(entry: Entry) -> AttachedJob | None:
         return None
     config_path = internal / "config.json"
     config = _read_json(config_path, where)
+    overrides_path = internal / "overrides.json"
+    arguments = _read_json(overrides_path, where)
+    if not isinstance(arguments, list) or not all(
+        isinstance(argument, str) for argument in arguments
+    ):
+        raise ConfigError(
+            f"{where} But {overrides_path} does not hold the overrides of a "
+            "job: it has to be a list of strings."
+        )
     job = Job(
         number=info["num"],
-        # The process writes no file, so the overrides are not needed.
-        overrides=[],
+        overrides=arguments,
         config=json.dumps(config),
         directory=None,
         log_level=info["log_level"],

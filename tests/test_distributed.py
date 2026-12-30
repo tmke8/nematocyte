@@ -46,6 +46,7 @@ def seen_in_job(config: Small) -> dict[str, Any]:
         "dir": nematocyte.job()["dir"],
         "num": nematocyte.job()["num"],
         "run_config": nematocyte.run_config(),
+        "overrides": nematocyte.overrides(),
         "log_level": nematocyte.job()["log_level"],
         "variable": os.environ.get(VARIABLE),
     }
@@ -155,6 +156,7 @@ def test_further_rank_runs_the_job_of_rank_0(
     rank_0, rank_1 = seen
     # The same config, with the same `${now}`, the same directory and number.
     assert rank_1["config"] == rank_0["config"] == [3, rank_0["config"][1]]
+    assert rank_1["overrides"] == ["seed=3"]
     assert rank_1 == rank_0
     # Nothing was composed, checked or created again.
     assert checked == [0]
@@ -208,6 +210,7 @@ def test_further_rank_of_a_multirun_runs_its_job(
     seen, checked = run_rank_0_then_attach(tmp_path, monkeypatch, ["-m", "seed=1,2"])
     assert seen[2] == seen[1]
     assert seen[2]["num"] == 1
+    assert seen[2]["overrides"] == ["seed=2"]
     assert checked == [0, 1]
 
 
@@ -273,7 +276,7 @@ def attach_to(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LOCAL_RANK", "1")
 
 
-@pytest.mark.parametrize("name", ["job.json", "config.json"])
+@pytest.mark.parametrize("name", ["job.json", "config.json", "overrides.json"])
 def test_missing_file_is_an_error(
     name: str,
     tmp_path: Path,
@@ -314,6 +317,28 @@ def test_job_json_that_is_not_a_job_is_an_error(
     error = capsys.readouterr().err
     assert str(path) in error
     assert VARIABLE in error
+
+
+@pytest.mark.parametrize("content", ['{"seed": 3}', "[3]"])
+def test_overrides_json_that_is_not_a_list_of_strings_is_an_error(
+    content: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    seen: list[dict[str, Any]] = []
+    main = make_main(tmp_path, seen)
+    main([])
+    path = seen[0]["dir"] / ".nematocyte" / "overrides.json"
+    path.write_text(content)
+    attach_to(seen[0]["dir"], monkeypatch)
+    with pytest.raises(SystemExit):
+        main([])
+    error = capsys.readouterr().err
+    assert str(path) in error
+    assert VARIABLE in error
+    assert "Small" in error
+    assert len(seen) == 1
 
 
 @pytest.mark.parametrize("level", ['"info"', "10.0", "true", "15", "null"])
@@ -429,6 +454,7 @@ def main(config: Config) -> None:
         "dir": str(nematocyte.job()["dir"]),
         "num": nematocyte.job()["num"],
         "run_config": nematocyte.run_config(),
+        "overrides": nematocyte.overrides(),
     }
     (nematocyte.job()["dir"] / f"rank{rank}.json").write_text(json.dumps(seen))
     if rank == 0:
