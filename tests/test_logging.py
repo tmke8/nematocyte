@@ -4,6 +4,7 @@ from collections.abc import Iterator
 import logging
 import os
 from pathlib import Path
+import shutil
 
 import pytest
 
@@ -199,3 +200,152 @@ def test_further_rank_appends_to_the_same_run_log(
     log = (directories[0] / "run.log").read_text()
     assert "hello from rank 0" in log
     assert "hello from rank 1" in log
+
+
+# -- the traceback of a failed job -------------------------------------------
+
+FAILED = "[nematocyte][ERROR] - Job failed"
+
+
+@pytest.mark.parametrize("args", [[], ["run.log=warn"]])
+def test_traceback_of_a_failed_job_is_in_run_log(
+    args: list[str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    error = RuntimeError("boom")
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        del config
+        nematocyte.configure_logging()
+        raise error
+
+    with pytest.raises(RuntimeError) as excinfo:
+        main(args)
+    assert excinfo.value is error
+    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
+    text = path.read_text()
+    assert text.count(FAILED) == 1
+    assert text.count("Traceback (most recent call last):") == 1
+    assert "raise error" in text
+    assert text.count("RuntimeError: boom") == 1
+    # Python prints the traceback, so nematocyte does not.
+    captured = capsys.readouterr()
+    assert "Job failed" not in captured.out + captured.err
+
+
+def test_traceback_is_in_the_run_log_of_the_job_that_failed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        # Job 2 fails without a setup of its own; that of job 1 is still there.
+        if config.seed != 3:
+            nematocyte.configure_logging()
+        if config.seed != 1:
+            raise RuntimeError(f"boom {config.seed}")
+
+    with pytest.raises(SystemExit):
+        main(["-m", "seed=1,2,3"])
+    assert capsys.readouterr().err.count("RuntimeError: boom 2") == 1
+    (start,) = tmp_path.glob("outputs/*/*")
+    assert (start / "0" / "run.log").read_text() == ""
+    text = (start / "1" / "run.log").read_text()
+    assert text.count(FAILED) == 1
+    assert "RuntimeError: boom 2" in text
+    assert "boom 3" not in text
+    assert not (start / "2" / "run.log").exists()
+
+
+@pytest.mark.parametrize("calls", [[], [False], [True, False]])
+def test_traceback_is_not_logged_without_a_file(
+    calls: list[bool], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        del config
+        for file in calls:
+            nematocyte.configure_logging(file=file)
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        main([])
+    captured = capsys.readouterr()
+    assert "Job failed" not in captured.out + captured.err
+    logs = list(tmp_path.glob("outputs/*/*/0/run.log"))
+    assert [path.read_text() for path in logs] == ([""] if True in calls else [])
+
+
+@pytest.mark.parametrize("error", [SystemExit(3), KeyboardInterrupt()])
+def test_exit_and_ctrl_c_are_not_logged(error: BaseException, tmp_path: Path) -> None:
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        del config
+        nematocyte.configure_logging()
+        raise error
+
+    with pytest.raises(type(error)):
+        main([])
+    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
+    assert path.read_text() == ""
+
+
+def test_traceback_is_logged_after_another_setup_of_logging(tmp_path: Path) -> None:
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        del config
+        nematocyte.configure_logging()
+        logging.getLogger("train").info("before")
+        # Closes the handlers of the root logger.
+        logging.basicConfig(force=True)
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        main([])
+    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
+    text = path.read_text()
+    assert "[train][INFO] - before" in text
+    assert FAILED in text
+    assert "RuntimeError: boom" in text
+
+
+def test_log_file_that_cannot_be_opened_does_not_hide_the_error() -> None:
+    error = RuntimeError("boom")
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        del config
+        nematocyte.configure_logging()
+        logging.basicConfig(force=True)
+        shutil.rmtree(nematocyte.job()["dir"])
+        raise error
+
+    with pytest.raises(RuntimeError) as excinfo:
+        main([])
+    assert excinfo.value is error
+
+
+def test_traceback_of_a_further_rank_is_in_the_same_run_log(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("NEMATOCYTE_JOB_DIR", "RANK", "LOCAL_RANK", "SLURM_PROCID"):
+        monkeypatch.delenv(name, raising=False)
+    directories: list[Path] = []
+
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        del config
+        nematocyte.configure_logging()
+        directories.append(nematocyte.job()["dir"])
+        raise RuntimeError(f"boom in rank {os.environ.get('LOCAL_RANK', '0')}")
+
+    with pytest.raises(RuntimeError, match="rank 0"):
+        main([])
+    monkeypatch.setenv("NEMATOCYTE_JOB_DIR", str(directories[0]))
+    monkeypatch.setenv("LOCAL_RANK", "1")
+    with pytest.raises(RuntimeError, match="rank 1"):
+        main([])
+    assert directories[1] == directories[0]
+    text = (directories[0] / "run.log").read_text()
+    assert text.count(FAILED) == 2
+    assert "RuntimeError: boom in rank 0" in text
+    assert "RuntimeError: boom in rank 1" in text

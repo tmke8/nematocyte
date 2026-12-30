@@ -89,6 +89,9 @@ def main(config: Config):
     (directory / "started").touch()
     if config.what == "raise":
         raise OddError("odd", "even")
+    if config.what == "log_and_raise":
+        nematocyte.configure_logging()
+        raise OddError("odd", "even")
     if config.what == "exit":
         sys.exit(0)
     if config.what == "kill":
@@ -205,6 +208,15 @@ def test_failed_job_does_not_stop_the_others(project: Path) -> None:
     assert "return value cannot be sent" in done.stderr
     assert "return value of the function cannot be read" in done.stderr
     assert seen(project, 6)["leaked"] is None
+
+
+def test_traceback_of_a_failed_job_is_in_its_run_log(project: Path) -> None:
+    done = launch(project, "what=log_and_raise,raise")
+    assert done.returncode == 1
+    text = (project / "out" / "0" / "run.log").read_text()
+    assert "[nematocyte][ERROR] - Job failed" in text
+    assert 'raise OddError("odd", "even")' in text
+    assert not (project / "out" / "1" / "run.log").exists()
 
 
 def test_optuna_gets_the_return_value(project: Path) -> None:

@@ -1,7 +1,7 @@
 """Running a job: the config object, the function, and the directory of the job."""
 
 from collections.abc import Callable, Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field
 import json
 import logging
@@ -252,10 +252,12 @@ def check_stand_in(
     return settings
 
 
-@dataclass(frozen=True)
+@dataclass
 class _Context:
     directory: Path
     job: Job
+    log_file: logging.FileHandler | None = None
+    """The handler for `run.log`, once `configure_logging` has made one."""
 
 
 def _entry_name(entry: Entry) -> str:
@@ -379,7 +381,8 @@ def configure_logging(*, file: bool = True) -> None:
     output. With `file`, a second handler writes to `run.log` in the
     directory of the job. Any earlier setup of
     the root logger is replaced, so that each job of a multirun gets its own.
-    Outside a run this is an error.
+    If the function raises an exception later, its traceback is written to
+    `run.log` too. Outside a run this is an error.
 
     Args:
         file: Whether to write the messages to `run.log` as well. On SLURM
@@ -388,10 +391,12 @@ def configure_logging(*, file: bool = True) -> None:
     """
     context = _context("configure_logging")
     handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    context.log_file = None
     if file:
-        handlers.append(
-            logging.FileHandler(context.directory / LOG_FILE, encoding="utf-8")
+        context.log_file = logging.FileHandler(
+            context.directory / LOG_FILE, encoding="utf-8"
         )
+        handlers.append(context.log_file)
     logging.basicConfig(
         level=context.job.log_level,
         format=LOG_FORMAT,
@@ -453,14 +458,43 @@ def job_label(job: Job) -> str:
 
 @contextmanager
 def _running(directory: Path, job: Job) -> Generator[None]:
-    """Make `job()` and the other functions answer for this job."""
+    """Make `job()` and the other functions answer for this job.
+
+    An exception of the job is written to its log file, if it has one.
+    """
     global _current  # noqa: PLW0603
     previous = _current
-    _current = _Context(directory, job)
+    context = _Context(directory, job)
+    _current = context
     try:
         yield
+    except Exception as exc:
+        if context.log_file is not None:
+            _log_failure(context.log_file, exc)
+        raise
     finally:
         _current = previous
+
+
+def _log_failure(handler: logging.FileHandler, error: Exception) -> None:
+    """Write the traceback of a job that failed to its log file.
+
+    The record goes to the handler and not to a logger, since the terminal
+    shows the traceback anyway, and since the program may have changed the
+    root logger. A handler that was closed opens its file again.
+    """
+    record = logging.LogRecord(
+        name="nematocyte",
+        level=logging.ERROR,
+        pathname=__file__,
+        lineno=0,
+        msg="Job failed",
+        args=(),
+        exc_info=(type(error), error, error.__traceback__),
+    )
+    # A file that cannot be opened must not hide the exception of the job.
+    with suppress(OSError):
+        handler.handle(record)
 
 
 @contextmanager

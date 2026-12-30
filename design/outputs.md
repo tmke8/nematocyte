@@ -251,7 +251,8 @@ again is ever added, it can read this file, which holds every value and
 every choice.
 
 A log file, `run.log`, is only written if the program calls
-`nematocyte.configure_logging()` ([logging.md](logging.md)). On SLURM, the
+`nematocyte.configure_logging()` ([logging.md](logging.md)). If the job then
+fails, its traceback is in that file too. On SLURM, the
 standard output of a job is in the files of submitit, under
 `.submitit/JOBID/`.
 

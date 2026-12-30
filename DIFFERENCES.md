@@ -888,6 +888,9 @@ program calls `nematocyte.configure_logging()`, and then:
   `hydra.verbose=true`. There is no level for named loggers only
   (`hydra.verbose=[train]`).
 
+The traceback of a failed job is written to the log file, as with Hydra, but
+only if the job called `configure_logging()` before it failed.
+
 The setup cannot be changed from the config, as `hydra/job_logging` does. A
 program that sets up `logging` itself reads the level with
 `nematocyte.job()["log_level"]`. See [logging.md](design/logging.md).

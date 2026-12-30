@@ -415,8 +415,9 @@ level = nematocyte.job()["log_level"]
 
 `configure_logging(*, file=True)` sets up `logging` for the current job,
 with the level of `run.log`; `job()["log_level"]` is that level as a
-level of `logging`. Both are only for use inside a run; see
-[logging.md](logging.md).
+level of `logging`. If the function raises an exception after the call, the
+traceback is written to the `run.log` of the job. Both functions are only for
+use inside a run; see [logging.md](logging.md).
 
 ### Declaring a group
 

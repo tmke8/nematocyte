@@ -371,9 +371,10 @@ is in the launching process.
   every job, and its values under `run` count for the launcher and the
   sweeper. Added configs cannot be swept.
 - Exit code of a multirun: with the basic sweeper, 1 if any job failed; the
-  traceback of each is printed at the end. With Optuna, 0 while the failures
-  stay within `max_failure_rate`, and 1 when a batch exceeds it, after which
-  the search stops.
+  traceback of each is printed at the end, and is also in the `run.log` of
+  the job if there is one ([logging.md](logging.md)). With Optuna, 0 while
+  the failures stay within `max_failure_rate`, and 1 when a batch exceeds
+  it, after which the search stops.
 - Optuna: a return value that is not a number makes the trial a failed one.
   A trial whose config is not valid stops the whole search, since it is a
   mistake in the config and not a failed job. If no trial completes, no
