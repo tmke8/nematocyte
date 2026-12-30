@@ -66,6 +66,7 @@ part of pydantic's `ConfigDict`.
   | --- | --- | --- |
   | `existing_output_dir` | `"number"` | What happens if the directory of the program start already exists: `"number"` adds a number to its name, `"error"` stops the program ([outputs.md](outputs.md#or-an-error-if-the-program-asks-for-it)) |
   | `flat_single_run` | `False` | With `True`, a single run has no subdirectory: its directory is that of the program start, as in Hydra ([outputs.md](outputs.md#a-single-run-without-a-subdirectory-if-the-program-asks-for-it)) |
+  | `logging` | Empty | Whether nematocyte sets up `logging` for each job, and where the messages go: a collection of `"stdout"` and `"file"`, best written as a set, such as `{"stdout", "file"}` ([logging.md](logging.md)) |
 
 - The options are checked when the function is decorated: an unknown key,
   or a value of the wrong type or not among the allowed ones, is a
@@ -408,16 +409,24 @@ the functions; they were renamed in 0.5 without a deprecation period.
 
 ### Logging
 
+The option `logging` sets up `logging` for each job, before the function is
+called, with the level of `run.log`:
+
 ```python
-nematocyte.configure_logging()
-level = nematocyte.job()["log_level"]
+@nematocyte.main(
+    Config,
+    config_path="configs",
+    options=nematocyte.Options(logging={"stdout", "file"}),
+)
+def main(config: Config) -> None: ...
 ```
 
-`configure_logging(*, file=True)` sets up `logging` for the current job,
-with the level of `run.log`; `job()["log_level"]` is that level as a
-level of `logging`. If the function raises an exception after the call, the
-traceback is written to the `run.log` of the job. Both functions are only for
-use inside a run; see [logging.md](logging.md).
+`job()["log_level"]` is that level as a level of `logging`, for a program
+that sets up `logging` itself. See [logging.md](logging.md).
+
+`nematocyte.configure_logging(*, file=True)`, which the function calls
+itself, is the older way to get the same setup. It is deprecated since 0.6.1
+and will be removed in 0.7 or later.
 
 ### Declaring a group
 

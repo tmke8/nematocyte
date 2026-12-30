@@ -250,11 +250,11 @@ the object that the function of the job received from it, with every choice
 again is ever added, it can read this file, which holds every value and
 every choice.
 
-A log file, `run.log`, is only written if the program calls
-`nematocyte.configure_logging()` ([logging.md](logging.md)). If the job then
-fails, its traceback is in that file too. On SLURM, the
-standard output of a job is in the files of submitit, under
-`.submitit/JOBID/`.
+A log file, `run.log`, is only written if the program asks for it with the
+option `logging={"file"}` or `logging={"stdout", "file"}`
+([logging.md](logging.md)). If the job then fails, its traceback is in that
+file too. On SLURM, the standard output of a job is in the files of
+submitit, under `.submitit/JOBID/`.
 
 ### A directory is never shared
 
@@ -410,7 +410,7 @@ rank 0. They do not compose a config of their own:
   starts as a subprocess inherits the variable. Without a `LOCAL_RANK` above
   0, or with another `entry` in `job.json`, the variable is ignored, and the
   program runs as it would without it.
-- `configure_logging()` in such a process appends to the same `run.log` as
+- With the option `logging`, such a process appends to the same `run.log` as
   rank 0 ([logging.md](logging.md)). A message that every rank logs is in
   the file once for every rank.
 

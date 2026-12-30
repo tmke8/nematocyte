@@ -315,7 +315,7 @@ filterwarnings = ["error::nematocyte.DroppedValueWarning"]
 
 makes it fail the test. The usual filters of `warnings` silence it. It is
 not a message of `logging`: composition runs before
-`nematocyte.configure_logging()` can be called ([logging.md](logging.md)),
+the option `logging` sets up `logging` for a job ([logging.md](logging.md)),
 and `nematocyte.compose` and the validator have no logging set up at all.
 
 **Where it is given**: wherever a config is composed, with

@@ -243,6 +243,6 @@ class Settings:
     )
     log: LogLevel = field(
         default="info",
-        doc="Level of log messages, for nematocyte.configure_logging() and "
+        doc="Level of log messages, for the option 'logging' of the program and "
         "nematocyte.job()['log_level'].",
     )

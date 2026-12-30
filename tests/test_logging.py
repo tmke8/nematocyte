@@ -1,10 +1,11 @@
-"""`run.log`, `job()["log_level"]` and `configure_logging` (`design/logging.md`)."""
+"""`run.log`, `job()["log_level"]` and the option `logging` (`design/logging.md`)."""
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 import logging
 import os
 from pathlib import Path
 import shutil
+from typing import Literal, cast
 
 import pytest
 
@@ -16,7 +17,7 @@ from .helpers import Config, empty_config_dir, write_files
 
 @pytest.fixture(autouse=True)
 def restore_root_logger() -> Iterator[None]:
-    """`configure_logging` changes the root logger; undo that after each test."""
+    """The option `logging` changes the root logger; undo that after each test."""
     root = logging.getLogger()
     level, handlers = root.level, list(root.handlers)
     yield
@@ -86,11 +87,6 @@ def test_log_level_other_than_the_three_is_an_error(
     assert "'debug', 'info' or 'warn'" in err
 
 
-def test_outside_a_run_is_an_error() -> None:
-    with pytest.raises(ConfigError, match=r"nematocyte\.configure_logging"):
-        nematocyte.configure_logging()
-
-
 def test_help_shows_the_setting(capsys: pytest.CaptureFixture[str]) -> None:
     run(["--help"])
     out = capsys.readouterr().out
@@ -98,15 +94,18 @@ def test_help_shows_the_setting(capsys: pytest.CaptureFixture[str]) -> None:
     assert "Level of log messages" in out
 
 
-def test_configure_logging_writes_to_stdout_and_to_a_file(
+def test_logging_option_writes_to_stdout_and_to_a_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     directories: list[Path] = []
 
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging()
         log = logging.getLogger("train")
         log.debug("hidden")
         log.info("epoch %d", 1)
@@ -124,13 +123,16 @@ def test_configure_logging_writes_to_stdout_and_to_a_file(
     assert "hidden" not in text
 
 
-def test_configure_logging_with_the_level_of_the_setting(
+def test_logging_option_with_the_level_of_the_setting(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging(file=False)
         logging.getLogger("train").debug("details")
         logging.getLogger("train").info("progress")
 
@@ -140,13 +142,16 @@ def test_configure_logging_with_the_level_of_the_setting(
     assert "progress" not in capsys.readouterr().out
 
 
-def test_configure_logging_without_a_file_writes_no_file(
+def test_logging_option_without_a_file_writes_no_file(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging(file=False)
         logging.getLogger("train").warning("careful")
 
     main([])
@@ -155,14 +160,127 @@ def test_configure_logging_without_a_file_writes_no_file(
     assert not (directory / "run.log").exists()
 
 
-def test_configure_logging_gives_each_job_its_own_file(
+def test_logging_option_with_only_a_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"file"}),
+    )
+    def main(config: Config) -> None:
+        del config
+        logging.getLogger("train").warning("careful")
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        main([])
+    captured = capsys.readouterr()
+    assert "careful" not in captured.out + captured.err
+    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
+    text = path.read_text()
+    assert "[train][WARNING] - careful" in text
+    assert "RuntimeError: boom" in text
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        None,
+        nematocyte.Options(logging=set()),
+        nematocyte.Options(logging=()),
+        nematocyte.Options(logging={}),
+        nematocyte.Options(logging={"file"}) | nematocyte.Options(logging=set()),
+    ],
+)
+def test_logging_is_left_alone_by_default(
+    options: nematocyte.Options | None, tmp_path: Path
+) -> None:
+    root = logging.getLogger()
+    before = root.level, list(root.handlers)
+    during: list[tuple[int, list[logging.Handler]]] = []
+
+    @nematocyte.main(Config, config_path=empty_config_dir(), options=options)
+    def main(config: Config) -> None:
+        del config
+        during.append((root.level, list(root.handlers)))
+
+    main(["run.log=debug"])
+    assert during == [before]
+    assert not list(tmp_path.glob("outputs/*/*/0/run.log"))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # A string is a collection too, of its characters.
+        "stdout",
+        "",
+        True,
+        None,
+        {"stderr"},
+        {"stdout", "stderr"},
+        [["stdout"]],
+        # The keys alone would turn the file on.
+        {"file": False},
+    ],
+)
+def test_logging_option_with_another_value_is_an_error(value: object) -> None:
+    options = cast("nematocyte.Options", {"logging": value})
+    with pytest.raises(TypeError, match=r"'logging'.*'stdout', 'file'.*\{'stdout'\}"):
+        nematocyte.main(Config, config_path=empty_config_dir(), options=options)
+
+
+@pytest.mark.parametrize(
+    "destinations", [["file"], ("file",), frozenset({"file"}), ["file", "file"]]
+)
+def test_logging_option_takes_any_collection(
+    destinations: Collection[Literal["stdout", "file"]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging=destinations),
+    )
+    def main(config: Config) -> None:
+        del config
+        logging.getLogger("train").info("progress")
+
+    main([])
+    assert "progress" not in capsys.readouterr().out
+    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
+    assert path.read_text().count("progress") == 1
+
+
+def test_logging_option_does_not_change_after_the_decorator(tmp_path: Path) -> None:
+    destinations: set[Literal["stdout", "file"]] = {"file"}
+
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging=destinations),
+    )
+    def main(config: Config) -> None:
+        del config
+
+    destinations.clear()
+    main([])
+    assert list(tmp_path.glob("outputs/*/*/0/run.log"))
+
+
+def test_logging_option_gives_each_job_its_own_file(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     directories: list[Path] = []
 
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
-        nematocyte.configure_logging()
         logging.getLogger("train").info("seed %d", config.seed)
         directories.append(nematocyte.job()["dir"])
 
@@ -183,10 +301,13 @@ def test_further_rank_appends_to_the_same_run_log(
         monkeypatch.delenv(name, raising=False)
     directories: list[Path] = []
 
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging()
         logging.getLogger("train").info(
             "hello from rank %s", os.environ.get("LOCAL_RANK", "0")
         )
@@ -213,10 +334,13 @@ def test_traceback_of_a_failed_job_is_in_run_log(
 ) -> None:
     error = RuntimeError("boom")
 
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging()
         raise error
 
     with pytest.raises(RuntimeError) as excinfo:
@@ -236,11 +360,12 @@ def test_traceback_of_a_failed_job_is_in_run_log(
 def test_traceback_is_in_the_run_log_of_the_job_that_failed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
-        # Job 2 fails without a setup of its own; that of job 1 is still there.
-        if config.seed != 3:
-            nematocyte.configure_logging()
         if config.seed != 1:
             raise RuntimeError(f"boom {config.seed}")
 
@@ -253,34 +378,40 @@ def test_traceback_is_in_the_run_log_of_the_job_that_failed(
     assert text.count(FAILED) == 1
     assert "RuntimeError: boom 2" in text
     assert "boom 3" not in text
-    assert not (start / "2" / "run.log").exists()
+    assert "RuntimeError: boom 3" in (start / "2" / "run.log").read_text()
 
 
-@pytest.mark.parametrize("calls", [[], [False], [True, False]])
+@pytest.mark.parametrize("destinations", [set(), {"stdout"}])
 def test_traceback_is_not_logged_without_a_file(
-    calls: list[bool], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    destinations: set[Literal["stdout", "file"]],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging=destinations),
+    )
     def main(config: Config) -> None:
         del config
-        for file in calls:
-            nematocyte.configure_logging(file=file)
         raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError, match="boom"):
         main([])
     captured = capsys.readouterr()
     assert "Job failed" not in captured.out + captured.err
-    logs = list(tmp_path.glob("outputs/*/*/0/run.log"))
-    assert [path.read_text() for path in logs] == ([""] if True in calls else [])
+    assert not list(tmp_path.glob("outputs/*/*/0/run.log"))
 
 
 @pytest.mark.parametrize("error", [SystemExit(3), KeyboardInterrupt()])
 def test_exit_and_ctrl_c_are_not_logged(error: BaseException, tmp_path: Path) -> None:
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging()
         raise error
 
     with pytest.raises(type(error)):
@@ -290,10 +421,13 @@ def test_exit_and_ctrl_c_are_not_logged(error: BaseException, tmp_path: Path) ->
 
 
 def test_traceback_is_logged_after_another_setup_of_logging(tmp_path: Path) -> None:
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging()
         logging.getLogger("train").info("before")
         # Closes the handlers of the root logger.
         logging.basicConfig(force=True)
@@ -311,10 +445,13 @@ def test_traceback_is_logged_after_another_setup_of_logging(tmp_path: Path) -> N
 def test_log_file_that_cannot_be_opened_does_not_hide_the_error() -> None:
     error = RuntimeError("boom")
 
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging()
         logging.basicConfig(force=True)
         shutil.rmtree(nematocyte.job()["dir"])
         raise error
@@ -331,10 +468,13 @@ def test_traceback_of_a_further_rank_is_in_the_same_run_log(
         monkeypatch.delenv(name, raising=False)
     directories: list[Path] = []
 
-    @nematocyte.main(Config, config_path=empty_config_dir())
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
     def main(config: Config) -> None:
         del config
-        nematocyte.configure_logging()
         directories.append(nematocyte.job()["dir"])
         raise RuntimeError(f"boom in rank {os.environ.get('LOCAL_RANK', '0')}")
 
@@ -349,3 +489,59 @@ def test_traceback_of_a_further_rank_is_in_the_same_run_log(
     assert text.count(FAILED) == 2
     assert "RuntimeError: boom in rank 0" in text
     assert "RuntimeError: boom in rank 1" in text
+
+
+# -- the deprecated function ---------------------------------------------------
+
+
+def test_configure_logging_is_deprecated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    @nematocyte.main(Config, config_path=empty_config_dir())
+    def main(config: Config) -> None:
+        del config
+        with pytest.warns(DeprecationWarning, match=r"Options\(logging=") as record:
+            nematocyte.configure_logging()  # ty: ignore[deprecated]
+        # The warning is about the line of the call.
+        assert record[0].filename == __file__
+        logging.getLogger("train").info("progress")
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        main([])
+    assert "[train][INFO] - progress" in capsys.readouterr().out
+    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
+    text = path.read_text()
+    assert "[train][INFO] - progress" in text
+    assert "RuntimeError: boom" in text
+
+
+def test_configure_logging_replaces_the_setup_of_the_option(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    @nematocyte.main(
+        Config,
+        config_path=empty_config_dir(),
+        options=nematocyte.Options(logging={"stdout", "file"}),
+    )
+    def main(config: Config) -> None:
+        del config
+        with pytest.warns(DeprecationWarning):
+            nematocyte.configure_logging(file=False)  # ty: ignore[deprecated]
+        logging.getLogger("train").info("progress")
+        raise RuntimeError("boom")
+
+    with pytest.raises(RuntimeError, match="boom"):
+        main([])
+    assert capsys.readouterr().out.count("progress") == 1
+    # The file was opened for the option; after the call, nothing goes there.
+    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
+    assert path.read_text() == ""
+
+
+def test_configure_logging_outside_a_run_is_an_error() -> None:
+    with (
+        pytest.warns(DeprecationWarning),
+        pytest.raises(ConfigError, match=r"nematocyte\.configure_logging"),
+    ):
+        nematocyte.configure_logging()  # ty: ignore[deprecated]
