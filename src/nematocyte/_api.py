@@ -14,7 +14,7 @@ from ._build import build, build_with_json
 from ._check import Job
 from ._cli import run_cli
 from ._compose import Composer
-from ._interpolation import resolve
+from ._interpolation import StartValues, resolve
 from ._options import Options, check_options
 from ._overrides import split_arguments
 from ._run import ENTRY_ATTRIBUTE, Entry
@@ -162,7 +162,8 @@ def _composed_tree(
     composer = Composer(config_class(config_cls), directory, Settings)
     added, parsed = split_arguments(overrides)
     root = composer.compose(config_name, parsed, added)
-    resolve(root, datetime.now(), settings=False)
+    at_start = StartValues(datetime.now(), os.environ)
+    resolve(root, at_start, settings=False)
     return root
 
 

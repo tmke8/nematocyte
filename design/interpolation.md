@@ -153,6 +153,96 @@ with an override.
 `run.job_subdir` is not resolved by `compose`: it only has a meaning in
 a run.
 
+### The `env` resolver
+
+| Interpolation | Value |
+| --- | --- |
+| `${env:NAME}` | The environment variable `NAME`. If it is not set, an error that names the variable, the key and the file |
+| `${env:NAME,default}` | The same, or the text `default` if the variable is not set |
+
+It is for values that are the same wherever the program is started, but
+differ between users or machines:
+
+```yaml
+dm:
+  root: ${env:DATA_ROOT,/data}
+wandb:
+  entity: ${env:WANDB_ENTITY,my-team}
+```
+
+- The default is everything after the first comma, without the whitespace
+  around it. It can be empty (`${env:NAME,}`), and it cannot contain a `}`.
+- The default is only for a variable that is not set, as with OmegaConf's
+  `oc.env`. A variable that is set to the empty string gives the empty
+  string, so that a user can choose it.
+- A `${` in the variable is ordinary text, and is not resolved.
+- The value is saved in the `config.json` of the run, like any other. So a
+  secret, such as an API key, does not belong in the config.
+
+#### It reads the environment of the process that starts the program
+
+The environment is read once, when the program starts, as the time for `now`
+is. Every job of a multirun gets the same values, also if a job that runs in
+the launching process changes its environment.
+
+A job gets its config resolved ([multirun.md](multirun.md)), so with
+`run.launcher=slurm`, the environment is that of the login node. The
+resolver is not meant for a value that depends on the machine or the job,
+such as `SLURM_JOB_ID`, `SLURM_NODELIST` or `CUDA_VISIBLE_DEVICES`: on the
+login node such a variable is not set, or has another value. Read it in the
+code where it is used, inside the job. A `__post_init__` also runs in the
+job, but it runs in the launching process as well, where the config is
+checked. In Hydra, with the submitit launcher, `${oc.env:SLURM_NODELIST}` is
+resolved in the job.
+
+The processes that PyTorch Lightning starts for more GPUs use the saved
+config of rank 0
+([outputs.md](outputs.md#the-processes-that-pytorch-lightning-starts-for-more-gpus)),
+so they get the values that rank 0 has.
+
+`nematocyte.compose` and `Validator` read the environment when they are
+called, and a variable that is not set and has no default is an error there
+too. With `--cfg`, the error comes after the tree is printed, with the
+interpolations as written; `--help` resolves nothing, and needs no variable.
+A config that a test composes or validates, for example in CI, should
+therefore give a default.
+
+#### The text is read as a number or a bool if the field is one
+
+A variable is always text. If the value of a field is exactly one
+`${env:...}`, and the field is typed `int`, `float` or `bool`, or one of them
+`| None`, the text is read by the rules for the value of an override
+([cli.md](cli.md)), without the whitespace around it. The same holds for the
+default. A constraint or a validator on the type, as in
+`Annotated[int, Field(ge=1)]`, makes no difference. Everywhere else, the
+value is the text.
+
+| Field | Text | Value |
+| --- | --- | --- |
+| `int` | `4` | `4` |
+| `int` | `abc`, `1.0`, `007` | Error, which names the variable, its text, the key and the class |
+| `int \| None` | `null` | `None` |
+| `float` | `1e-3` | `0.001` |
+| `bool` | `true` | `True` |
+| `bool` | `yes`, `1` | Error |
+| `str`, `str \| None`, `Any`, `int \| str` | `007`, `true`, `null` | The text, such as `'007'` |
+| `Path` | `/data` | `Path('/data')` |
+| `Literal[1, 2]`, or an item of a `list[int]` | `1` | Error: it stays text |
+| A key in a `dict[str, Any]` | `1e-8` | The text `'1e-8'`, without an error |
+
+So `${env:WANDB_ENTITY,null}` in a field typed `str | None` is the text
+`'null'`, and not `None`.
+
+For a number in a dict, put the variable into a typed field and refer to
+that. The reference takes the type of the field:
+
+```yaml
+eps: ${env:EPS,1e-8} # a field typed `float`
+opt:
+  optimizer_kwargs:
+    eps: ${eps}
+```
+
 ### A single interpolation is not converted to the type of the field
 
 A value that is exactly one interpolation takes the value of its target,
@@ -173,8 +263,13 @@ The same holds between other types: `n: int` with `n: ${lr}` is an error.
 In Hydra, OmegaConf converts the resolved value to the type of the field,
 so `group=${lr}` gives `'0.001'`.
 
-`run.job_subdir` is the one exception: its interpolations are always
-formatted into text ([outputs.md](outputs.md#two-settings)).
+There are two exceptions:
+
+- The interpolations of `run.job_subdir` are always formatted into text
+  ([outputs.md](outputs.md#two-settings)).
+- `${env:...}` has no type of its own, so its text is read as a number or a
+  bool if the field is one
+  ([above](#the-text-is-read-as-a-number-or-a-bool-if-the-field-is-one)).
 
 ### Details
 
@@ -201,11 +296,10 @@ Supporting this would mean filling the raw tree with the defaults before
 resolving, and it only type-checks for `str` fields. Until then, the value can
 be set in a config file or derived in `__post_init__`.
 
-### Custom resolvers and environment variables
+### Custom resolvers
 
-`now` and `nematocyte` are the only resolvers. In Hydra a program can
-register its own, and OmegaConf's `oc.env` reads an environment variable.
-Both may be added later.
+`now`, `env` and `nematocyte` are the only resolvers. In Hydra a program can
+register its own. That may be added later.
 
 ### Relative references and nested interpolations
 
@@ -218,6 +312,27 @@ directory fixes where its content goes in the tree
 write `${dm.default_res}`.
 
 ## Rejected ideas
+
+### `${env:...}` is always a string
+
+`num_workers: ${env:NUM_WORKERS,4}` would then be an error in an `int`
+field, whether the variable is set or not. A program would have to declare
+the field as a `str` and convert it itself.
+
+### `${env:...}` is parsed as YAML
+
+As with OmegaConf's `oc.decode`, the type would come from the text alone.
+**Rejected because** the text of a `str` field, the most common use, would
+not arrive as it is: `007` would become `'7'`, `1.50` and `true` would be
+errors, and `null` would become `None`.
+
+### pydantic converts `${env:...}` to the type of any field
+
+In lax mode, pydantic converts text to the type of the field.
+**Rejected because** it has rules of its own: `yes`, `on` and `1` would be
+`True`, and `1.0` an `int`, which are errors everywhere else in nematocyte,
+and no text would give `None`. Nor does every place have one type to convert
+to: a value under `Any` has none, and for `int | str` the text `4` fits both.
 
 ### References to the settings, with an error only in `compose`
 

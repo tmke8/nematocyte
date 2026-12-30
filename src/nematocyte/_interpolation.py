@@ -1,6 +1,6 @@
 """Resolving `${...}` in the values of the composed tree."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import MISSING, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -8,15 +8,36 @@ import re
 from typing import Any
 
 from ._errors import ConfigError
-from ._schema import RESERVED_KEY, Kind
+from ._overrides import read_scalar
+from ._schema import RESERVED_KEY, FieldInfo, Kind
 from ._tree import Node, format_path
 from ._tree import Path as KeyPath
 
-__all__ = ["JobInfo", "job_path", "job_subdir_name", "resolve"]
+__all__ = ["JobInfo", "StartValues", "job_path", "job_subdir_name", "resolve"]
 
 _REFERENCE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)*")
 _JOB_SUBDIR: KeyPath = (RESERVED_KEY, "job_subdir")
 _RUN_VALUES = ("job.num", "job.dir", "job.log_level")
+
+
+_FITTING_TYPES = {"int": (int,), "float": (int, float), "bool": (bool,)}
+"""The types that the text of a variable can have, for the type of the field.
+
+As in a config file, an int is fine for a `float`.
+"""
+
+
+@dataclass(frozen=True)
+class StartValues:
+    """What `${now:...}` and `${env:...}` read, fixed when the program starts.
+
+    Every job of a multirun gets the same values. Reading `os.environ` for
+    each job would not do that: with the `basic` launcher, a job can change
+    the environment before the next batch of jobs is composed.
+    """
+
+    now: datetime
+    environment: Mapping[str, str]
 
 
 @dataclass(frozen=True)
@@ -70,9 +91,9 @@ def _split(text: str) -> list[str | _Reference]:
 
 
 class _Resolver:
-    def __init__(self, root: Node, now: datetime, job: JobInfo | None) -> None:
+    def __init__(self, root: Node, at_start: StartValues, job: JobInfo | None) -> None:
         self.root = root
-        self.now = now
+        self.at_start = at_start
         self.job = job
         self.done: set[tuple[int, str]] = set()
         self.active: list[tuple[int, str, str, KeyPath]] = []
@@ -107,7 +128,14 @@ class _Resolver:
         is_job_subdir = path == _JOB_SUBDIR
         self.active.append((*key, where, path))
         try:
-            node.values[name] = self._resolve(node.values[name], as_text=is_job_subdir)
+            info = node.fields[name]
+            variable = _single_variable(node.values[name])
+            if variable is not None and _is_number_or_bool(info):
+                node.values[name] = self._typed_variable(variable, node, info)
+            else:
+                node.values[name] = self._resolve(
+                    node.values[name], as_text=is_job_subdir
+                )
             if is_job_subdir and isinstance(node.values[name], str):
                 _check_job_subdir(node.values[name])
         except ConfigError as exc:
@@ -150,12 +178,15 @@ class _Resolver:
             name, _, argument = body.partition(":")
             name = name.strip()
             if name == "now":
-                return self.now.strftime(argument)
+                return self.at_start.now.strftime(argument)
             if name == "nematocyte":
                 return self._run_value(argument.strip(), expression)
+            if name == "env":
+                return self._variable(argument, expression)[0]
             raise ConfigError(
                 f"{expression}: there is no resolver called {name!r}. The "
-                "resolvers are 'now', as in ${now:%Y-%m-%d}, and "
+                "resolvers are 'now', as in ${now:%Y-%m-%d}, "
+                "'env', as in ${env:NAME} or ${env:NAME,default}, and "
                 "'nematocyte', as in ${nematocyte:job.num}."
             )
         target = body.strip()
@@ -168,12 +199,63 @@ class _Resolver:
             raise ConfigError(
                 f"{expression} is not a valid interpolation. A reference is a "
                 "dotted path to a value, such as ${dm.root}, and the "
-                "resolvers are ${now:FORMAT} and ${nematocyte:NAME}."
+                "resolvers are ${now:FORMAT}, ${env:NAME} and "
+                "${nematocyte:NAME}."
             )
         path = tuple(target.split("."))
         if path[0] == RESERVED_KEY:
             self._check_reference_to_settings(path, expression)
         return self._lookup(path, expression)
+
+    def _variable(self, argument: str, expression: str) -> tuple[str, str]:
+        """The text that `${env:NAME,default}` stands for, and where it is from.
+
+        The default is only for a variable that is not set, and not for one
+        that is empty.
+        """
+        name, comma, default = argument.partition(",")
+        name = name.strip()
+        if not name:
+            raise ConfigError(
+                f"{expression} does not name an environment variable, as in "
+                "${env:NAME}."
+            )
+        text = self.at_start.environment.get(name)
+        if text is not None:
+            return text, f"the environment variable {name!r} is"
+        if comma:
+            return default.strip(), (
+                f"the environment variable {name!r} is not set, and the default is"
+            )
+        raise ConfigError(
+            f"{expression}: the environment variable {name!r} is not set, and "
+            f"there is no default, as in ${{env:{name},default}}."
+        )
+
+    def _typed_variable(self, argument: str, node: Node, info: FieldInfo) -> Any:
+        """The value of `${env:...}` for a field that is a number or a bool.
+
+        The text is read as the value of an override is.
+        """
+        expression = "${env:" + argument + "}"
+        text, origin = self._variable(argument, expression)
+        value = read_scalar(text.strip())
+        inner = info.type.without_none()
+        tp = inner or info.type
+        # A validator can take text that is no number, such as `4k`, so that
+        # is left to pydantic.
+        validated = tp.validated or info.type.validated
+        fits = type(value) in _FITTING_TYPES[tp.kind] or (
+            value is None and inner is not None
+        )
+        if fits or validated:
+            return value
+        path = format_path((*node.path, info.name))
+        raise ConfigError(
+            f"{expression}: {origin} {text!r}, which does not fit the type "
+            f"of {path!r}.\n"
+            f"Field: {node.class_name}.{info.attribute} ({info.type.text()})"
+        )
 
     def _check_reference_to_settings(
         self, path: tuple[str, ...], expression: str
@@ -312,6 +394,22 @@ class _Resolver:
         return value
 
 
+def _single_variable(value: Any) -> str | None:
+    """What is after `env:`, if the value is exactly one `${env:...}`."""
+    if not isinstance(value, str) or "${" not in value:
+        return None
+    parts = _split(value)
+    if len(parts) != 1 or not isinstance(parts[0], _Reference):
+        return None
+    name, colon, argument = parts[0].body.partition(":")
+    return argument if colon and name.strip() == "env" else None
+
+
+def _is_number_or_bool(info: FieldInfo) -> bool:
+    """Whether the type is `int`, `float` or `bool`, or one of them or `None`."""
+    return (info.type.without_none() or info.type).is_number_or_bool
+
+
 def _instead_of_setting(path: tuple[str, ...]) -> str:
     """What the config can use instead of a reference to a setting."""
     if path[1:2] in {("output_dir",), ("job_subdir",)}:
@@ -343,7 +441,7 @@ def _check_job_subdir(name: str) -> None:
 
 def resolve(
     root: Node,
-    now: datetime,
+    at_start: StartValues,
     *,
     job: JobInfo | None = None,
     only: Node | None = None,
@@ -357,10 +455,11 @@ def resolve(
     `settings=False`, as in `compose`, nematocyte's run settings are left
     as they are: the config cannot refer to them, so it does not need them.
 
-    `job` is what `${nematocyte:...}` refers to. Without it, as in
+    `at_start` is what `${now:...}` and `${env:...}` read. `job` is what
+    `${nematocyte:...}` refers to. Without it, as in
     `compose`, those are an error, and `run.job_subdir` is left as it is.
     """
-    resolver = _Resolver(root, now, job)
+    resolver = _Resolver(root, at_start, job)
     if not settings:
         resolver.resolve_all(root, skip=RESERVED_KEY)
         return

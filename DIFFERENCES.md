@@ -669,12 +669,29 @@ See [cli.md](design/cli.md).
 
 ## Interpolation
 
-### `now` and `nematocyte` are the only resolvers
+### `now`, `env` and `nematocyte` are the only resolvers
 
-`${a.b}`, `${now:...}`, `${nematocyte:job.num}`, `${nematocyte:job.dir}`
-and `${nematocyte:job.log_level}` work. There are no custom resolvers, no
-`oc.env` and the other `oc.*` resolvers, and no other values of
-`${hydra:...}`. See [interpolation.md](design/interpolation.md).
+`${a.b}`, `${now:...}`, `${env:NAME}`, `${env:NAME,default}`,
+`${nematocyte:job.num}`, `${nematocyte:job.dir}` and
+`${nematocyte:job.log_level}` work. There are no custom resolvers, none of
+the `oc.*` resolvers but `oc.env`, which is called `env`, and no other values
+of `${hydra:...}`. See [interpolation.md](design/interpolation.md).
+
+### `${env:...}` reads the environment where the program is started
+
+`${env:NAME}` replaces `${oc.env:NAME}`, and differs from it:
+
+| | Hydra | nematocyte |
+| --- | --- | --- |
+| Which environment is read | That of the process that reads the value. With the submitit launcher, that is the job on the compute node | That of the process that starts the program, such as the one on the login node, once for all jobs |
+| `${oc.env:N,4}` or `${env:N,4}` in an `int`, `float` or `bool` field | Converted to the type of the field | Read as `n=4` on the command line is. `yes` or `1` for a `bool` is an error |
+| In a field typed `Any`, or inside a dict | Text | Text |
+| A default of `null` | `None` | `None` for `int \| None`, but the text `'null'` for `str \| None` |
+
+So a config that uses `${oc.env:SLURM_JOB_ID}`, or another variable that
+depends on the job or its machine, gets a different value or an error. Read
+such a variable in the code, inside the job. See
+[interpolation.md](design/interpolation.md#the-env-resolver).
 
 ### `now` has the same value in every job
 
@@ -688,7 +705,9 @@ nematocyte computes the time once, for all jobs. See
 OmegaConf converts the value of an interpolation to the type of the field
 it lands in. nematocyte does not: a value that is exactly one interpolation
 is checked with the type of its target, and only an int for a text field is
-converted, as it is for any value. With `seed: int`, `lr: float` and
+converted, as it is for any value. (The text of `${env:...}` is the
+exception, [above](#env-reads-the-environment-where-the-program-is-started).)
+With `seed: int`, `lr: float` and
 `group: str`:
 
 | Value of `group` | Hydra | nematocyte |

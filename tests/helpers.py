@@ -12,7 +12,7 @@ from pydantic import Discriminator, Tag
 import nematocyte
 from nematocyte._build import build
 from nematocyte._compose import Composer
-from nematocyte._interpolation import resolve
+from nematocyte._interpolation import StartValues, resolve
 from nematocyte._overrides import split_arguments
 from nematocyte._settings import OptunaSweeper, Settings, SubmititSlurmLauncher
 from nematocyte._tree import Node
@@ -304,6 +304,10 @@ def write_files(directory: Path, files: dict[str, str]) -> Path:
     return directory
 
 
+AT_START = StartValues(datetime(2026, 11, 16, 16, 49, 10), {})
+"""A start of the program at a fixed time, with no environment variables."""
+
+
 def compose_tree(
     config_cls: type,
     config_dir: Path | None = None,
@@ -323,7 +327,7 @@ def compose_settings(
 ) -> Settings:
     """nematocyte's run settings for the test config."""
     root = compose_tree(Config, config_dir, overrides, config_name)
-    resolve(root, datetime(2026, 11, 16, 16, 49, 10))
+    resolve(root, AT_START)
     settings = build(root.children["run"])
     assert isinstance(settings, Settings)
     return settings

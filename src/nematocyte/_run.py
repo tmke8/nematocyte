@@ -3,7 +3,6 @@
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
 import json
 import logging
 import os
@@ -21,7 +20,7 @@ from ._check import Check, run_check
 from ._core import class_adapter
 from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
 from ._globals import GlobalSettings, apply_globals
-from ._interpolation import JobInfo, job_path, job_subdir_name, resolve
+from ._interpolation import JobInfo, StartValues, job_path, job_subdir_name, resolve
 from ._options import Options
 from ._schema import RESERVED_KEY
 from ._settings import LEVELS, Settings
@@ -200,18 +199,18 @@ def ignore_job_subdir(root: Node) -> None:
         del settings.steps["job_subdir"]
 
 
-def resolve_settings(root: Node, now: datetime) -> Settings:
+def resolve_settings(root: Node, at_start: StartValues) -> Settings:
     """Resolve and build nematocyte's run settings, and nothing else.
 
     No job is known here, so `run.job_subdir` is left for the job, and
     `${nematocyte:...}` in the other settings is an error.
     """
-    resolve(root, now, only=root.children[RESERVED_KEY])
+    resolve(root, at_start, only=root.children[RESERVED_KEY])
     return build_settings(root)
 
 
 def check_job(
-    root: Node, now: datetime, check: Check | None, job: JobInfo
+    root: Node, at_start: StartValues, check: Check | None, job: JobInfo
 ) -> tuple[str, str | None]:
     """Resolve the tree for a job, build its config object, and run the check.
 
@@ -219,7 +218,7 @@ def check_job(
     directory: `None` with `job.flat`. The config object is thrown away; the
     job builds it again from the text.
     """
-    resolve(root, now, job=job)
+    resolve(root, at_start, job=job)
     instance, config = build_with_json(root, skip=RESERVED_KEY)
     subdir = None if job.flat else job_subdir_name(root)
     directory = job_path(job.start(), subdir)
@@ -232,7 +231,7 @@ def check_job(
 
 
 def check_stand_in(
-    root: Node, now: datetime, check: Check | None, *, flat: bool
+    root: Node, at_start: StartValues, check: Check | None, *, flat: bool
 ) -> Settings:
     """Resolve, build and check the tree as a single run would, without a run.
 
@@ -242,10 +241,13 @@ def check_stand_in(
     """
     if flat:
         ignore_job_subdir(root)
-    settings = resolve_settings(root, now)
+    settings = resolve_settings(root, at_start)
     stand_in = settings.output_dir.absolute()
     check_job(
-        root, now, check, JobInfo(0, lambda: stand_in, LEVELS[settings.log], flat=flat)
+        root,
+        at_start,
+        check,
+        JobInfo(0, lambda: stand_in, LEVELS[settings.log], flat=flat),
     )
     return settings
 
