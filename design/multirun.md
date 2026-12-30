@@ -198,11 +198,37 @@ in `configs/run/sweeper/sampler/`
 `sampler: {warn_independent_sampling: true}` sets a value of the default
 sampler.
 
-The options of `sampler` are `tpe`, the default, and `random`. The samplers
-are Optuna's classes, such as `optuna.samplers.TPESampler`. Each option is a
-dataclass that copies the arguments of the class's constructor, so that the
-sampler's settings are in the schema, and each copy has to be kept in step
-with Optuna. The others that Hydra offers can be added as they are needed.
+The options of `sampler` are `tpe`, the default, `random` and `qmc`. The
+samplers are Optuna's classes, such as `optuna.samplers.TPESampler`. Each
+option is a dataclass that copies the arguments of the class's constructor,
+so that the sampler's settings are in the schema, and each copy has to be
+kept in step with Optuna. The others that Hydra offers can be added as they
+are needed.
+
+`qmc` is `optuna.samplers.QMCSampler`, which takes the values from a Sobol or
+a Halton sequence. Such a sequence covers the search space more evenly than
+independent random samples:
+
+```yaml
+_defaults_:
+  _self_: optuna
+  sampler: qmc
+sampler:
+  seed: 0
+  qmc_type: halton
+  scramble: true
+```
+
+- It needs scipy, which Optuna does not install, so scipy is part of the
+  extra `nematocyte[optuna]`. If scipy is missing, selecting `qmc` is an
+  error before the first job runs.
+- The first trial of a study is sampled at random. With Optuna 4 this
+  applies to every trial of the first batch, and to every parameter with a
+  categorical distribution in all trials. If `n_jobs` is as large as
+  `n_trials`, no trial uses the sequence there.
+- Optuna 5.1 still marks the class as experimental: its interface can change
+  in any release, and creating the sampler gives an `ExperimentalWarning`,
+  which nematocyte does not hide.
 
 At the end the best parameters and the best value are printed. Hydra also
 writes them to a file in the directory of the multirun, and nematocyte does
@@ -396,7 +422,9 @@ is in the launching process.
 - The sampler classes copy the arguments of Optuna 5.1. Every field defaults
   to null, which means "Optuna's default", so that the copy also works with
   Optuna 4. The arguments that take a Python function (`gamma`, `weights`,
-  `constraints_func`) are left out.
+  `constraints_func`) are left out, and so is `independent_sampler` of
+  `QMCSampler`, which takes a sampler. Optuna's default for it is a
+  `RandomSampler` with the same seed.
 - submitit: `SlurmExecutor` is used directly, and the names that submitit
   shares between executors are translated by hand. `mem_gb` is a `float`.
   `submitit_folder` and `name` default to null and are filled in at launch.

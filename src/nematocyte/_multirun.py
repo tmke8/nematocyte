@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from importlib.util import find_spec
 import itertools
 from pathlib import Path
 import sys
@@ -33,6 +34,7 @@ from ._settings import (
     BasicSweeper,
     Direction,
     OptunaSweeper,
+    QmcSampler,
     RandomSampler,
     Settings,
     SubmititSlurmLauncher,
@@ -247,16 +249,25 @@ def _sweep_basic(run: Multirun) -> None:
     run.launch(jobs)
 
 
-def _make_sampler(sampler: TpeSampler | RandomSampler) -> Any:
+def _make_sampler(sampler: TpeSampler | RandomSampler | QmcSampler) -> Any:
     import optuna  # noqa: PLC0415
 
-    if isinstance(sampler, RandomSampler):
-        return optuna.samplers.RandomSampler(seed=sampler.seed)
     arguments = {
         name: getattr(sampler, name)
-        for name in class_fields(TpeSampler)
+        for name in class_fields(type(sampler))
         if getattr(sampler, name) is not None
     }
+    if isinstance(sampler, RandomSampler):
+        return optuna.samplers.RandomSampler(**arguments)
+    if isinstance(sampler, QmcSampler):
+        # Optuna imports scipy only when it draws from the sequence, which can
+        # be after the first batch has run.
+        if find_spec("scipy") is None:
+            raise ConfigError(
+                "The sampler 'qmc' (run.sweeper.sampler) needs the package scipy. "
+                "Install it with the extra: nematocyte[optuna]."
+            )
+        return optuna.samplers.QMCSampler(**arguments)
     return optuna.samplers.TPESampler(**arguments)
 
 

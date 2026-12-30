@@ -16,6 +16,7 @@ __all__ = [
     "Direction",
     "LogLevel",
     "OptunaSweeper",
+    "QmcSampler",
     "RandomSampler",
     "Settings",
     "SubmititSlurmLauncher",
@@ -170,6 +171,33 @@ class RandomSampler:
     seed: int | None = field(default=None, doc="Seed of the random number generator.")
 
 
+@dataclass(kw_only=True)
+class QmcSampler:
+    """Optuna's QMCSampler, which covers the search space with a quasi-random sequence.
+
+    The fields are the arguments of `optuna.samplers.QMCSampler`. A field
+    that is null is left at Optuna's default.
+    """
+
+    qmc_type: Literal["sobol", "halton"] | None = field(
+        default=None, doc="The sequence that the values are taken from."
+    )
+    scramble: bool | None = field(
+        default=None, doc="Whether to randomize the sequence, using the seed."
+    )
+    seed: int | None = field(
+        default=None,
+        doc="Seed of the scrambling and of the trials that are sampled at random.",
+    )
+    warn_asynchronous_seeding: bool | None = field(
+        default=None, doc="Whether to warn when scramble is set without a seed."
+    )
+    warn_independent_sampling: bool | None = field(
+        default=None,
+        doc="Whether to warn when a parameter is sampled independently of the others.",
+    )
+
+
 type Direction = Literal["minimize", "maximize"]
 
 
@@ -178,7 +206,9 @@ class OptunaSweeper:
     """Searches for the best values with Optuna."""
 
     sampler: Annotated[
-        Annotated[TpeSampler, Tag("tpe")] | Annotated[RandomSampler, Tag("random")],
+        Annotated[TpeSampler, Tag("tpe")]
+        | Annotated[RandomSampler, Tag("random")]
+        | Annotated[QmcSampler, Tag("qmc")],
         Discriminator(pick),
     ] = field(default_factory=TpeSampler, doc="The algorithm that proposes the values.")
     direction: Direction | list[Direction] = field(

@@ -21,6 +21,8 @@ submitit = [
 ]
 optuna = [
     "optuna>=4",
+    # Optuna's QMCSampler needs scipy, which Optuna does not install.
+    "scipy>=1.16.1",
 ]
 json5 = [
     "json5>=0.17",
@@ -39,7 +41,7 @@ dev = [
 ]
 # The tests of the launchers, the sweepers and the JSON5 files need the
 # optional extras.
-test = ["pytest>=8", "submitit>=1.5", "optuna>=4", "json5>=0.17"]
+test = ["pytest>=8", "submitit>=1.5", "optuna>=4", "scipy>=1.16.1", "json5>=0.17"]
 lint = ["ruff>=0.14", "ty"]
 # Not used by nematocyte; installed to compare behaviour during development.
 reference = [

@@ -90,7 +90,8 @@ where they extend `slurm` without `_self_`
 another way would get a longer name, such as `slurm_xxx`.
 
 submitit and Optuna are optional extras of the nematocyte package. They are
-imported only when their option is selected.
+imported only when their option is selected. The extra for Optuna also
+installs scipy, which the sampler `qmc` needs.
 
 ## Optional subconfigs
 

@@ -14,6 +14,7 @@ from typing import Any
 import warnings
 
 import cloudpickle
+import optuna
 import pytest
 from ruamel.yaml import YAML
 import submitit
@@ -22,9 +23,9 @@ from submitit.slurm import slurm
 import nematocyte
 from nematocyte import _globals
 from nematocyte._launcher import slurm_parameters
-from nematocyte._multirun import Multirun
+from nematocyte._multirun import Multirun, _make_sampler
 from nematocyte._run import Job, JobResult
-from nematocyte._settings import SubmititSlurmLauncher, TpeSampler
+from nematocyte._settings import QmcSampler, SubmititSlurmLauncher, TpeSampler
 
 from .helpers import (
     Cnn,
@@ -938,6 +939,98 @@ def test_sampler_is_a_group_of_the_optuna_sweeper(config_dir: Path) -> None:
     assert optuna_sweeper(settings).sampler == TpeSampler(seed=0)
     assert optuna_sweeper(settings).direction == ["maximize"]
     assert optuna_sweeper(settings).n_trials == 6
+
+
+QMC_SWEEPER = """\
+_defaults_:
+  _self_: optuna
+  sampler: qmc
+
+sampler:
+  seed: 0
+  qmc_type: halton
+  scramble: true
+
+n_trials: 9
+n_jobs: 3
+params:
+  opt.lr: interval(0.0, 1.0)
+"""
+
+
+def test_qmc_sampler_in_a_sweeper_file(config_dir: Path) -> None:
+    write_files(config_dir, {"run/sweeper/qmc.yaml": QMC_SWEEPER})
+    sweeper = optuna_sweeper(compose_settings(config_dir, ["run.sweeper=qmc"]))
+    assert sweeper.sampler == QmcSampler(seed=0, qmc_type="halton", scramble=True)
+
+
+def test_qmc_sampler_draws_from_the_sequence(
+    config_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_files(config_dir, {"run/sweeper/qmc.yaml": QMC_SWEEPER})
+    seen: list[Config] = []
+    assert run(make_main(config_dir, seen), ["-m", "run.sweeper=qmc"]) == 0
+    capsys.readouterr()
+    assert len(seen) == 9
+    # The first trial is sampled at random. The others are the start of a
+    # scrambled Halton sequence in base 2, which has one value in each eighth.
+    assert sorted(int(config.opt.lr * 8) for config in seen[1:]) == list(range(8))
+
+
+def test_every_field_of_the_qmc_sampler_is_an_argument_of_optunas() -> None:
+    sampler = QmcSampler(
+        qmc_type="halton",
+        scramble=True,
+        seed=0,
+        warn_asynchronous_seeding=False,
+        warn_independent_sampling=False,
+    )
+    assert None not in vars(sampler).values()
+    made = _make_sampler(sampler)
+    assert isinstance(made, optuna.samplers.QMCSampler)
+    arguments = set(inspect.signature(optuna.samplers.QMCSampler).parameters)
+    assert set(vars(sampler)) == arguments - {"independent_sampler"}
+
+
+def test_qmc_type_is_checked(
+    config_dir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    seen: list[Config] = []
+    args = [
+        "-m",
+        "run.sweeper=optuna",
+        "run.sweeper.sampler=qmc",
+        "run.sweeper.sampler.qmc_type=hammersley",
+        "opt.lr=interval(0.1, 0.9)",
+    ]
+    assert run(make_main(config_dir, seen), args) == 1
+    assert not seen
+    err = capsys.readouterr().err
+    assert "run.sweeper.sampler.qmc_type" in err
+    assert "QmcSampler" in err
+    assert "hammersley" in err
+
+
+def test_qmc_sampler_without_scipy_is_an_error_at_the_start(
+    config_dir: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("nematocyte._multirun.find_spec", lambda name: None)  # noqa: ARG005
+    seen: list[Config] = []
+    args = [
+        "-m",
+        "run.sweeper=optuna",
+        "run.sweeper.sampler=qmc",
+        "opt.lr=interval(0.1, 0.9)",
+    ]
+    assert run(make_main(config_dir, seen), args) == 1
+    assert not seen
+    err = capsys.readouterr().err
+    assert "'qmc'" in err
+    assert "run.sweeper.sampler" in err
+    assert "scipy" in err
+    assert "nematocyte[optuna]" in err
 
 
 def test_sweeper_file_of_the_example() -> None:

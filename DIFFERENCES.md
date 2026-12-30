@@ -766,7 +766,7 @@ params:
 
 Missing: the `submitit_local` launcher, `max_batch_size` of the basic
 sweeper, `custom_search_space` of the Optuna sweeper, and every Optuna
-sampler but `tpe` and `random`. See [multirun.md](design/multirun.md).
+sampler but `tpe`, `random` and `qmc`. See [multirun.md](design/multirun.md).
 
 ### A launcher that gives each job a process of its own
 
