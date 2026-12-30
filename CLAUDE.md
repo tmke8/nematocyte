@@ -70,19 +70,30 @@ work differently, gets the label "Breaking" when it is opened
 (`gh pr create --label Breaking`), with a "Breaking change" section in its
 description that says how to migrate. A release with a breaking change
 bumps the minor version (0.4.2 to 0.5.0); one without bumps the patch
-version. The breaking changes since the last release are the merged pull
-requests with the label whose merge commit is not in the last release's
-tag. A search by date gets a pull request merged on the day of a release
-wrong, so this checks ancestry instead:
+version.
+
+A pull request that deprecates something, which still works but gives a
+`DeprecationWarning`, gets the label "Deprecation" when it is opened, and
+its description says what to use instead. A deprecation alone is not a
+breaking change; removing what was deprecated is one.
+
+The breaking changes and deprecations since the last release are the merged
+pull requests with one of these labels whose merge commit is not in the last
+release's tag. Run this before writing the release notes, and list what it
+finds under "Breaking changes" and "Deprecations". A search by date gets a
+pull request merged on the day of a release wrong, so this checks ancestry
+instead:
 
 ```bash
 git fetch --tags
 last=$(git describe --tags --abbrev=0 origin/main)
-gh pr list --state merged --label Breaking --limit 200 \
-  --json number,title,mergeCommit \
-  --jq '.[] | "\(.number) \(.mergeCommit.oid) \(.title)"' |
-while read -r n oid title; do
-  git merge-base --is-ancestor "$oid" "$last" || echo "#$n $title"
+for label in Breaking Deprecation; do
+  gh pr list --state merged --label "$label" --limit 200 \
+    --json number,title,mergeCommit \
+    --jq '.[] | "\(.number) \(.mergeCommit.oid) \(.title)"' |
+  while read -r n oid title; do
+    git merge-base --is-ancestor "$oid" "$last" || echo "$label: #$n $title"
+  done
 done
 ```
 
