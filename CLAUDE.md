@@ -63,6 +63,18 @@ The public API has to be understood by every type checker, not only ty:
 
 - Commit and push only when asked.
 
+## Merging pull requests
+
+Merge only when asked, and only once CI has passed on the pull request:
+
+- If it has just one commit and its branch is up to date with `main`,
+  fast-forward `main` to the branch locally (`git merge --ff-only`) and push
+  `main`.
+- Otherwise, use a merge commit (`gh pr merge --merge`). Do not squash or
+  rebase, since that rewrites the commits.
+
+Then delete the local branch. GitHub deletes the remote branch itself.
+
 ## Releasing
 
 A pull request that makes something that worked before stop working, or
