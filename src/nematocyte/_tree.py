@@ -28,7 +28,6 @@ __all__ = [
     "did_you_mean",
     "format_path",
     "make_root",
-    "nest",
     "next_step",
     "node_from_json_tree",
     "root_fields",
@@ -47,13 +46,6 @@ def did_you_mean(name: str, names: Sequence[str]) -> str:
     """A line that suggests the name in `names` closest to `name`, if any is close."""
     close = difflib.get_close_matches(name, names, n=1)
     return f"\nDid you mean {close[0]!r}?" if close else ""
-
-
-def nest(path: Path, value: Any) -> Any:
-    """`value` inside a dict for each key of `path`: `{a: {b: value}}` for `a.b`."""
-    for key in reversed(path):
-        value = {key: value}
-    return value
 
 
 _steps = itertools.count()
@@ -111,7 +103,7 @@ class Node:
         """The optional groups that are switched off (null).
 
         Each with the step when it was switched off; -1 for a default. A field
-        is off only while it has no node in `children`.
+        that is off has no node in `children`.
         """
         self.values: dict[str, Any] = {}
         """The values that were set, each as the last file or override gave it.
@@ -148,6 +140,7 @@ class Node:
         fields = info.fields_of(option)
         child = Node(cls, path, fields, default=default, option=option, expand=expand)
         self.children[info.name] = child
+        self.off.pop(info.name, None)
         return child
 
     def expand_field(self, info: FieldInfo) -> None:
@@ -241,9 +234,7 @@ class Node:
 
     def is_off(self, info: FieldInfo) -> bool:
         """Whether `info` is an optional group that is switched off."""
-        return (
-            info.optional and info.name in self.off and info.name not in self.children
-        )
+        return info.name in self.off
 
     def default_value(self, info: FieldInfo) -> Any:
         """The value of a field that nothing has set, or ``MISSING``."""

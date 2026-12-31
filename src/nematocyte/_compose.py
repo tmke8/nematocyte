@@ -33,7 +33,7 @@ from ._schema import (
     class_fields,
     field_validator,
     first_paragraph,
-    optional_spelling,
+    optional_hint,
     validate_schema,
 )
 from ._tree import (
@@ -42,7 +42,6 @@ from ._tree import (
     did_you_mean,
     format_path,
     make_root,
-    nest,
     next_step,
     switched_off_message,
     unknown_key_message,
@@ -265,7 +264,7 @@ class Composer:
             raise _error(
                 source, self._dataclass_dict_message(parent, info, override.value)
             )
-        child = self._mapping_child(parent, info, source)
+        child = self._child(parent, info, source)
         step = next_step()
         child.replace(step)
         # What the dict replaces is not warned about: it says so.
@@ -286,11 +285,6 @@ class Composer:
                 f"a subconfig of {parent.describe()}, and "
                 f"{info.config_cls.__name__} is a dataclass"
             )
-        child = parent.children.get(info.name)
-        dotted = " ".join(
-            f"{format_path(keys)}={format_value(inner)}"
-            for keys, inner in _dotted(child, value, path)
-        )
         lines = [
             f"{key!r} is {what}. On the command line, a dict replaces what was "
             f"set before, which is for a TypedDict or a dict value; a "
@@ -302,6 +296,10 @@ class Composer:
                 f"it on: {key}=NAME; its fields can then be set one by one."
             )
         else:
+            dotted = " ".join(
+                f"{format_path(keys)}={format_value(inner)}"
+                for keys, inner in _dotted(parent.children.get(info.name), value, path)
+            )
             if dotted:
                 lines.append(f"Set its fields one by one: {dotted}")
             lines.append(f"A named config for it is selected with {key}=NAME.")
@@ -334,9 +332,8 @@ class Composer:
         assert info.config_cls is not None
         return (
             f"{key!r} is a subconfig of {node.describe()}, and cannot be null: "
-            f"its type is {info.config_cls.__name__}, so it is always on. One "
-            f"that can be switched off is a group with one option: "
-            f"{optional_spelling(info.config_cls)}."
+            f"its type is {info.config_cls.__name__}, so it is always on. "
+            f"{optional_hint(info.config_cls)}"
         )
 
     def _replace(
@@ -668,8 +665,10 @@ class Composer:
                 raise _error(
                     label, self._file_mapping_off_message(node, info, value, prefix)
                 )
+            child = self._child(node, info, label)
+            child.touched = True
             self._apply_values(
-                self._mapping_child(node, info, label),
+                child,
                 value,
                 label,
                 since=since,
@@ -809,22 +808,22 @@ class Composer:
                 if undeclared:
                     return node, info, rest
                 raise _error(source, _value_has_no_key_message(node, info, rest, value))
-            if node.is_off(info):
-                rest = path[index + 1 :]
-                raise _error(source, switched_off_message(node, info, rest))
-            node = self._child(node, info, source)
+            node = self._child(node, info, source, path[index + 1 :])
         raise AssertionError("an empty path")
 
-    def _child(self, parent: Node, info: FieldInfo, source: str) -> Node:
+    def _child(
+        self, parent: Node, info: FieldInfo, source: str, rest: KeyPath = ()
+    ) -> Node:
         """The node of a subconfig or group field.
 
-        An error if no option is selected, or if an optional group is off.
+        An error if no option is selected, or if an optional group is off;
+        `rest` is the path below the field that was to be set, if any.
         """
         child = parent.children.get(info.name)
         if child is not None:
             return child
         if parent.is_off(info):
-            raise _error(source, switched_off_message(parent, info))
+            raise _error(source, switched_off_message(parent, info, rest))
         path = format_path((*parent.path, info.name))
         hint = f" To switch it off: {path}=null." if info.optional else ""
         raise _error(
@@ -832,16 +831,6 @@ class Composer:
             f"No option is selected for the group {path!r}. "
             f"Options: {', '.join(info.options)}.{hint}",
         )
-
-    def _mapping_child(self, parent: Node, info: FieldInfo, source: str) -> Node:
-        """The node that a mapping, or a named config, for `info` goes into.
-
-        A mapping does not switch an optional group on; only selecting an
-        option does.
-        """
-        child = self._child(parent, info, source)
-        child.touched = True
-        return child
 
     def _selection_name(self, override: Override, info: FieldInfo) -> str:
         source = repr(override.text)
@@ -912,7 +901,6 @@ class Composer:
             # Naming an option starts the node again from the class defaults.
             node = parent.new_child(info, name)
             node.touched = True
-            parent.off.pop(info.name, None)
             return
 
         option, stem = self._split_name(path, info, name, source)
@@ -961,7 +949,8 @@ class Composer:
                 f"{self._available(path, info)}"
                 f"{_hydra_defaults_hint(file, _option_fields(info))}",
             )
-        node = self._mapping_child(parent, info, source)
+        node = parent.children[info.name]
+        node.touched = True
         if option is not None and node.option != option:
             raise _error(
                 file.label,
@@ -1091,12 +1080,19 @@ def _explicit(node: Node, selections: tuple[Selection, ...]) -> Iterator[_Droppe
         yield from _explicit(child, inner)
 
 
+def _nest(path: KeyPath, value: Any) -> Any:
+    """`value` inside a dict for each key of `path`: `{a: {b: value}}` for `a.b`."""
+    for key in reversed(path):
+        value = {key: value}
+    return value
+
+
 def _value_has_no_key_message(
     node: Node, info: FieldInfo, rest: KeyPath, value: Any
 ) -> str:
     """The error for a dotted path that goes on past a field that holds a value."""
     here = format_path((*node.path, info.name))
-    example = "{...}" if value is MISSING else format_value(nest(rest, value))
+    example = "{...}" if value is MISSING else format_value(_nest(rest, value))
     message = (
         f"{here!r} is a value, not a subconfig, so it has no key "
         f"{format_path(rest)!r}. On the command line, a dict value is given as "
@@ -1164,7 +1160,7 @@ def _set_in_dict(
             f"{format_path(field)!r} of {node.describe()} {holds}, so there is "
             f"no dict to set the key {format_path(rest)!r} in. '+' only sets a "
             f"key in a dict that is there. To set the whole dict: "
-            f"{format_path(field)}={format_value(nest(rest, value))}",
+            f"{format_path(field)}={format_value(_nest(rest, value))}",
         )
     root: dict[Any, Any] = dict(cast("Mapping[Any, Any]", current))
     mapping = root
@@ -1184,7 +1180,7 @@ def _set_in_dict(
                 f"{node.describe()}, {holds}, so there is no dict to set the "
                 f"key {format_path(remaining)!r} in. '+' only sets a key in a "
                 f"dict that is there. To set it as a whole: "
-                f"+{format_path(here)}={format_value(nest(remaining, value))}",
+                f"+{format_path(here)}={format_value(_nest(remaining, value))}",
             )
         copied: dict[Any, Any] = dict(cast("Mapping[Any, Any]", inner))
         mapping[segment] = copied

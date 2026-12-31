@@ -34,7 +34,7 @@ __all__ = [
     "input_keys",
     "is_dict_or_frozendict",
     "is_exact_dict_or_frozendict",
-    "optional_spelling",
+    "optional_hint",
     "pick",
     "subconfig",
     "validate_schema",
@@ -277,15 +277,19 @@ class _Analysis:
     optional: bool = False
 
 
-def optional_spelling(cls: type) -> str:
-    """How to type a field that holds `cls` and can be switched off."""
+def optional_hint(cls: type) -> str:
+    """For an error: how to type a subconfig `cls` that can be switched off."""
     name = cls.__name__
-    if is_typeddict_class(cls):
-        return (
-            f'tuple[Literal["some"], {name}] | None, or {name} | None if '
-            f'{name} has the key {OPTION_KEY}: Literal["some"]'
-        )
-    return f'Annotated[{name}, Tag("some")] | None'
+    spelling = (
+        f'tuple[Literal["some"], {name}] | None, or {name} | None if '
+        f'{name} has the key {OPTION_KEY}: Literal["some"]'
+        if is_typeddict_class(cls)
+        else f'Annotated[{name}, Tag("some")] | None'
+    )
+    return (
+        f"A subconfig that can be switched off is a group with one option, "
+        f"whose name you choose, here 'some': {spelling}."
+    )
 
 
 def _analyse(tp: CoreType, where: str) -> _Analysis:
@@ -310,9 +314,7 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
                 name = config_cls.cls.__name__
                 raise SchemaError(
                     f"{where}: the type is {name} | None, but {name} has no name "
-                    f"that could switch it on. A subconfig that can be switched "
-                    f"off is a group with one option, whose name you choose, "
-                    f"here 'some': {optional_spelling(config_cls.cls)}."
+                    f"that could switch it on. {optional_hint(config_cls.cls)}"
                 )
             return _Analysis(Kind.CONFIG, config_cls=config_cls)
     options = _options(members, where)
@@ -442,16 +444,15 @@ def _fields(owner: CoreClass) -> Fields:
         analysis = _analyse(field.type, where)
         can_be_missing = not (field.required or field.type.has_default)
         if can_be_missing and analysis.kind is not Kind.VALUE:
-            off = (
-                f"A subconfig that can be switched off is a group with one "
-                f"option: {optional_spelling(analysis.config_cls.cls)}"
+            hint = (
+                optional_hint(analysis.config_cls.cls)
                 if analysis.config_cls is not None
                 else "A group that can be switched off is typed X | None, where X "
-                "is the type of the group"
+                "is the type of the group."
             )
             raise SchemaError(
                 f"{where}: a subconfig or a group cannot be NotRequired; only a "
-                f"value can be left out. {off}."
+                f"value can be left out. {hint}"
             )
         config_cls = analysis.config_cls
         nested: dict[str | None, CoreClass] = {**analysis.options}
