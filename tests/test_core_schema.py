@@ -389,11 +389,13 @@ def test_unknown_core_schema_is_an_error(schema: Any, problem: str) -> None:
         CoreType.read(schema, {})
 
 
-@pytest.mark.parametrize("name", ["_TAG_KEY", "_UPDATES_KEY"])
+@pytest.mark.parametrize("name", ["_TAG_KEY", "_UPDATES_KEY", "_UNIONS"])
 def test_renamed_metadata_is_an_error(
-    name: Literal["_TAG_KEY", "_UPDATES_KEY"], monkeypatch: pytest.MonkeyPatch
+    name: Literal["_TAG_KEY", "_UPDATES_KEY", "_UNIONS"],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Without the check, a doc or a tag would only seem not to be there.
+    # Without the check, a doc or a tag would only seem not to be there, and a
+    # group of tuples would seem to be a value.
     monkeypatch.setattr(_core, name, "renamed")
     _core._check_format.cache_clear()
     with pytest.raises(SchemaError, match="where it is expected"):

@@ -238,6 +238,16 @@ class Config:
 - With such a default, `model=cnn` works. In Hydra a default instance fixes
   the class, and selecting another option is an error.
 
+If the options are only keyword arguments for a function or a class, a group
+can also be a union of tuples, each with a name and a `TypedDict`:
+
+```python
+norm: tuple[Literal["BN"], BatchNormKwargs] | tuple[Literal["LN"], LayerNormKwargs]
+```
+
+It is used in the same way, `model.norm=BN model.norm.momentum=0.2`, and the
+config object holds `("BN", {"momentum": 0.2})`.
+
 YAML files in `configs/model/` add options, as in Hydra. See
 [unions.md](design/unions.md).
 
@@ -873,8 +883,8 @@ is resolved when the config is composed; override the value in a test. See
 `.nematocyte/config.json`, `.nematocyte/overrides.json` and
 `.nematocyte/job.json`, in place of
 `.hydra/config.yaml`, `.hydra/overrides.yaml` and `.hydra/hydra.yaml`. The
-saved config is resolved, and records the option of each group under
-`_option_`. It cannot be passed back as a primary config, but
+saved config is resolved, and records the option of each group, under
+`_option_` or, for a group of tuples, in front of the fields. It cannot be passed back as a primary config, but
 `nematocyte.from_run_config(Config, data)` turns it back into the config
 object of the run, with the schema applied. Hydra's saved config only loads
 as plain dicts. See [outputs.md](design/outputs.md).
@@ -961,7 +971,8 @@ no counterpart. See [api.md](design/api.md).
 
 Inside a run, `nematocyte.run_config()` replaces
 `OmegaConf.to_container(cfg)`. It returns the job's resolved tree, as it is
-saved in `config.json`, with the option of each group under `_option_`,
+saved in `config.json`, with the option of each group under `_option_` (a
+group of tuples is a list, `["BN", {"momentum": 0.2}]`),
 enums as their values and paths as strings. Hydra's `compose` returns a
 `DictConfig`, which `OmegaConf.to_container` turns into dicts;
 `nematocyte.compose` returns the config object, and

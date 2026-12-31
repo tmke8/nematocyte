@@ -215,6 +215,9 @@ its fields:
 }
 ```
 
+- A group of tuples ([unions.md](unions.md#tuples-as-options)) is a list of
+  the option and its fields, without `_option_`:
+  `"norm": ["BN", {"momentum": 0.2}]`. That is what the config object holds.
 - The name is that of the option, not of a named config of the group: after
   `model=single_linear_layer`, a file of the group built on `fcn`, it is
   `fcn`.
@@ -313,7 +316,8 @@ result.
   is split at every dot, so a key that holds a dot cannot be named.
 - A key that is not there is a `ValueError`, so that a typo does not go
   unnoticed. So is a path that runs into a value that is not a mapping;
-  lists are not indexed. The error names each such key and the part of it
+  lists are not indexed. A group of tuples is a list, so it can only be left
+  out as a whole. The error names each such key and the part of it
   that is not there, all of them at once, and nothing is left out. The
   options of a group have different fields, so a list of keys that names a
   field of one option fits only configs with that option.
@@ -353,7 +357,8 @@ that JSON holds as text can come back as text (see below).
 - The mapping of a group names its option under `_option_`, next to the
   fields, as `run_config()` returns it. A mapping without `_option_`, or with a
   name that is not an option of the group, is an error that names the key,
-  the class and the options. In a plain subconfig or at the root,
+  the class and the options. A group of tuples is a list of the option and
+  the mapping of its fields, and anything else is an error. In a plain subconfig or at the root,
   `_option_` is an unknown key.
 - A key that the mapping leaves out takes the default in the class, as it
   would without any config file: a value its class default, and a subconfig

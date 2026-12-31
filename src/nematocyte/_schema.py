@@ -120,11 +120,14 @@ class FieldInfo:
     owner: CoreClass
     """The config class that the field belongs to."""
     options: Mapping[str, builtins.type] = dataclasses.field(default_factory=dict)
-    """For a group: the classes of the options, by name."""
+    """For a group: the classes of the options, by name.
+
+    Two options of a group of tuples can have the same class.
+    """
     config_cls: builtins.type | None = None
     """For a subconfig: its class."""
-    nested: Mapping[builtins.type, CoreClass] = dataclasses.field(default_factory=dict)
-    """The classes of the options, or the class of the subconfig, as they are here.
+    nested: Mapping[str | None, CoreClass] = dataclasses.field(default_factory=dict)
+    """The classes of the options by name, or that of the subconfig under `None`.
 
     The fields of a class depend on where it is used: it can be generic, and
     it takes the pydantic config of the class around it.
@@ -134,6 +137,12 @@ class FieldInfo:
 
     pydantic then puts the option into the location of an error, after the
     name of the field.
+    """
+    as_tuple: bool = False
+    """For a group: whether an option is a tuple of its name and a `TypedDict`.
+
+    The type is then a union of ``tuple[Literal["name"], SomeTypedDict]``, and
+    the option is ``["name", {...}]`` in JSON form, without `_option_`.
     """
     initvar: bool = False
     required: bool = True
@@ -148,9 +157,9 @@ class FieldInfo:
             return self.type.default_factory()
         return self.type.default
 
-    def fields_of(self, cls: builtins.type) -> Fields:
-        """The fields of the subconfig, or of an option of the group."""
-        return _fields(self.nested[cls])
+    def fields_of(self, option: str | None = None) -> Fields:
+        """The fields of the option called `option`, or of the subconfig."""
+        return _fields(self.nested[option])
 
     @property
     def is_text(self) -> bool:
@@ -268,6 +277,7 @@ class _Analysis:
     options: dict[str, CoreClass] = dataclasses.field(default_factory=dict)
     config_cls: CoreClass | None = None
     tagged: bool = False
+    as_tuple: bool = False
     optional: bool = False
 
 
@@ -278,6 +288,12 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
     if inner is not None:
         # In `Annotated[X, Tag("x")] | None`, the tag is on the inside.
         tp = inner
+    tuples = tp.tuple_options()
+    if tuples is not None:
+        options = _tuple_options(tuples, where)
+        if optional and len(options) == 1:
+            raise SchemaError(_one_optional_option_message(options, where))
+        return _Analysis(Kind.GROUP, options=options, as_tuple=True, optional=optional)
     members = tp.members()
     if not any(member.is_class for member in members):
         return _Analysis(Kind.VALUE)
@@ -298,23 +314,58 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
             f"{spelling}{' | None' if optional else ''}."
         )
     if optional and len(options) == 1:
-        # A name that switches on the only class: `_some_` does that for an
-        # optional subconfig.
-        (name, cls), *_ = options.items()
-        typeddict = (
-            f", where {cls.cls.__name__} is a TypedDict without the key {OPTION_KEY!r}"
-            if typeddicts
-            else ""
-        )
-        raise SchemaError(
-            f"{where}: None is not allowed next to a group with one option "
-            f"({name!r}). An optional group needs two or more options. For one "
-            f"class, an optional subconfig is typed {cls.cls.__name__} | None"
-            f"{typeddict}, and {SOME} switches it on."
-        )
+        raise SchemaError(_one_optional_option_message(options, where))
     return _Analysis(
         Kind.GROUP, options=options, tagged=discriminated, optional=optional
     )
+
+
+def _one_optional_option_message(options: dict[str, CoreClass], where: str) -> str:
+    """The error for an optional group with one option.
+
+    Its name would only switch on the only class: `_some_` does that for an
+    optional subconfig.
+    """
+    ((name, member),) = options.items()
+    typeddict = (
+        f", where {member.cls.__name__} is a TypedDict without the key {OPTION_KEY!r}"
+        if is_typeddict_class(member.cls)
+        else ""
+    )
+    return (
+        f"{where}: None is not allowed next to a group with one option "
+        f"({name!r}). An optional group needs two or more options. For one "
+        f"class, an optional subconfig is typed {member.cls.__name__} | None"
+        f"{typeddict}, and {SOME} switches it on."
+    )
+
+
+def _tuple_options(
+    members: list[tuple[str, CoreType]], where: str
+) -> dict[str, CoreClass]:
+    """The options of a group of tuples by name, each checked.
+
+    The name is next to the class and not in it, so two options can have the
+    same class.
+    """
+    options: dict[str, CoreClass] = {}
+    for name, tp in members:
+        member = CoreClass.of(tp)
+        _check_option_name(name, where)
+        if name in options:
+            raise SchemaError(
+                f"{where}: the option name {name!r} is used for two tuples of the "
+                f"group, with {options[name].cls.__name__} and "
+                f"{member.cls.__name__}."
+            )
+        if any(field.name == OPTION_KEY for field in member.fields()):
+            raise SchemaError(
+                f"{where}: the TypedDict {member.cls.__name__} has the key "
+                f"{OPTION_KEY!r}, but the tuple already names its option, "
+                f"{name!r}. Leave out the key."
+            )
+        options[name] = member
+    return options
 
 
 def _options(members: list[CoreType], where: str) -> dict[str, CoreClass]:
@@ -406,7 +457,9 @@ def _fields(owner: CoreClass) -> Fields:
                 "switched off is typed X | None."
             )
         config_cls = analysis.config_cls
-        nested = [*analysis.options.values(), *([config_cls] if config_cls else [])]
+        nested: dict[str | None, CoreClass] = {**analysis.options}
+        if config_cls is not None:
+            nested[None] = config_cls
         result[key] = FieldInfo(
             name=key,
             attribute=field.name,
@@ -415,8 +468,9 @@ def _fields(owner: CoreClass) -> Fields:
             owner=owner,
             options={name: option.cls for name, option in analysis.options.items()},
             config_cls=config_cls.cls if config_cls else None,
-            nested={member.cls: member for member in nested},
+            nested=nested,
             tagged=analysis.tagged,
+            as_tuple=analysis.as_tuple,
             initvar=field.initvar,
             required=field.required,
             optional=analysis.optional,
@@ -449,7 +503,7 @@ def subconfig(name: str, cls: type) -> FieldInfo:
         type=CoreType(core.schema, core.schema, core.definitions),
         owner=core,
         config_cls=cls,
-        nested={cls: core},
+        nested={None: core},
     )
 
 
@@ -494,7 +548,7 @@ def _check_option_directories(info: FieldInfo, where: str) -> None:
     configs, or, for a value, an error.
     """
     for option_name, option_cls in info.options.items():
-        for name in info.fields_of(option_cls):
+        for name in info.fields_of(option_name):
             if name in info.options:
                 raise SchemaError(
                     f"{where}: {name!r} is an option of the group, and also a "

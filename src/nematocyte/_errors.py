@@ -7,6 +7,7 @@ __all__ = [
     "GROUP_SPELLING",
     "OPTION_KEY",
     "PACKAGE_DIR",
+    "TUPLE_GROUP_SPELLING",
     "TYPEDDICT_GROUP_SPELLING",
     "ConfigError",
     "DroppedValueWarning",
@@ -21,6 +22,7 @@ GROUP_SPELLING = (
     "Discriminator(nematocyte.pick)]"
 )
 TYPEDDICT_GROUP_SPELLING = 'Annotated[A | B, Discriminator("_option_")]'
+TUPLE_GROUP_SPELLING = 'tuple[Literal["a"], A] | tuple[Literal["b"], B]'
 
 PACKAGE_DIR = str(Path(__file__).parent) + os.sep
 """A warning points at the first frame outside nematocyte: the caller's code."""

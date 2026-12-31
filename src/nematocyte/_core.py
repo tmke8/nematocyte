@@ -123,6 +123,7 @@ _VALUE_TYPES = frozenset(
 """The types that are values to nematocyte: only pydantic looks into them."""
 
 _CLASSES = frozenset({"dataclass", "typed-dict"})
+_UNIONS = frozenset({"union", "tagged-union"})
 _FUNCTIONS = frozenset({"function-after", "function-before", "function-wrap"})
 
 _TAG_KEY = "pydantic_internal_union_tag_key"
@@ -294,6 +295,38 @@ class CoreType:
         else:
             return [self]
         return [CoreType.read(choice, self.definitions) for choice in choices]
+
+    def tuple_options(self) -> list[tuple[str, CoreType]] | None:
+        """The options of a group of tuples: each a name and a `TypedDict`.
+
+        Such a type is a union whose members are all
+        ``tuple[Literal["name"], SomeTypedDict]``, or one such tuple; `None`
+        for any other type. A union in the union, from an alias, counts as
+        its members.
+        """
+        if self.kind not in _UNIONS:
+            option = self._tuple_option()
+            return None if option is None else [option]
+        options: list[tuple[str, CoreType]] = []
+        for member in self.members():
+            found = member.tuple_options()
+            if found is None:
+                return None
+            options += found
+        return options
+
+    def _tuple_option(self) -> tuple[str, CoreType] | None:
+        """The name and the `TypedDict` of ``tuple[Literal["name"], SomeTypedDict]``."""
+        if self.kind != "tuple" or self.schema.get("variadic_item_index") is not None:
+            return None
+        items = _get(self.schema, "items_schema")
+        if len(items) != 2:
+            return None
+        names = CoreType.read(items[0], self.definitions).literals()
+        if names is None or len(names) != 1 or not isinstance(names[0], str):
+            return None
+        config = CoreType.read(items[1], self.definitions)
+        return (names[0], config) if config.kind == "typed-dict" else None
 
     def aliased_typeddict_keys(self) -> set[str]:
         """The names of the keys with an alias, of every `TypedDict` in the type.
@@ -567,6 +600,9 @@ class _Probe:
         default=None, doc="doc"
     )
     made: list[int] = field(default_factory=list)
+    pairs: tuple[Literal["x"], _ProbeDict] | tuple[Literal["y"], _ProbeDict] = field(
+        default=("x", {"key": 0})
+    )
 
 
 @functools.cache
@@ -576,8 +612,9 @@ def _check_format() -> None:
     A key that pydantic renames is an error where it is required, but an
     alias, a doc, a tag or a default would only seem not to be there.
     """
-    tagged, group, aliased, made = _core_class(_Probe).fields()
+    tagged, group, aliased, made, pairs = _core_class(_Probe).fields()
     (key,) = CoreClass.of(tagged.type).fields()
+    options = pairs.type.tuple_options() or []
     found = {
         "the tag of a class": tagged.type.tag == "tag",
         "the discriminator": group.type.discriminator is len,
@@ -588,6 +625,7 @@ def _check_format() -> None:
         "the doc of a TypedDict key": key.doc == "doc",
         "a default": aliased.type.default is None and key.type.default is MISSING,
         "a default_factory": made.type.default_factory is list,
+        "the options of a union of tuples": [name for name, _ in options] == ["x", "y"],
         "None in a type": aliased.type.without_none() is not None,
     }
     if missing := [what for what, ok in found.items() if not ok]:

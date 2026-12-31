@@ -47,6 +47,11 @@ This covers:
 - **Telling a group from an ordinary union.** `str | None` has no named
   dataclass members and stays a value.
 
+There are two other spellings, for options that are TypedDicts: each
+TypedDict names itself in a key `_option_`
+([TypedDicts as options](#typeddicts-as-options)), or the name is next to the
+TypedDict in a tuple ([Tuples as options](#tuples-as-options)).
+
 The union reaches pydantic as it is written. nematocyte hands over the node
 of a group as a mapping that holds the name of the selected option under
 the key `_option_`, next to the fields, as `run_config()` returns it. `pick`
@@ -281,6 +286,7 @@ Tested with pydantic 2.14, with `Model` the alias from
 | `None` as an untagged member inside the union of `Discriminator(pick)` | Refused when the schema is built: "`Tag` not provided for choice" |
 | `Annotated[None, Tag("none")]` inside it | `pick` would have to return `"none"` for `None`, which looks like an option |
 | `None` inside a union of TypedDicts with `Discriminator("_option_")` | Accepted: pydantic takes `None` out of a union with a field discriminator |
+| `None` inside a union of tuples, which has no discriminator | The same as outside: pydantic takes `None` out of the union |
 
 With `None` outside, pydantic checks for `None` before the discriminator,
 so `pick` never sees it, and the location of an error inside the group is
@@ -289,7 +295,7 @@ the same as without `None`.
 #### Decided
 
 - **The type.** `Model | None` (or `Optional[Model]`), where `Model` is a
-  group of two or more options, of dataclasses or of TypedDicts, as an
+  group of two or more options, of dataclasses, TypedDicts or tuples, as an
   alias or inline: `Annotated[A | B, Discriminator(...)] | None`. Its
   default is `None` (off), an instance of an option (on), or there is
   none.
@@ -297,8 +303,11 @@ the same as without `None`.
   shows the spelling with `| None` outside. For TypedDicts, it is the same as
   `| None` outside: pydantic takes the `None` out of the union, and
   nematocyte, which reads pydantic's core schema, cannot tell the two apart.
-- **One option is not enough.** `Annotated[A, Tag("a")] | None`, or a
-  TypedDict with the key `_option_` and `| None`, is an error that points
+  For tuples, there is no `Discriminator`, and `None` is a member of the
+  union like any other.
+- **One option is not enough.** `Annotated[A, Tag("a")] | None`, a
+  TypedDict with the key `_option_` and `| None`, or
+  `tuple[Literal["a"], A] | None`, is an error that points
   to the optional subconfig `A | None`, which `_some_` switches on: a name
   of its own for the only class is the [rejected idea](#rejected-ideas) of
   a name for "on".
@@ -452,7 +461,8 @@ class definition.
   field.
 - A single `Annotated[X, Tag("x")]` is a group with one option. It needs no
   `Discriminator`, since there is nothing to choose; one is allowed.
-- A class can be in a group only once.
+- A class can be in a group only once, except in a group of tuples, where
+  the name is not tied to the class.
 - Every option needs a name of its own. For TypedDicts, a name that is used
   twice is an error. For dataclasses it is not noticed: pydantic keeps only
   the last member with that `Tag`, and the others are not in its core schema.
@@ -525,6 +535,103 @@ apart by that key, which type checkers use to narrow the union:
   `default_factory`; that is experimental
   ([deserializer.md](deserializer.md#experimental-a-frozendict-as-the-default-of-a-typeddict-field)).
 
+### Tuples as options
+
+A TypedDict is a good way to declare the keyword arguments of a function or
+a class. With `_option_` in it, as [above](#typeddicts-as-options), it
+cannot be passed on with `**`: type checkers complain about the extra
+argument. So an option can also be a tuple of its name and a TypedDict:
+
+```python
+class BatchNormKwargs(TypedDict):
+    eps: NotRequired[float]
+    momentum: NotRequired[float]
+
+
+class LayerNormKwargs(TypedDict):
+    eps: NotRequired[float]
+
+
+type NormType = (
+    tuple[Literal["BN"], BatchNormKwargs] | tuple[Literal["LN"], LayerNormKwargs] | None
+)
+
+
+@dataclass
+class Model:
+    norm: NormType = field(default_factory=lambda: ("LN", LayerNormKwargs()))
+```
+
+`model.norm=BN model.norm.momentum=0.2` gives `("BN", {"momentum": 0.2})`.
+The name narrows the union for type checkers, and the dict has only the
+keyword arguments:
+
+```python
+match norm:
+    case ("BN", kwargs):
+        return nn.BatchNorm1d(num_features, **kwargs)
+    case ("LN", kwargs):
+        return nn.LayerNorm(num_features, **kwargs)
+    case None:
+        return None
+```
+
+- **The rule.** A union whose members are all
+  `tuple[Literal["name"], SomeTypedDict]`, with or without `| None`, is a
+  group. A member can be an alias for such a union. If one member is
+  anything else, such as `int`, a tuple with a dataclass or a
+  `dict[str, float]` in it, or one with a `Literal` of two strings, the
+  field is a value, as any other union is.
+- **It works as any group does**: in config files, on the command line and in
+  `--help`. The fields of the option are directly under the group, without
+  a level for the tuple. `configs/model/norm/slow_bn.yaml` is
+
+  ```yaml
+  _defaults_:
+    _self_: BN
+
+  momentum: 0.01
+  ```
+
+- No `Tag` and no `Discriminator` is needed: only the tuple with the right
+  name fits, so pydantic finds it without help.
+- A single `tuple[Literal["name"], SomeTypedDict]` as the type of a field is
+  a group with one option, as for the other spellings.
+- The names follow the rules for option names, and each is used once. Two
+  options can have the same TypedDict, for example one without keys.
+- A TypedDict in the tuple with the key `_option_` is an error, since it
+  would name the option twice.
+- The default is a tuple of the name of an option and a dict, which is the
+  default instance ([Defaults](#defaults)). Anything else is an error that
+  names the field and the options.
+- The tuple is not a value: `'model.norm=[BN,{momentum:0.2}]'`, or such a
+  list among the values of a file, is an error that shows how to select the
+  option instead.
+- **In JSON, the group is a list**, `["BN", {"momentum": 0.2}]`, in what
+  `run_config()` returns and in `config.json`
+  ([api.md](api.md#the-config-of-a-run-as-plain-dicts)). There is no
+  `_option_`: the dict that is logged has the same structure as the config
+  object, and pydantic can read `config.json` without nematocyte. W&B shows
+  the list, but a filter for one option has to be
+  `model.norm CONTAINS BN`, which also finds runs where another value under
+  `model.norm` has the text "BN" in it.
+- **An error is only about the selected option.** If a value does not fit,
+  pydantic reports the errors of every tuple in the union. nematocyte leaves
+  out those of a tuple whose name does not fit.
+- **pydantic tries every tuple**, also after the name did not fit. If a
+  TypedDict holds a dataclass, its `__post_init__` can run although another
+  option is selected, if the values fit both. A `ValueError` from it has no
+  effect, but any other exception stops the validation. pydantic's
+  `FailFast` prevents this:
+  `Annotated[tuple[Literal["a"], A], FailFast()]`.
+
+#### Not decided yet
+
+`run_config()` could get an argument that gives a group of tuples as a dict,
+such as `{"_tuple_option_": "BN", "momentum": 0.2}`, for tools that filter by
+keys. The name would differ from `_option_`, so that the dict can be turned
+back into the tuple without the config classes.
+
 ## No tagging
 
 No tagging strategy is needed. In Hydra the choice of class never lives in the
@@ -540,15 +647,15 @@ Two things follow:
 - The same group can appear at several paths with different choices
   (`encoder: Model`, `decoder: Model`); the choice is keyed by path, not by
   type. Tested with both cattrs and pydantic.
-- The `_option_` key of a TypedDict option, and the `Tag` of a dataclass
-  option, are not tags in this sense. nematocyte attaches the option to the
+- The `_option_` key of a TypedDict option, the name in a tuple, and the
+  `Tag` of a dataclass option, are not tags in this sense. nematocyte attaches the option to the
   data it hands to pydantic, after composition chose it, and pydantic's
-  discriminator reads it there. It is never read from a config file.
+  union reads it there. It is never read from a config file.
 - Because the data carries no tag, a dumped config is not self-describing.
   Whatever is written out for reproducibility has to record the choices next
   to the values, e.g. in `_defaults_`, so that it can be loaded again.
-  The dict for logging records each choice under the key `_option_`
-  ([api.md](api.md)).
+  The dict for logging records each choice under the key `_option_`, or in
+  front of the fields for a group of tuples ([api.md](api.md)).
 
 How the chosen class is then handed to the validator is covered in
 [deserializer.md](deserializer.md).

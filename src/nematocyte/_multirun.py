@@ -84,7 +84,9 @@ def schema_has_key(fields: Fields, path: KeyPath) -> bool:
         return True
     if info.kind is Kind.VALUE:
         return False
-    return any(schema_has_key(info.fields_of(cls), path[1:]) for cls in info.nested)
+    return any(
+        schema_has_key(info.fields_of(option), path[1:]) for option in info.nested
+    )
 
 
 def check_params(params: dict[KeyPath, Any], config_cls: type, where: str) -> None:

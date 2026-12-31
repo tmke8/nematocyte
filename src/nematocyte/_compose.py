@@ -9,7 +9,7 @@ import warnings
 
 from pydantic import ValidationError
 
-from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
+from ._errors import PACKAGE_DIR, TUPLE_GROUP_SPELLING, ConfigError, DroppedValueWarning
 from ._files import (
     SUFFIXES,
     ConfigFile,
@@ -73,7 +73,7 @@ def _hydra_defaults_hint(file: ConfigFile, fields: Collection[str]) -> str:
 
 def _option_fields(info: FieldInfo) -> set[str]:
     """The names of the fields of all options of a group."""
-    return {name for cls in info.options.values() for name in info.fields_of(cls)}
+    return {name for option in info.options for name in info.fields_of(option)}
 
 
 def _is_file_name(name: str) -> bool:
@@ -294,7 +294,7 @@ class Composer:
         child = parent.children.get(info.name)
         if child is None and info.config_cls is not None:
             # Off: the fields are those of the class, which `_some_` switches on.
-            child = Node(info.config_cls, path, info.fields_of(info.config_cls))
+            child = Node(info.config_cls, path, info.fields_of())
         dotted = " ".join(
             f"{format_path(keys)}={format_value(inner)}"
             for keys, inner in _dotted(child, value, path)
@@ -336,11 +336,16 @@ class Composer:
         path = (*node.path, info.name)
         key = format_path(path)
         if info.kind is Kind.GROUP:
+            spelling = (
+                f"has None as a member of the union, as in {TUPLE_GROUP_SPELLING}"
+                if info.as_tuple
+                else "has None outside the union of the group, as in "
+                "Annotated[..., Discriminator(...)]"
+            )
             return (
                 f"{key!r} is a group of {node.describe()}, and cannot be null: "
-                f"its type does not allow None. An optional group has None "
-                f"outside the union of the group, as in Annotated[..., "
-                f"Discriminator(...)] | None.{self._available(path, info)}"
+                f"its type does not allow None. An optional group {spelling} "
+                f"| None.{self._available(path, info)}"
             )
         assert info.config_cls is not None
         name = info.config_cls.__name__
@@ -907,6 +912,7 @@ class Composer:
                 source,
                 f"{key!r} is {what}, so the value has to be the name of a "
                 f"config for it, not {override.value!r}."
+                f"{_tuple_hint(key, info, override.value, command_line=True)}"
                 f"{self._available(override.key, info)}",
             )
         return override.value
@@ -969,7 +975,7 @@ class Composer:
             )
         if info.kind is Kind.GROUP and name in info.options:
             # Naming an option starts the node again from the class defaults.
-            node = parent.new_child(info, info.options[name], option=name)
+            node = parent.new_child(info, name)
             node.touched = True
             parent.off.pop(info.name, None)
             return
@@ -1006,8 +1012,7 @@ class Composer:
         elif info.kind is Kind.CONFIG:
             # A chain of presets ends at the class defaults, as a chain of
             # named configs for a group ends at an option.
-            assert info.config_cls is not None
-            parent.new_child(info, info.config_cls)
+            parent.new_child(info)
             parent.off.pop(info.name, None)
         else:
             raise _error(
@@ -1266,10 +1271,37 @@ def _not_a_mapping_message(
             f"\nTo select the config called {value!r} for {path!r}, "
             f"write it under '_defaults_'."
         )
+    else:
+        hint = _tuple_hint(path, info, value, command_line=command_line)
     what = "a group" if info.kind is Kind.GROUP else "a subconfig"
     return (
         f"{path!r} is {what}, so its value has to be a mapping of its fields, "
         f"not {value!r}.{hint}"
+    )
+
+
+def _tuple_hint(path: str, info: FieldInfo, value: Any, *, command_line: bool) -> str:
+    """How to select an option that was given as it is built: `[name, {...}]`."""
+    if not info.as_tuple or not isinstance(value, list) or len(value) != 2:
+        return ""
+    name, fields = cast("list[Any]", value)
+    if not isinstance(name, str) or name not in info.options:
+        return ""
+    if not isinstance(fields, dict):
+        return ""
+    fields = cast("dict[Any, Any]", fields)
+    if command_line:
+        dotted = "".join(
+            f" {path}.{key}={format_value(item)}" for key, item in fields.items()
+        )
+        return (
+            f"\nThe option is selected by its name, and its fields are set one by "
+            f"one: {path}={name}{dotted}"
+        )
+    return (
+        f"\nThe option is selected by its name under '_defaults_', as in "
+        f"{defaults_entry(tuple(path.split('.')), name)}, and the value has only "
+        f"its fields: {info.name}: {format_value(fields)}"
     )
 
 

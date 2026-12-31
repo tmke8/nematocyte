@@ -358,9 +358,9 @@ def run_config() -> dict[str, JSONValue]:
     """Return the config of the current job, as it is saved in `config.json`.
 
     It is the resolved tree as plain dicts, lists and scalars, with the
-    option of each group under ``_option_``: what the job's
-    `.nematocyte/config.json` holds, whether or not that file has been
-    written. `from_run_config` turns it back into the config object. The
+    option of each group under ``_option_``, or as ``["name", {...}]`` for a
+    group of tuples: what the job's `.nematocyte/config.json` holds, whether
+    or not that file has been written. `from_run_config` turns it back into the config object. The
     result is a copy, which can be changed freely. Outside a run this is an
     error; `compose_with_dict` gives the same dict there, with the config
     object.
