@@ -70,27 +70,6 @@ def use_groups(config: Config) -> None:
     assert_type(config.opt.lr, float)
 
 
-# -- optional subconfigs --------------------------------------------------------
-
-
-@dataclass
-class WithOptional:
-    # Off by default, and on by default.
-    ema: Opt | None = None
-    warmup: Opt | None = field(default_factory=Opt)
-
-
-def use_optional(config: WithOptional) -> None:
-    assert_type(config.ema, Opt | None)
-    if config.ema is not None:
-        assert_type(config.ema.lr, float)
-
-
-assert_type(
-    nematocyte.compose(WithOptional, overrides=["warmup=null"]).warmup, Opt | None
-)
-
-
 # -- optional groups -------------------------------------------------------------
 
 
@@ -107,12 +86,16 @@ class WithOptionalGroups:
         | None
     ) = field(default_factory=Cnn)
 
-    # A group with one option can be optional too.
+    # A group with one option can be optional too, off or on by default.
     single: Annotated[Fcn, Tag("fcn")] | None = None
+    warmup: Annotated[Opt, Tag("some")] | None = field(default_factory=Opt)
 
 
 def use_optional_groups(config: WithOptionalGroups) -> None:
     assert_type(config.single, Fcn | None)
+    assert_type(config.warmup, Opt | None)
+    if config.warmup is not None:
+        assert_type(config.warmup.lr, float)
     assert_type(config.model, Fcn | Cnn | None)
     assert_type(config.encoder, Fcn | Cnn | None)
     if isinstance(config.model, Fcn):

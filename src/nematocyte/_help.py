@@ -113,12 +113,7 @@ class _Help:
             else:
                 assert info.config_cls is not None
                 doc = info.doc or class_doc(info.config_cls)
-                left = f"{key}:"
-                if info.optional:
-                    # An optional subconfig shows its type, and `null` if off.
-                    doc = f"[{info.type.text()}] {doc}".rstrip()
-                    left = left if child is not None else f"{key}=null"
-                self.row(left, doc, _listing("Presets:", files))
+                self.row(f"{key}:", doc, _listing("Presets:", files))
             if child is not None:
                 self.node(child, key + ".")
             self.gap()
@@ -207,11 +202,7 @@ def _cfg_node_doc(node: Node, info: FieldInfo) -> str:
         note = f"Options: {', '.join(info.options)}. Selected: {selected}."
         return f"{info.doc} {note}".strip()
     assert info.config_cls is not None
-    doc = info.doc or class_doc(info.config_cls)
-    if info.optional:
-        # An optional subconfig shows its type, as a value does.
-        doc = f"{doc} ({info.type.text()})".strip()
-    return doc
+    return info.doc or class_doc(info.config_cls)
 
 
 def _cfg_node(

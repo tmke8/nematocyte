@@ -94,8 +94,7 @@ superclass: Smiling
 - A place cannot be given twice: the parser reports a repeated key, in
   YAML and in JSON5 files.
 - Besides the name of a config, a value can be `null`, which switches off
-  an optional subconfig or group, or `_some_`, which switches on an
-  optional subconfig ([unions.md](unions.md#optional-subconfigs)).
+  an optional group ([unions.md](unions.md#optional-groups)).
 - A primary config describes the root, so `dm: cmnist` means the field `dm`
   of the root dataclass. There is no leading slash, and a primary config
   reads the same whichever directory it is in.
@@ -113,7 +112,7 @@ first, and the `_defaults_` and values of this file apply on top.
 
 | File | What `_self_` can name | Required |
 | --- | --- | --- |
-| A named config for a group | An option of the group, or another named config in the same directory | Yes, except in the directory of an option; the chain has to end at an option ([unions.md](unions.md#defaults)) |
+| A named config for a group | An option of the group, or another named config in the same directory | Yes, except in the directory of an option, or if the group has only one option; the chain has to end at an option ([unions.md](unions.md#defaults)) |
 | A preset for a plain subconfig | Another preset in the same directory | No; without it, the chain ends at the class defaults of the subconfig |
 | A primary config | Another primary config, by the name that `--config-name` takes | No |
 
@@ -160,10 +159,8 @@ below for the directory). It is an error if the option selected for
   nested further. A nested mapping without `_self_` selects only for the
   fields: `model: {norm: my_batchnorm}` keeps the option that a lower layer
   selected for `model`.
-- A nested `_self_` takes what an entry takes, `null` and `_some_`
-  included: `ema: {_self_: _some_, inner: big}` switches `ema` on and
-  selects `big` for its field `inner`. Only `_self_` at the top of
-  `_defaults_` has to name a config.
+- A nested `_self_` takes what an entry takes, `null` included. Only
+  `_self_` at the top of `_defaults_` has to name a config.
 - A key with a dot, `model.norm: my_batchnorm`, is an error that names the
   file and shows the entry in the nested form, and says that `_self_`
   selects for the field itself. The dot in a key would be a
@@ -231,10 +228,6 @@ set under it is dropped, the default instance of the field included. A
 chain of presets ends at the class defaults, as a chain of named configs
 for a group ends at an option, so `opt=p` means the same whether `opt` is a
 group or a plain subconfig.
-
-`_some_` is not a selection: it switches an optional subconfig on, and
-leaves one that is on as it is
-([unions.md](unions.md#optional-subconfigs)).
 
 With `good_run.yaml`, which sets `model.activation: selu`,
 `dm.download: false`, `opt.lr: 0.001` and `opt.weight_decay: 0.001`:
@@ -452,11 +445,10 @@ The rules:
   for a TypedDict or a value replaces anyway
   ([cli.md](cli.md#a-dict-for-a-typeddict-replaces-it)), so `_replace_` in
   it is an error, true or false, and so is `opt._replace_=true`.
-- A TypedDict replaced in this way can be a subconfig, the selected option
-  of a group of TypedDicts, or an optional subconfig that is on. A mapping
-  does not switch an optional subconfig on, with `_replace_` or without:
-  `_some_` under `_defaults_` does
-  ([unions.md](unions.md#optional-subconfigs)).
+- A TypedDict replaced in this way can be a subconfig, or the selected
+  option of a group of TypedDicts or tuples. A mapping does not switch an
+  optional group on, with `_replace_` or without: selecting an option under
+  `_defaults_` does ([unions.md](unions.md#switching-a-group-on)).
   The option of a group stays selected, and only what was set in it is
   dropped.
 - In a value, `_replace_` is allowed in any mapping, but not in the items
@@ -780,27 +772,27 @@ Python version. Reading config files does not need to be fast (see above).
   `| None`. So commenting out every line under a key never changes the
   config silently. The error names the file, the key and the class, and
   shows what may have been meant: leaving out the key; for an optional
-  subconfig or group, switching it off under `_defaults_`
-  ([unions.md](unions.md#optional-subconfigs)); for a TypedDict, making it
+  group, switching it off under `_defaults_`
+  ([unions.md](unions.md#switching-a-group-off)); for a TypedDict, making it
   empty with `{_replace_: true}`
   ([above](#_replace_-true-replaces-instead-of-merging)); for a dict, making
   it empty with `{}`. For a value whose
   type takes `None`, such as `dict[int, int] | None` or `Any`, null is
   `None`, as in Hydra.
-- In the file that switches an optional subconfig or group off under
+- In the file that switches an optional group off under
   `_defaults_`, a value for it among the values is an error that names the
   file, the key and the entry.
-- Among the values, a mapping for an optional subconfig that is off is an
-  error that names the file, the key and the class, and shows the entry
-  with `_some_` under `_defaults_`
-  ([unions.md](unions.md#optional-subconfigs)).
+- Among the values, a mapping for an optional group that is off is an error
+  that names the file, the key and the options, and shows the entry that
+  selects one under `_defaults_`
+  ([unions.md](unions.md#switching-a-group-on)).
 - A selection written among the values (`model: cnn` outside `_defaults_`)
   is an error that points to `_defaults_`.
 - A key `defaults`, as in Hydra, is an error that suggests `_defaults_`,
   unless the node has a field of that name.
 - `_defaults_` as a list, as in Hydra, is an error that shows the mapping
-  form. An entry with `null` switches off an optional subconfig or group
-  (`ema: null`, `model: null`, [unions.md](unions.md#optional-subconfigs)),
+  form. An entry with `null` switches off an optional group
+  (`model: null`, [unions.md](unions.md#switching-a-group-off)),
   which Hydra's `- model: null` does not do. For anything else, it is an
   error that says it is not needed: Hydra needs `- opt: null` only to list
   the group, so that `opt=NAME` works without `+` ([cli.md](cli.md)), and

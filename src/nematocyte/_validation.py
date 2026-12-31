@@ -17,7 +17,7 @@ from ._multirun import check_params, parse_params
 from ._options import Options, check_options
 from ._overrides import AddedConfig, Override, split_arguments
 from ._run import check_stand_in
-from ._schema import SOME, Kind, config_class
+from ._schema import Kind, config_class
 from ._settings import Settings
 from ._tree import Path as KeyPath
 from ._tree import root_fields
@@ -107,12 +107,6 @@ def _classify(composer: Composer, relative: Path) -> tuple[KeyPath, str] | None:
         candidates = [
             info.fields_of(option) for info in nested for option in info.nested
         ]
-    if path and relative.stem == SOME:
-        raise ConfigError(
-            f"{relative.as_posix()} cannot be selected: {SOME} switches an "
-            f"optional subconfig on, so it is never the name of a config. "
-            f"Rename the file."
-        )
     return (tuple(path), relative.stem) if path else None
 
 
@@ -149,11 +143,6 @@ def _selections(
     choices: list[tuple[Override, ...]] = []
     if child is not None and following in child.fields:
         choices.append(overrides)
-    if node.is_off(info) and info.kind is Kind.CONFIG:
-        # An optional subconfig that is off is switched on with its defaults;
-        # an optional group that is off, by selecting each option below.
-        key = path[:depth]
-        choices.append((*overrides, Override(key, SOME, f"{'.'.join(key)}={SOME}")))
     for option_name in info.options:
         if child is not None and option_name == child.option:
             continue

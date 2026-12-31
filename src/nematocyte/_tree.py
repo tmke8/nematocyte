@@ -9,11 +9,9 @@ from typing import Any, cast
 from ._errors import ConfigError, SchemaError
 from ._files import defaults_entry
 from ._json_form import to_json_form
-from ._overrides import format_value
 from ._schema import (
     OPTION_KEY,
     RESERVED_KEY,
-    SOME,
     FieldInfo,
     Fields,
     Kind,
@@ -30,7 +28,6 @@ __all__ = [
     "did_you_mean",
     "format_path",
     "make_root",
-    "nest",
     "next_step",
     "node_from_json_tree",
     "root_fields",
@@ -49,13 +46,6 @@ def did_you_mean(name: str, names: Sequence[str]) -> str:
     """A line that suggests the name in `names` closest to `name`, if any is close."""
     close = difflib.get_close_matches(name, names, n=1)
     return f"\nDid you mean {close[0]!r}?" if close else ""
-
-
-def nest(path: Path, value: Any) -> Any:
-    """`value` inside a dict for each key of `path`: `{a: {b: value}}` for `a.b`."""
-    for key in reversed(path):
-        value = {key: value}
-    return value
 
 
 _steps = itertools.count()
@@ -110,10 +100,10 @@ class Node:
         self.fields = fields
         self.children: dict[str, Node] = {}
         self.off: dict[str, int] = {}
-        """The optional subconfigs and groups that are switched off (null).
+        """The optional groups that are switched off (null).
 
         Each with the step when it was switched off; -1 for a default. A field
-        is off only while it has no node in `children`.
+        that is off has no node in `children`.
         """
         self.values: dict[str, Any] = {}
         """The values that were set, each as the last file or override gave it.
@@ -150,13 +140,14 @@ class Node:
         fields = info.fields_of(option)
         child = Node(cls, path, fields, default=default, option=option, expand=expand)
         self.children[info.name] = child
+        self.off.pop(info.name, None)
         return child
 
     def expand_field(self, info: FieldInfo) -> None:
         default = self.default_value(info)
         where = f"{self.class_name}.{info.name}"
         if default is None and info.optional:
-            # An optional subconfig or group that is off by default has no node.
+            # An optional group that is off by default has no node.
             self.off[info.name] = -1
             return
         if info.kind is Kind.CONFIG:
@@ -232,7 +223,7 @@ class Node:
         return f"{self.class_name} (at {where!r})"
 
     def switch_off(self, info: FieldInfo) -> None:
-        """Switch off the optional subconfig or group `info`.
+        """Switch off the optional group `info`.
 
         What was set or selected under it is gone.
         """
@@ -241,25 +232,9 @@ class Node:
         self.off[info.name] = next_step()
         self.touched = True
 
-    def switch_on(self, info: FieldInfo) -> Node:
-        """The node of the optional subconfig `info`, switched on if it was off.
-
-        A subconfig that is switched on starts from the defaults of its class.
-        """
-        assert info.kind is Kind.CONFIG
-        child = self.children.get(info.name)
-        if child is None:
-            assert info.optional
-            child = self.new_child(info)
-        self.off.pop(info.name, None)
-        child.touched = True
-        return child
-
     def is_off(self, info: FieldInfo) -> bool:
-        """Whether `info` is an optional subconfig or group that is switched off."""
-        return (
-            info.optional and info.name in self.off and info.name not in self.children
-        )
+        """Whether `info` is an optional group that is switched off."""
+        return info.name in self.off
 
     def default_value(self, info: FieldInfo) -> Any:
         """The value of a field that nothing has set, or ``MISSING``."""
@@ -399,7 +374,7 @@ def _fill_from_json_tree(
             node.set_value(info.name, value, rebuild.source)
             continue
         if value is None and info.optional:
-            # An optional subconfig or group that is off: it has no node.
+            # An optional group that is off: it has no node.
             node.off[info.name] = -1
             continue
         try:
@@ -507,16 +482,10 @@ def make_root(config_cls: type, settings_cls: type) -> Node:
     return Node(config_cls, (), root_fields(config_cls, settings_cls))
 
 
-def switched_off_message(
-    node: Node, info: FieldInfo, rest: Path = (), value: Any = MISSING
-) -> str:
-    """The error for a key under an optional subconfig or group that is off.
+def switched_off_message(node: Node, info: FieldInfo, rest: Path = ()) -> str:
+    """The error for a key under an optional group that is off.
 
-    `rest` is the path below the subconfig that was to be set, and `value`
-    the value for it, if they are known; for a TypedDict, the error then
-    shows the dict that switches it on with that value. A subconfig is
-    switched on by `_some_`, and a group by selecting an option, which the
-    error lists.
+    `rest` is the path below the group that was to be set, if it is known.
     """
     path = format_path((*node.path, info.name))
     what = (
@@ -524,46 +493,14 @@ def switched_off_message(
         if rest
         else "its fields cannot be set"
     )
-    if info.kind is Kind.GROUP:
-        first = next(iter(info.options))
-        return (
-            f"{path!r} is an optional group of {node.describe()}, and it is "
-            f"switched off (null), so {what}. Selecting an option switches "
-            f"it on: {path}={first} on the command line, or "
-            f"{defaults_entry((*node.path, info.name), first)} under "
-            f"'_defaults_' in a config file. "
-            f"Options: {', '.join(info.options)}."
-        )
-    assert info.config_cls is not None
-    name = info.config_cls.__name__
-    start = (
-        f"{path!r} is an optional subconfig of {node.describe()} "
-        f"({name} | None), and it is switched off (null), so {what}."
-    )
-    switch = (
-        f"{path}={SOME} on the command line, or "
-        f"{defaults_entry((*node.path, info.name), SOME)} under '_defaults_' "
-        f"in a config file"
-    )
-    if not is_typeddict_class(info.config_cls):
-        then = ""
-        if rest and value is not MISSING:
-            dotted = format_path((*node.path, info.name, *rest))
-            then = (
-                f" Its fields can then be set: {path}={SOME} "
-                f"{dotted}={format_value(value)}."
-            )
-        return (
-            f"{start} {SOME} switches it on, with the defaults of {name}: "
-            f"{switch}.{then} A named config for it switches it on too: "
-            f"{path}=NAME."
-        )
-    example = f"{path}={{}}"
-    if rest and value is not MISSING:
-        example = f"{path}={format_value(nest(rest, value))}"
+    first = next(iter(info.options))
     return (
-        f"{start} On the command line, a dict switches it on: {example}. "
-        f"{SOME} switches it on with nothing set: {switch}."
+        f"{path!r} is an optional group of {node.describe()}, and it is "
+        f"switched off (null), so {what}. Selecting an option switches "
+        f"it on: {path}={first} on the command line, or "
+        f"{defaults_entry((*node.path, info.name), first)} under "
+        f"'_defaults_' in a config file. "
+        f"Options: {', '.join(info.options)}."
     )
 
 

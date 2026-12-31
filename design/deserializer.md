@@ -467,6 +467,12 @@ write. A name that is reserved only at the root may go without.
   field. A TypedDict option declares its option in its `_option_` key, and
   that key is not a field ([TypedDicts as options](unions.md#typeddicts-as-options)).
 - `defaults`, Hydra's name for the key, is not reserved.
+- For the name of an option, every name that starts and ends with an
+  underscore is reserved, and not only those in the table. A name with a
+  special meaning can then be added later, next to the names of options,
+  without a clash with one in a program. For a field, only the names in the
+  table are reserved, since the keys of a TypedDict can be those of an API
+  that the program does not control.
 
 ### TypedDict configs
 
@@ -506,9 +512,10 @@ class Opt(TypedDict):
   default.
 - `NotRequired` is only for values. A subconfig or a group cannot be
   `NotRequired`: leaving a whole subconfig out of the dict is not
-  supported. A subconfig or a group that can be switched off is typed
-  `X | None` instead, and is `None` when it is off
-  ([unions.md](unions.md#optional-subconfigs)).
+  supported. A group that can be switched off is typed `X | None` instead,
+  and is `None` when it is off. For a subconfig, that is a group with one
+  option, `Annotated[X, Tag("some")] | None`
+  ([unions.md](unions.md#optional-groups)).
 - pydantic reads `Required`, `NotRequired` and `ReadOnly`. `ReadOnly` has no
   effect: pydantic warns that it does not enforce it, and nematocyte
   silences that warning.

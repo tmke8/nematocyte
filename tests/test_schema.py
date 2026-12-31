@@ -314,8 +314,8 @@ class _WithGroup:
 
 
 @dataclass
-class _WithOptionalSubconfig:
-    b: A | None = None
+class _WithOptionalGroup:
+    b: Annotated[A, Tag("some")] | None = None
 
 
 @dataclass
@@ -340,9 +340,9 @@ class _GroupInner:
 
 
 @dataclass
-class _OptionalSubconfigInner:
+class _OptionalGroupInner:
     model: Annotated[
-        Annotated[_WithOptionalSubconfig, Tag("a")] | Annotated[B, Tag("b")],
+        Annotated[_WithOptionalGroup, Tag("a")] | Annotated[B, Tag("b")],
         Discriminator(nematocyte.pick),
     ]
 
@@ -360,7 +360,7 @@ class _ValueInner:
     [
         (_SubconfigInner, _WithSubconfig),
         (_GroupInner, _WithGroup),
-        (_OptionalSubconfigInner, _WithOptionalSubconfig),
+        (_OptionalGroupInner, _WithOptionalGroup),
         (_ValueInner, _WithValue),
     ],
 )

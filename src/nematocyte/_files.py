@@ -42,7 +42,7 @@ class ConfigFile:
     """What `_self_` names under `_defaults_`: the config that the file extends."""
     defaults: dict[tuple[str, ...], str | None]
     """The other entries of `_defaults_`, by their path below the node of the
-    file. `None` switches off an optional subconfig or group."""
+    file. `None` switches off an optional group."""
     values: dict[str, Any]
     doc: str = ""
     """What the file says about itself, in its `_doc_`; empty if nothing."""
@@ -173,15 +173,14 @@ def _key_message(key: Any, prefix: tuple[str, ...], name: Any, label: str) -> st
     )
 
 
-def defaults_entry(path: tuple[str, ...], name: str | None) -> str:
+def defaults_entry(path: tuple[str, ...], name: str) -> str:
     """The entry under `_defaults_` for `name` at `path`, on one line.
 
-    `ema: null` for `ema`, and `outer: {ema: null}` for `outer.ema`.
+    `model: cnn` for `model`, and `outer: {model: cnn}` for `outer.model`.
     """
-    text = "null" if name is None else name
     for key in reversed(path[1:]):
-        text = f"{{{key}: {text}}}"
-    return f"{path[0]}: {text}"
+        name = f"{{{key}: {name}}}"
+    return f"{path[0]}: {name}"
 
 
 def defaults_block(path: tuple[str, ...], name: str | None) -> str:

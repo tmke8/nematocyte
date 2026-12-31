@@ -220,9 +220,6 @@ def test_optional_group_with_one_option(
     # Without a default, one of the two has to be selected.
     with pytest.raises(ConfigError, match=f"(?s)group=null.*Options: {name}"):
         nematocyte.compose(cls)
-    # `_some_` is for a subconfig, whose class has no name.
-    with pytest.raises(ConfigError, match=f"group={name} on the command line"):
-        nematocyte.compose(cls, overrides=["group=_some_"])
     # An error in a value names the key.
     with pytest.raises(ConfigError, match=rf"group\.{key}: Input should"):
         nematocyte.compose(cls, overrides=[f"group={name}", f"group.{key}=x"])
@@ -510,20 +507,6 @@ def test_dict_for_a_group_of_dataclasses_that_is_off_is_an_error() -> None:
 
 def test_null_and_a_dict_are_the_same_key() -> None:
     assert compose(overrides=("norm={eps:2}", "norm=null")).norm is None
-
-
-def test_some_does_not_switch_on_a_group(tmp_path: Path) -> None:
-    # `_some_` is for an optional subconfig, whose class has no name.
-    config_dir = configs(tmp_path, {"c.yaml": "_defaults_:\n  model: _some_\n"})
-    messages = [error_of("model=_some_")]
-    with pytest.raises(ConfigError) as excinfo:
-        compose(config_dir, config_name="c")
-    messages.append(str(excinfo.value))
-    for message in messages:
-        assert "'model' is a group of Config" in message
-        assert "selected by its name" in message
-        assert "model=fcn" in message
-    assert "c.yaml" in messages[1]
 
 
 def test_mapping_in_a_file_does_not_switch_on_a_group(tmp_path: Path) -> None:
