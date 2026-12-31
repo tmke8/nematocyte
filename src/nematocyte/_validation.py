@@ -104,7 +104,9 @@ def _classify(composer: Composer, relative: Path) -> tuple[KeyPath, str] | None:
             )
         path.append(part)
         options = {name for info in nested for name in info.options}
-        candidates = [info.fields_of(cls) for info in nested for cls in info.nested]
+        candidates = [
+            info.fields_of(option) for info in nested for option in info.nested
+        ]
     if path and relative.stem == SOME:
         raise ConfigError(
             f"{relative.as_posix()} cannot be selected: {SOME} switches an "
@@ -152,10 +154,10 @@ def _selections(
         # an optional group that is off, by selecting each option below.
         key = path[:depth]
         choices.append((*overrides, Override(key, SOME, f"{'.'.join(key)}={SOME}")))
-    for option_name, option_cls in info.options.items():
-        if child is not None and option_cls is child.cls:
+    for option_name in info.options:
+        if child is not None and option_name == child.option:
             continue
-        found = info.fields_of(option_cls).get(following)
+        found = info.fields_of(option_name).get(following)
         if found is not None and found.kind is not Kind.VALUE:
             key = path[:depth]
             selection = Override(key, option_name, f"{'.'.join(key)}={option_name}")

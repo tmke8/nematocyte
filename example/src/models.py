@@ -1,10 +1,8 @@
 """Neural network models definitions."""
 
 from dataclasses import dataclass, field
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
-import nematocyte
-from pydantic import Discriminator, Tag
 from torch import nn
 
 type Activation = Literal["relu", "gelu", "selu", "silu"]
@@ -22,52 +20,38 @@ def _get_activation(activation: Activation) -> nn.Module:
             return nn.SiLU()
 
 
-type NormType = Annotated[
-    Annotated[BatchNorm, Tag("BN")]
-    | Annotated[LayerNorm, Tag("LN")]
-    | Annotated[NoNorm, Tag("none")],
-    Discriminator(nematocyte.pick),
-]
-
-
+# A config can also contain TypedDicts. A key that is `NotRequired` and not set in the
+# config is left out of the dict, so PyTorch's own default applies.
 class BatchNormKwargs(TypedDict):
+    """Batch normalization."""
+
     eps: NotRequired[float]
     momentum: NotRequired[float]
 
 
-@dataclass(frozen=True)
-class BatchNorm:
-    """Batch normalization."""
-
-    # A config can also contain TypedDicts. A key that is `NotRequired` and not set in
-    # the config is left out of the dict, so PyTorch's own default applies.
-    kwargs: BatchNormKwargs = field(default_factory=BatchNormKwargs)
-
-
 class LayerNormKwargs(TypedDict):
+    """Layer normalization."""
+
     eps: NotRequired[float]
     elementwise_affine: NotRequired[bool]
 
 
-@dataclass(frozen=True)
-class LayerNorm:
-    """Layer normalization."""
-
-    kwargs: LayerNormKwargs = field(default_factory=LayerNormKwargs)
-
-
-@dataclass(frozen=True)
-class NoNorm:
-    """No normalization layer."""
+# A union of tuples, each with a name and a TypedDict, is a config group: the name is that
+# of the option, and the keys of the TypedDict are its config keys, as in
+# `model.norm=BN model.norm.momentum=0.01`. With `None` in the union, `model.norm=null`
+# selects no normalization.
+type NormType = (
+    tuple[Literal["BN"], BatchNormKwargs] | tuple[Literal["LN"], LayerNormKwargs] | None
+)
 
 
 def _get_norm(norm: NormType, num_features: int) -> nn.Module | None:
     match norm:
-        case BatchNorm(kwargs):
+        case ("BN", kwargs):
             return nn.BatchNorm1d(num_features, **kwargs)
-        case LayerNorm(kwargs):
+        case ("LN", kwargs):
             return nn.LayerNorm(num_features, **kwargs)
-        case _:
+        case None:
             return None
 
 
@@ -81,7 +65,10 @@ class FcnFactory:
         doc="Width of the hidden layers. If not set, the input dimension is used.",
     )
     activation: Activation = field(default="gelu", doc="Activation function.")
-    norm: NormType = field(default_factory=LayerNorm, doc="Normalization layer to use.")
+    norm: NormType = field(
+        default_factory=lambda: ("LN", LayerNormKwargs()),
+        doc="Normalization layer to use.",
+    )
     dropout_prob: float = field(
         default=0.0, doc="Dropout probability. No dropout is applied if this is 0."
     )

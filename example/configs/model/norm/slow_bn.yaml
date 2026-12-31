@@ -3,6 +3,5 @@ _doc_: Batch normalization with a momentum of 0.01.
 _defaults_:
   _self_: BN
 
-kwargs:
-  # Keys that are not set here are left out, so PyTorch's own defaults apply.
-  momentum: 0.01
+# Keys that are not set here are left out, so PyTorch's own defaults apply.
+momentum: 0.01

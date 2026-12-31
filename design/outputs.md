@@ -229,7 +229,7 @@ When the directory of a job is created, three files are written into
 
 | File | Content |
 | --- | --- |
-| `config.json` | The resolved config of the job, as `nematocyte.run_config()` returns it, with `_option_` for the groups ([api.md](api.md#the-config-of-a-run-as-plain-dicts)) |
+| `config.json` | The resolved config of the job, as `nematocyte.run_config()` returns it, with the option of each group, under `_option_` or in a list ([api.md](api.md#the-config-of-a-run-as-plain-dicts)) |
 | `overrides.json` | The arguments of the job: the added configs (`+NAME`) in their order, then the overrides, including its values of the sweep. `nematocyte.overrides()` returns them without those of the run settings, `run.*` ([api.md](api.md#the-overrides-of-the-current-job)) |
 | `job.json` | What else the job needs, which is not in the config: `{"dir": "/…/outputs/2026-11-16/16-49-10/3", "num": 3, "log_level": 20, "entry": "__main__:main"}`. That is the `nematocyte.Job` that the check of the entry point got ([api.md](api.md#a-check-of-the-whole-config-and-its-job)), with the directory as a string, and the module and name of the decorated function. The level is that of `logging`, `20` for `info` |
 
@@ -243,7 +243,7 @@ without a decorated function.
 
 The files are JSON, not YAML as in Hydra. The saved config is a record of
 what ran, not a config file: it cannot be passed back as a primary config,
-since the choices are in `_option_` keys and not in `_defaults_`
+since the choices are next to the values and not in `_defaults_`
 ([unions.md](unions.md)). `nematocyte.from_run_config(Config, data)` builds
 the object that the function of the job received from it, with every choice
 ([api.md](api.md#reading-the-config-of-a-run-back)). If a flag to run a job

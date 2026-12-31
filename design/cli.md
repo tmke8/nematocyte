@@ -315,8 +315,8 @@ set under it. To change one key and keep the others, use a dotted key:
   switches it on with nothing set, as `wandb=_some_` does
   ([unions.md](unions.md#optional-subconfigs)). A mapping in a file does
   not switch it on: it is merged, and does not say the whole node.
-- For a group of TypedDicts, the dict replaces what is set in the option
-  that is selected, and the option stays selected:
+- For a group of TypedDicts or of tuples, the dict replaces what is set in the
+  option that is selected, and the option stays selected:
   `optimizer={beta1:0.5}` gives `{_option_: adam, beta1: 0.5}` if `adam` was
   selected. It is the same key as `optimizer=sgd`, so it cannot select an
   option; that is `optimizer=sgd optimizer.momentum=0.5`. If no option is

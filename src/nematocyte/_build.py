@@ -79,8 +79,8 @@ def _locate(node: Node, loc: Location) -> tuple[Node, FieldInfo | None, Location
     """The node and the field that an error of pydantic is about.
 
     The rest of the location is inside the value of the field; with no
-    field, it is inside the node. The option of a group, which pydantic
-    puts into the location if the union has a `Discriminator`, is skipped.
+    field, it is inside the node. What pydantic puts into the location for
+    the option of a group is skipped.
     """
     current = node
     index = 0
@@ -92,9 +92,68 @@ def _locate(node: Node, loc: Location) -> tuple[Node, FieldInfo | None, Location
         child = current.children.get(info.name)
         if info.kind is Kind.VALUE or child is None:
             return current, info, loc[index + 1 :]
-        index += 2 if info.tagged else 1
+        index = _after_group(info, loc, index)
         current = child
     return current, None, ()
+
+
+def _after_group(info: FieldInfo, loc: Location, index: int) -> int:
+    """The index in `loc` of what is inside the subconfig or group `info`.
+
+    `index` is that of the name of the field. After it, pydantic puts the
+    option if the union has a `Discriminator`. For a group of tuples, it puts
+    a description of the tuple that it tried, one for each union around it,
+    and then the index in the tuple: 0 for the name, and 1 for the fields.
+    """
+    if not info.as_tuple:
+        return index + (2 if info.tagged else 1)
+    index += 1
+    while index < len(loc) and isinstance(loc[index], str):
+        index += 1
+    return index + 1
+
+
+def _tuples_on_the_way(node: Node, loc: Location) -> Iterator[Location]:
+    """The locations inside the tuples of groups that an error is in.
+
+    Each goes up to the index in the tuple.
+    """
+    index = 0
+    while index < len(loc):
+        key = loc[index]
+        info = node.fields.get(key) if isinstance(key, str) else None
+        child = node.children.get(info.name) if info is not None else None
+        if info is None or child is None:
+            return
+        index = _after_group(info, loc, index)
+        if info.as_tuple and index <= len(loc):
+            yield loc[:index]
+        node = child
+
+
+def _of_the_selected_options(
+    node: Node, errors: list[ErrorDetails]
+) -> list[ErrorDetails]:
+    """The errors without those for the options that are not selected.
+
+    If the selected option of a group of tuples has an error, pydantic reports
+    the errors of every other option too. Those do not fit the name of the
+    option, which is an error at the index 0 of the tuple.
+    """
+    others = {
+        location[:-1]
+        for error in errors
+        for location in _tuples_on_the_way(node, error["loc"])
+        if location == error["loc"] and location[-1] == 0
+    }
+    return [
+        error
+        for error in errors
+        if not any(
+            location[:-1] in others
+            for location in _tuples_on_the_way(node, error["loc"])
+        )
+    ]
 
 
 def _path_inside(node: Node, info: FieldInfo, inside: Location) -> str:
@@ -209,7 +268,7 @@ def _translate(node: Node, exc: ValidationError) -> tuple[list[str], set[_FieldK
     """pydantic's errors, as nematocyte reports them, and the values they are about."""
     by_field: dict[_FieldKey, tuple[Node, FieldInfo, list[ErrorDetails]]] = {}
     messages: list[str | _FieldKey] = []
-    for error in exc.errors():
+    for error in _of_the_selected_options(node, exc.errors()):
         found, info, rest = _locate(node, error["loc"])
         if info is None:
             messages.append(_node_error(found, rest, error))
@@ -363,8 +422,8 @@ def build_with_json(node: Node, *, skip: str | None = None) -> tuple[object, str
     """
     adapter = class_adapter(node.cls)
     # The node of a group names its option under `_option_`, from which
-    # `nematocyte.pick` reads it. A value or a subconfig that is missing is
-    # left out, and pydantic reports it.
+    # `nematocyte.pick` reads it, or in the first item of a tuple. A value or
+    # a subconfig that is missing is left out, and pydantic reports it.
     data = node.to_json_tree()
     if skip is not None:
         data.pop(skip, None)

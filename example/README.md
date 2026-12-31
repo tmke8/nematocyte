@@ -54,76 +54,72 @@ It should look like this:
 ```
 Main configuration class for the code base.
 
-dm=cmnist                              The dataset to train on.
-                                         celeba   Data-module for the CelebA dataset.
-                                       * cmnist   Data-module for the ColoredMNIST dataset.
-                                       From files:
-                                         celeba/male_blond           CelebA, with blond hair as the target and male as the subgroup.
-                                         celeba_male_smiling         CelebA, with smiling as the target and male as the subgroup.
-                                         celeba_male_smiling_small   celeba_male_smiling at a resolution of 64 pixels.
-                                         cmnist/with_map
-dm.root=/srv/galene0/shared/data       [path] Directory in which the datasets are
-                                       stored.
-dm.default_res=28                      [int] Resolution of the images.
-dm.label_map=null                      [frozendict[int, int] | null] Mapping from the
-                                       original labels to new labels.
-dm.colors=null                         [list[int] | null] Indices of the colors to use.
-dm.num_colors=10                       [int] Number of colors.
-dm.val_prop=0.2                        [float] Proportion of the data that is used for
-                                       validation.
+dm=cmnist                            The dataset to train on.
+                                       celeba   Data-module for the CelebA dataset.
+                                     * cmnist   Data-module for the ColoredMNIST dataset.
+                                     From files:
+                                       celeba/male_blond           CelebA, with blond hair as the target and male as the subgroup.
+                                       celeba_male_smiling         CelebA, with smiling as the target and male as the subgroup.
+                                       celeba_male_smiling_small   celeba_male_smiling at a resolution of 64 pixels.
+                                       cmnist/with_map
+dm.root=/srv/galene0/shared/data     [path] Directory in which the datasets are stored.
+dm.default_res=28                    [int] Resolution of the images.
+dm.label_map=null                    [frozendict[int, int] | null] Mapping from the
+                                     original labels to new labels.
+dm.colors=null                       [list[int] | null] Indices of the colors to use.
+dm.num_colors=10                     [int] Number of colors.
+dm.val_prop=0.2                      [float] Proportion of the data that is used for
+                                     validation.
 
-model=fcn                              The model architecture.
-                                       * fcn      Factory for fully-connected neural networks.
-                                         cnn      Factory for a very simple CNN.
-                                       From files:
-                                         single_linear_layer   A single linear layer: fcn without hidden layers.
-model.num_hidden=1                     [int] Number of hidden layers.
-model.hidden_dim=null                  [int | null] Width of the hidden layers. If not
-                                       set, the input dimension is used.
-model.activation=gelu                  [relu|gelu|selu|silu] Activation function.
+model=fcn                            The model architecture.
+                                     * fcn      Factory for fully-connected neural networks.
+                                       cnn      Factory for a very simple CNN.
+                                     From files:
+                                       single_linear_layer   A single linear layer: fcn without hidden layers.
+model.num_hidden=1                   [int] Number of hidden layers.
+model.hidden_dim=null                [int | null] Width of the hidden layers. If not
+                                     set, the input dimension is used.
+model.activation=gelu                [relu|gelu|selu|silu] Activation function.
 
-model.norm=LN                          Normalization layer to use.
-                                         BN       Batch normalization.
-                                       * LN       Layer normalization.
-                                         none     No normalization layer.
-                                       From files:
-                                         slow_bn   Batch normalization with a momentum of 0.01.
+model.norm=LN                        Normalization layer to use.
+                                       BN       Batch normalization.
+                                     * LN       Layer normalization.
+                                     From files:
+                                       slow_bn   Batch normalization with a momentum of 0.01.
+model.norm.eps=                      [float] (not set)
+model.norm.elementwise_affine=       [bool] (not set)
 
-model.norm.kwargs:
-model.norm.kwargs.eps=                 [float] (not set)
-model.norm.kwargs.elementwise_affine=  [bool] (not set)
+model.dropout_prob=0.0               [float] Dropout probability. No dropout is applied
+                                     if this is 0.
+model.final_bias=true                [bool] Whether the final linear layer has a bias.
+model.input_norm=false               [bool] Whether to also apply the normalization
+                                     layer to the input.
 
-model.dropout_prob=0.0                 [float] Dropout probability. No dropout is
-                                       applied if this is 0.
-model.final_bias=true                  [bool] Whether the final linear layer has a bias.
-model.input_norm=false                 [bool] Whether to also apply the normalization
-                                       layer to the input.
+opt:                                 Config class for the optimisation.
+                                     Presets:
+                                       strong_weight_decay   weight_decay_adamw with a weight decay of 0.1.
+                                       weight_decay_adamw    AdamW with a weight decay of 0.01.
+opt.lr=5e-05                         [float] Learning rate.
+opt.weight_decay=0.0                 [float] Weight decay.
+opt.optimizer_cls=torch.optim.AdamW  [is-subclass] Import path of the optimizer class.
+opt.optimizer_kwargs=null            [frozendict[str, any] | null] Further keyword
+                                     arguments for the optimizer.
 
-opt:                                   Config class for the optimisation.
-                                       Presets:
-                                         strong_weight_decay   weight_decay_adamw with a weight decay of 0.1.
-                                         weight_decay_adamw    AdamW with a weight decay of 0.01.
-opt.lr=5e-05                           [float] Learning rate.
-opt.weight_decay=0.0                   [float] Weight decay.
-opt.optimizer_cls=torch.optim.AdamW    [is-subclass] Import path of the optimizer class.
-opt.optimizer_kwargs=null              [frozendict[str, any] | null] Further keyword
-                                       arguments for the optimizer.
+wandb:                               Dictionary of the parameters for `wandb.init()`.
+wandb.name=                          [str | null] (not set)
+wandb.dir=./local_logging            [str]
+wandb.id=                            [str | null] (not set)
+wandb.project=nematocyte-example     [str]
+wandb.group=                         [str | null] (not set)
+wandb.entity=example-org             [str]
+wandb.tags=                          [list[str] | null] (not set)
+wandb.job_type=                      [str | null] (not set)
+wandb.mode=disabled                  [online|offline|disabled]
+wandb.resume=                        [bool | allow|never|must|auto | null] (not set)
 
-wandb:                                 Dictionary of the parameters for `wandb.init()`.
-wandb.name=                            [str | null] (not set)
-wandb.dir=./local_logging              [str]
-wandb.id=                              [str | null] (not set)
-wandb.project=nematocyte-example       [str]
-wandb.group=                           [str | null] (not set)
-wandb.entity=example-org               [str]
-wandb.tags=                            [list[str] | null] (not set)
-wandb.job_type=                        [str | null] (not set)
-wandb.mode=disabled                    [online|offline|disabled]
-wandb.resume=                          [bool | allow|never|must|auto | null] (not set)
-
-seed=42                                [int] Random seed.
-gpu=-1                                 [int] Index of the GPU to use. Set to -1 to use
-                                       the CPU.
+seed=42                              [int] Random seed.
+gpu=-1                               [int] Index of the GPU to use. Set to -1 to use the
+                                     CPU.
 
 Primary configs, for --config-name NAME or +NAME:
   experiments/cmnist_cnn       A CNN on ColoredMNIST, with AdamW.
@@ -155,8 +151,8 @@ run.output_dir='outputs/${now:%Y-%m-%d}/${now:%H-%M-%S}'
 run.job_subdir='${nematocyte:job.num}'  [str] Name of the directory of each job, inside
                                         output_dir. It cannot contain '/' or start with
                                         '.'.
-run.log=info                            [debug|info|warn] Level of log messages, for
-                                        the option 'logging' of the program and
+run.log=info                            [debug|info|warn] Level of log messages, for the
+                                        option 'logging' of the program and
                                         nematocyte.job()['log_level'].
 
 Flags:
@@ -619,6 +615,16 @@ class Config:
 ```
 
 The default says which option is used if nothing is selected.
+
+If the options are only keyword arguments for a class or a function, the group can instead be a union of tuples, each with the name of the option and a `TypedDict`. In `src/models.py`, the normalization layer is such a group:
+
+```python
+type NormType = (
+    tuple[Literal["BN"], BatchNormKwargs] | tuple[Literal["LN"], LayerNormKwargs] | None
+)
+```
+
+It is used like any other group: `model.norm=BN model.norm.momentum=0.2` on the command line, and `configs/model/norm/slow_bn.yaml` is a config file for it. The config object then holds the tuple `("BN", {"momentum": 0.2})`, whose dictionary can be passed on as it is, as in `nn.BatchNorm1d(num_features, **kwargs)`. The `None` in the union allows `model.norm=null`, for no normalization layer.
 
 ### Describing config values
 To tell the users of your program what a config value is for, give the field a `doc`:

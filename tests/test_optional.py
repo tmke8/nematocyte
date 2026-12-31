@@ -133,15 +133,6 @@ def compose_td(
     return nematocyte.compose(TdConfig, config_dir, overrides=overrides)
 
 
-def test_none_next_to_a_group_with_one_option_is_an_error() -> None:
-    @dataclass
-    class C:
-        data: Annotated[A, Tag("a")] | None = None
-
-    with pytest.raises(SchemaError, match=r"C\.data.*one option.*A \| None"):
-        class_fields(C)
-
-
 def test_not_required_subconfig_points_to_x_or_none() -> None:
     class Td(TypedDict):
         ema: NotRequired[EmaCfg]

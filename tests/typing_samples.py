@@ -107,8 +107,12 @@ class WithOptionalGroups:
         | None
     ) = field(default_factory=Cnn)
 
+    # A group with one option can be optional too.
+    single: Annotated[Fcn, Tag("fcn")] | None = None
+
 
 def use_optional_groups(config: WithOptionalGroups) -> None:
+    assert_type(config.single, Fcn | None)
     assert_type(config.model, Fcn | Cnn | None)
     assert_type(config.encoder, Fcn | Cnn | None)
     if isinstance(config.model, Fcn):
@@ -431,6 +435,68 @@ if sys.version_info >= (3, 15):
 
 
 assert_type(typed_main, nematocyte.EntryPoint)
+
+
+# -- groups of tuples --------------------------------------------------------------
+
+
+# The name of the option is next to the TypedDict, so the TypedDict has only the
+# keyword arguments of what it is for.
+class BatchNormKwargs(TypedDict):
+    eps: NotRequired[float]
+    momentum: NotRequired[float]
+
+
+class LayerNormKwargs(TypedDict):
+    eps: NotRequired[float]
+    elementwise_affine: NotRequired[bool]
+
+
+type NormType = (
+    tuple[Literal["BN"], BatchNormKwargs] | tuple[Literal["LN"], LayerNormKwargs] | None
+)
+
+
+@dataclass(kw_only=True)
+class WithTuples:
+    norm: NormType = field(default_factory=lambda: ("LN", LayerNormKwargs(eps=0.1)))
+    # Without `None`, and without a default.
+    required: (
+        tuple[Literal["BN"], BatchNormKwargs] | tuple[Literal["LN"], LayerNormKwargs]
+    )
+
+
+def batch_norm(*, eps: float = 1e-5, momentum: float = 0.1) -> None:
+    del eps, momentum
+
+
+def layer_norm(*, eps: float = 1e-5, elementwise_affine: bool = True) -> None:
+    del eps, elementwise_affine
+
+
+def use_tuples(config: WithTuples) -> None:
+    # The name narrows the union, and the dict can be passed on with `**`.
+    match config.norm:
+        case ("BN", kwargs):
+            assert_type(kwargs, BatchNormKwargs)
+            batch_norm(**kwargs)
+        case ("LN", kwargs):
+            assert_type(kwargs, LayerNormKwargs)
+            layer_norm(**kwargs)
+        case None:
+            pass
+
+
+assert_type(
+    nematocyte.compose(WithTuples, overrides=["norm=BN"]).norm,
+    tuple[Literal["BN"], BatchNormKwargs]
+    | tuple[Literal["LN"], LayerNormKwargs]
+    | None,
+)
+assert_type(
+    nematocyte.from_run_config(WithTuples, {"norm": ["BN", {"momentum": 0.2}]}),
+    WithTuples,
+)
 
 
 def takes_a_typed_config(config: TypedConfig) -> None:

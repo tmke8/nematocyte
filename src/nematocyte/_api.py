@@ -136,8 +136,8 @@ def compose_with_dict[C](
 
     The dict is what `nematocyte.run_config()` would return in a run with
     the same config: the resolved tree that the object was built from, with
-    the option of each group under ``_option_`` and the values of `InitVar`
-    fields, as JSON values. The object and the dict come from one
+    the option of each group under ``_option_``, or in front of the fields for
+    a group of tuples, and the values of `InitVar` fields, as JSON values. The object and the dict come from one
     composition, so a `${now:...}` has the same value in both.
 
     The arguments are those of `compose`.
@@ -177,8 +177,9 @@ def from_run_config[C](config_cls: TypeForm[C], data: Mapping[str, JSONValue]) -
 
     It reads what `config.json` holds, the resolved tree of the run.
 
-    The mapping of a group names its option under the key ``_option_``. A
-    key that is left out takes the default in the class. Every value is checked as a value from a
+    The mapping of a group names its option under the key ``_option_``, and a
+    group of tuples is a list, ``["name", {...}]``. A key that is left out
+    takes the default in the class. Every value is checked as a value from a
     config file is, but no interpolation is resolved and no config file is
     read.
 

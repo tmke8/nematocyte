@@ -84,7 +84,9 @@ consequences:
    pydantic as a mapping with the option that composition chose under the
    key `_option_`, next to the fields. `pick` returns that option, and
    pydantic builds the member with that `Tag`; the member ignores the key
-   ([Unknown keys](#unknown-keys)).
+   ([Unknown keys](#unknown-keys)). For a group of tuples, the node is a
+   list of the option and the mapping, as the type says
+   ([unions.md](unions.md#tuples-as-options)).
 2. **Per-type behaviour cannot be changed globally**, e.g. accepting enum
    members by name as Hydra does, or converting a string to `torch.device`.
    A type that pydantic cannot read is an error in the schema; a value made
@@ -95,11 +97,13 @@ With that, the whole tree goes to pydantic in one call:
 
 ```text
 build(cls, node):
-    data = node in JSON form, each node of a group with its option in `_option_`
+    data = node in JSON form, each node of a group with its option in `_option_`,
+           or in a list with its option for a group of tuples
     instance = TypeAdapter(cls).validate_json(json.dumps(data), strict=True)
         # checks every value and runs every constructor and __post_init__
     on errors: map each location back to its node and field, skipping the
-               tag of a group, and report it with where the value was set
+               tag of a group and the errors of tuples that are not selected,
+               and report it with where the value was set
     check the defaults that nothing set, each against its field alone
 ```
 
@@ -288,7 +292,8 @@ disagree about what a field is, and features of pydantic such as
   pydantic can therefore break nematocyte, but with an error, and not with a
   wrong config.
 - **What is optional is checked too.** A doc, an alias, a `Tag` or a default
-  that pydantic keeps in another place would only seem not to be there.
+  that pydantic keeps in another place would only seem not to be there, and
+  a group of tuples would seem to be a value.
   So the first time that a class is read, nematocyte reads a small class of
   its own whose fields are known, and it is an error if anything is missing.
 - **A program can turn off both checks**, with
@@ -432,7 +437,8 @@ the rejection of the string `"1e-3"` does not matter in a config file.
   `"allow"`: it receives its option under `_option_`, which it has to
   ignore. That is an error in the schema, which names the group and the
   class. A TypedDict option declares `_option_` as a key, and is not
-  affected.
+  affected. Neither is a TypedDict in a group of tuples, which does not
+  receive the key.
 
 Before the switch to JSON, the call passed `extra="forbid"`, which forbade
 unknown keys inside values as well. Every class ignoring the key
@@ -478,8 +484,8 @@ class Opt(TypedDict):
 - A TypedDict can be used wherever a dataclass can: as the root, as a plain
   subconfig, or as an option of a group. Dataclasses and TypedDicts can be
   mixed in one tree, but not within a group. An option of a group names
-  itself in a key `_option_`, not with a `Tag`; see
-  [unions.md](unions.md#typeddicts-as-options).
+  itself in a key `_option_`, not with a `Tag`, or is named next to it in a
+  tuple; see [unions.md](unions.md#typeddicts-as-options).
 - `typing.TypedDict` and `typing_extensions.TypedDict` are both accepted;
   the second is a class of its own, which `typing.is_typeddict` does not
   recognise, and is needed for features such as `closed=True`.
