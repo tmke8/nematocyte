@@ -6,7 +6,14 @@ import json
 from pathlib import Path
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
-from pydantic import AfterValidator, ConfigDict, Field, TypeAdapter, with_config
+from pydantic import (
+    AfterValidator,
+    ConfigDict,
+    FailFast,
+    Field,
+    TypeAdapter,
+    with_config,
+)
 import pytest
 
 import nematocyte
@@ -318,6 +325,34 @@ def test_a_class_in_another_option_does_not_matter() -> None:
     message = config_error(cls, "norm=b", "norm.sub={x:y}")
     assert "norm.sub.x: " in message
     assert "not the selected option" not in message
+
+
+@dataclass
+class Unsupported:
+    def __post_init__(self) -> None:
+        raise RuntimeError("Not supported on this machine.")
+
+
+class WithUnsupported(TypedDict):
+    sub: Unsupported
+
+
+def test_fail_fast_does_not_build_the_classes_in_another_option() -> None:
+    first = tuple[Literal["a"], WithUnsupported]
+    second = tuple[Literal["b"], WithDict]
+    overrides = ["norm=b", "norm.sub={}"]
+    # Only a `ValueError` or an `AssertionError` counts as "does not fit".
+    message = config_error(with_field(first | second), *overrides)
+    assert "RuntimeError: Not supported" in message
+
+    cls = with_field(Annotated[first, FailFast()] | Annotated[second, FailFast()])
+    info = class_fields(cls)["norm"]
+    assert info.kind is Kind.GROUP
+    assert list(info.options) == ["a", "b"]
+    config: Any = compose(cls, overrides=overrides)
+    assert config.norm == ("b", {"sub": {}})
+    # The class is still built for its own option.
+    assert "RuntimeError: Not supported" in config_error(cls, "norm=a")
 
 
 def test_options_can_forbid_unknown_keys() -> None:
