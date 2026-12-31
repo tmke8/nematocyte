@@ -80,6 +80,12 @@ def _check_option_name(name: object, where: str) -> str:
             f"{where}: {name!r} is not a valid name for an option. A name starts "
             "with a letter or an underscore, followed by letters, digits, '_' or '-'."
         )
+    if name.startswith("_") and name.endswith("_"):
+        raise SchemaError(
+            f"{where}: {name!r} is not a valid name for an option: names that "
+            f"start and end with an underscore, such as {SELF_KEY!r}, are reserved "
+            f"for nematocyte."
+        )
     return name
 
 

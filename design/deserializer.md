@@ -467,6 +467,12 @@ write. A name that is reserved only at the root may go without.
   field. A TypedDict option declares its option in its `_option_` key, and
   that key is not a field ([TypedDicts as options](unions.md#typeddicts-as-options)).
 - `defaults`, Hydra's name for the key, is not reserved.
+- For the name of an option, every name that starts and ends with an
+  underscore is reserved, and not only those in the table. A name with a
+  special meaning can then be added later, next to the names of options,
+  without a clash with one in a program. For a field, only the names in the
+  table are reserved, since the keys of a TypedDict can be those of an API
+  that the program does not control.
 
 ### TypedDict configs
 

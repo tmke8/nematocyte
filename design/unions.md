@@ -447,7 +447,10 @@ that still takes a selection ([above](#switching-a-group-on)).
   ([composition.md](composition.md#the-configs-of-a-group-can-be-grouped-by-option)).
 - An option name, the string in the `Tag`, starts with a letter or an
   underscore, followed by letters, digits, `_` or `-`, so that it can be
-  typed unquoted.
+  typed unquoted. A name that starts and ends with an underscore, such as
+  `_some_`, is an error: those are reserved for nematocyte
+  ([deserializer.md](deserializer.md#reserved-names)). `_some` and `some_`
+  are allowed.
 - The default of a plain dataclass field has to be an instance of exactly
   the declared class; an instance of a subclass is an error, since the node
   is built as the declared class. The default of a group field has to be an

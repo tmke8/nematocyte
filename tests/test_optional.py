@@ -524,11 +524,43 @@ def test_some_with_underscores_has_no_special_meaning() -> None:
     assert "'ema' has no option or config called '_some_'" in message
     assert "Options: some" in message
 
-    @dataclass
-    class C:
-        ema: Annotated[EmaCfg, Tag("_some_")] | None = None
 
-    assert compose_with(C, ("ema=_some_",)) == C(ema=EmaCfg())
+class ReservedTd(TypedDict):
+    _option_: Literal["_self_"]
+
+
+@pytest.mark.parametrize(
+    ("tp", "name"),
+    [
+        (Annotated[A, Tag("_some_")] | None, "_some_"),
+        (Annotated[A, Tag("__x__")], "__x__"),
+        (Annotated[A, Tag("_")], "_"),
+        (
+            Annotated[
+                Annotated[A, Tag("a")] | Annotated[B, Tag("_self_")],
+                Discriminator(nematocyte.pick),
+            ],
+            "_self_",
+        ),
+        (tuple[Literal["_self_"], InnerTd] | None, "_self_"),
+        (ReservedTd | None, "_self_"),
+    ],
+)
+def test_an_option_name_with_underscores_around_it_is_reserved(
+    tp: Any, name: str
+) -> None:
+    with pytest.raises(SchemaError) as excinfo:
+        class_fields(make_dataclass("C", [("group", tp)]))
+    message = str(excinfo.value)
+    assert repr(name) in message
+    assert "reserved" in message
+    assert "C.group" in message or "ReservedTd._option_" in message
+
+
+@pytest.mark.parametrize("name", ["_some", "some_", "so_me"])
+def test_other_underscores_in_an_option_name_are_fine(name: str) -> None:
+    cls = make_dataclass("C", [("group", Annotated[A, Tag(name)] | None)])
+    assert nematocyte.compose(cls, overrides=[f"group={name}"]) == cls(A())
 
 
 # -- a config switches it on, and a dict or a mapping does not ----------------------
