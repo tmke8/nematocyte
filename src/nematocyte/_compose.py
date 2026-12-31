@@ -933,9 +933,12 @@ class Composer:
                 "through '_self_': " + " -> ".join(p.name for p in (*chain, file_path)),
             )
         file = self._load(file_path)
-        # A file in the directory of an option extends the option, unless its
-        # `_self_` names another config.
+        # Unless its `_self_` names another config, a file in the directory of
+        # an option extends the option, and a file for a group with one option
+        # extends that one.
         base = file.base if file.base is not None else option
+        if base is None and len(info.options) == 1:
+            (base,) = info.options
         if base is not None:
             self._select_config(
                 parent,

@@ -112,7 +112,7 @@ first, and the `_defaults_` and values of this file apply on top.
 
 | File | What `_self_` can name | Required |
 | --- | --- | --- |
-| A named config for a group | An option of the group, or another named config in the same directory | Yes, except in the directory of an option; the chain has to end at an option ([unions.md](unions.md#defaults)) |
+| A named config for a group | An option of the group, or another named config in the same directory | Yes, except in the directory of an option, or if the group has only one option; the chain has to end at an option ([unions.md](unions.md#defaults)) |
 | A preset for a plain subconfig | Another preset in the same directory | No; without it, the chain ends at the class defaults of the subconfig |
 | A primary config | Another primary config, by the name that `--config-name` takes | No |
 

@@ -629,6 +629,8 @@ def test_dict_for_a_typeddict_that_is_on_replaces_it() -> None:
     ("file", "text", "name"),
     [
         ("ema/fast.yaml", "_defaults_:\n  _self_: some\ndecay: 0.5\n", "fast"),
+        # The only option does not have to be named.
+        ("ema/fast.yaml", "decay: 0.5\n", "fast"),
         ("ema/some/fast.yaml", "decay: 0.5\n", "some/fast"),
     ],
 )
@@ -642,15 +644,68 @@ def test_config_in_the_directory_switches_it_on(
     assert compose(config_dir, config_name="with_fast").ema == EmaCfg(decay=0.5)
 
 
-def test_config_that_does_not_say_which_option_it_extends(tmp_path: Path) -> None:
-    # Also with one option, as for any group: a second one can be added.
-    config_dir = configs(tmp_path, {"ema/fast.yaml": "decay: 0.5\n"})
+@dataclass
+class OneOption:
+    group: Annotated[A, Tag("a")] = field(default_factory=lambda: A(x=5))
+
+
+@dataclass
+class TwoOptions:
+    group: Group = field(default_factory=lambda: A(x=5))
+
+
+def test_config_for_a_group_with_one_option_extends_that_option(
+    tmp_path: Path,
+) -> None:
+    # Whether the group is optional makes no difference. The chain ends at the
+    # defaults of the class, not at the default instance.
+    config_dir = configs(
+        tmp_path,
+        {
+            "group/empty.yaml": "",
+            "group/base.yaml": "x: 3\n",
+            "group/on_top.yaml": "_defaults_:\n  _self_: base\n",
+        },
+    )
+    for name, x in [("empty", 0), ("base", 3), ("on_top", 3)]:
+        config = nematocyte.compose(OneOption, config_dir, overrides=[f"group={name}"])
+        assert config == OneOption(A(x=x))
+    results = nematocyte.validate_configs(OneOption, config_dir)
+    assert [r.error for r in results] == [None, None, None]
+
+
+def test_a_second_option_makes_a_config_without_self_an_error(tmp_path: Path) -> None:
+    # It does not go to the first option silently, also if its fields fit.
+    config_dir = configs(
+        tmp_path,
+        {
+            "group/three.yaml": "x: 3\n",
+            "group/named.yaml": "_defaults_:\n  _self_: a\nx: 3\n",
+            "group/a/in_directory.yaml": "x: 3\n",
+        },
+    )
     with pytest.raises(ConfigError) as excinfo:
-        compose(config_dir, ("ema=fast",))
+        nematocyte.compose(TwoOptions, config_dir, overrides=["group=three"])
     message = str(excinfo.value)
-    assert "fast.yaml" in message
-    assert "_self_: <option>" in message
-    assert "Options: some" in message
+    assert "group/three.yaml" in message
+    assert "which option it extends" in message
+    assert "Options: a, b" in message
+    # The validator finds it, and the files that say which option are fine.
+    failed = {
+        r.path.as_posix()
+        for r in nematocyte.validate_configs(TwoOptions, config_dir)
+        if r.error is not None
+    }
+    assert failed == {"group/three.yaml"}
+
+
+def test_a_config_without_self_still_has_to_be_selected(tmp_path: Path) -> None:
+    config_dir = configs(
+        tmp_path, {"ema/fast.yaml": "decay: 0.5\n", "c.yaml": "ema:\n  every: 2\n"}
+    )
+    for overrides, name in [((), "c"), (("ema.every=2",), None)]:
+        with pytest.raises(ConfigError, match="'ema' is an optional group"):
+            compose(config_dir, overrides, config_name=name)
 
 
 def test_config_that_extends_a_config_switches_it_on(tmp_path: Path) -> None:

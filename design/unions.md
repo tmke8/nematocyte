@@ -191,8 +191,10 @@ the same as without `None`.
 - **One option is enough.** `Annotated[A, Tag("a")] | None`, a TypedDict
   with the key `_option_` and `| None`, and `tuple[Literal["a"], A] | None`
   are optional groups with one option, which `model=a` switches on. No
-  `Discriminator` is needed. A second option can be added later without a
-  change to the configs.
+  `Discriminator` is needed. A second option can be added later. The only
+  configs that then have to change are those in the group's directory that
+  do not say which option they extend
+  ([below](#a-config-for-a-group-with-one-option)).
 - **A class without a name cannot be optional.** `EmaCfg | None`, where
   `EmaCfg` is a dataclass or a TypedDict without the key `_option_`, is an
   error that names the field and the class, and shows the spelling with a
@@ -282,18 +284,18 @@ the same as without `None`.
   reserved name that worked for one of them only. What is lost is small: a
   field without a default needs a selection, where the optional subconfig
   started on; `_some_` left a subconfig that was on as it was, where
-  selecting the option starts it again; a dict on the command line no longer
-  switches a TypedDict on; and a config in the field's directory has to say
-  that it extends the option, or be in the directory of the option.
+  selecting the option starts it again; and a dict on the command line no
+  longer switches a TypedDict on.
 - **`~model` switches it off.** In Hydra, `~ema` deletes the key, and the
   default of the dataclass comes back, which is "off" only when the default
   is `None`. In nematocyte, `~` leaves out a key of a TypedDict
   ([cli.md](cli.md#key-leaves-out-an-optional-key-of-a-typeddict)); on a
   field of a dataclass it is an error, which points to `model=null`.
 - **A mapping in a file switches on a group with one option**, as in Hydra.
-  It has no form on the command line for a dataclass, and it is not where
-  the options of any other group are selected. Adding a second option would
-  break the configs that use it.
+  Being on or off is said under `_defaults_`, where the options of any
+  other group are selected, and the values only set fields; a file that sets
+  a value should not also switch the group on. It also has no form on the
+  command line for a dataclass.
 - **A dotted key switches on a group with one option**, as a mapping would.
   It would make `ema.decay=0.5` bring back every other value of `EmaCfg`
   from its class defaults, which is too surprising for a change to one
@@ -348,9 +350,9 @@ Selecting a config also drops whatever lower layers selected or set under
 the node; see [composition.md](composition.md#layers).
 
 An option is named either directly (`decoder=cnn`) or by `_self_` in a
-file's `_defaults_` ([composition.md](composition.md)). A file in a group's
-directory has to say which option it extends, and the chain ends at an
-option from the annotations:
+file's `_defaults_` ([composition.md](composition.md)). A file in the
+directory of a group with two or more options has to say which option it
+extends, and the chain ends at an option from the annotations:
 
 ```yaml
 # configs/decoder/small_cnn.yaml
@@ -392,6 +394,32 @@ For the deserializer this means that a node is not always built from the
 class alone. Unless a config is selected for the field, a key missing from
 the config takes its value from the field's default instance, not from the
 class definition.
+
+### A config for a group with one option
+
+If a group has only one option, a file in its directory extends that option
+without `_self_`, whether the group is optional or not. With
+`ema: Annotated[EmaCfg, Tag("some")] | None`, this is a complete config,
+which `ema=fast` selects:
+
+```yaml
+# configs/ema/fast.yaml
+decay: 0.5
+```
+
+There is nothing to choose: the file is selected by its name, and there is
+only one class that it can be for, as for a preset of a plain subconfig. So
+the presets of a plain subconfig stay valid when it becomes a group with one
+option, for example to make it optional.
+
+If a second option is added to the group, such a file is an error that names
+the file and lists the options, as for any group with several options; it is
+never taken for the first option. The validator reports every file that this
+concerns. A file that names the option in `_self_`, or that is in the
+directory of the option, stays valid.
+
+This is only about what a config extends. It does not switch the group on:
+that still takes a selection ([above](#switching-a-group-on)).
 
 ## Decided
 
