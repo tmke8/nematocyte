@@ -13,6 +13,7 @@ import pytest
 import nematocyte
 from nematocyte import ConfigError, SchemaError
 from nematocyte._json_form import to_json_form
+from nematocyte._schema import class_fields
 
 from .helpers import empty_config_dir
 from .test_typeddict import Opt, Optimizer, Sgd, _texts, compose_root
@@ -108,6 +109,14 @@ else:
         assert "frozendict" not in cfg_text
         assert "  weights:\n    a: 1.0\n    b: 2.0\n" in cfg_text
         assert "  schedule:\n    # (int)\n    steps: 3\n" in cfg_text
+
+    def test_type_text_of_a_frozendict_has_its_keys_and_values() -> None:
+        @dataclass
+        class Config:
+            labels: frozendict[int, int] | None = None
+
+        text = class_fields(Config)["labels"].type.text()
+        assert text == "frozendict[int, int] | null"
 
     def test_to_json_form_turns_a_frozendict_into_a_dict() -> None:
         plain = to_json_form(frozendict(a=frozendict(b=(1, 2))))

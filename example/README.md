@@ -64,8 +64,8 @@ dm=cmnist                            The dataset to train on.
                                        cmnist/with_map
 dm.root=/srv/galene0/shared/data     [path] Directory in which the datasets are stored.
 dm.default_res=28                    [int] Resolution of the images.
-dm.label_map=null                    [frozendict | null] Mapping from the original
-                                     labels to new labels.
+dm.label_map=null                    [frozendict[int, int] | null] Mapping from the
+                                     original labels to new labels.
 dm.colors=null                       [list[int] | null] Indices of the colors to use.
 dm.num_colors=10                     [int] Number of colors.
 dm.val_prop=0.2                      [float] Proportion of the data that is used for
@@ -102,8 +102,8 @@ opt:                                 Config class for the optimisation.
 opt.lr=5e-05                         [float] Learning rate.
 opt.weight_decay=0.0                 [float] Weight decay.
 opt.optimizer_cls=torch.optim.AdamW  [is-subclass] Import path of the optimizer class.
-opt.optimizer_kwargs=null            [frozendict | null] Further keyword arguments for
-                                     the optimizer.
+opt.optimizer_kwargs=null            [frozendict[str, any] | null] Further keyword
+                                     arguments for the optimizer.
 
 wandb:                               Dictionary of the parameters for `wandb.init()`.
 wandb.name=                          [str | null] (not set)

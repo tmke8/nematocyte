@@ -391,8 +391,12 @@ def _text(tp: CoreType, seen: frozenset[str]) -> str:
             text = inner(item)
         case {"type": "json-or-python", "json_schema": item}:
             text = _special_text(schema) or inner(item)
-        case {"type": "dict", "keys_schema": keys, "values_schema": values}:
-            text = f"dict[{inner(keys)}, {inner(values)}]"
+        case {
+            "type": "dict" | "frozendict" as kind,
+            "keys_schema": keys,
+            "values_schema": values,
+        }:
+            text = f"{kind}[{inner(keys)}, {inner(values)}]"
         case {"type": "tuple", "items_schema": items}:
             parts = [inner(item) for item in items]
             if (index := schema.get("variadic_item_index")) is not None:
