@@ -754,7 +754,7 @@ class Composer:
             raise _error(
                 source,
                 f"{key!r} is a group of {parent.describe()}, and {SOME} "
-                f"switches on an optional subconfig, which has one class. An "
+                f"switches on an optional subconfig, whose class has no name. An "
                 f"option of a group is selected by its name, which also "
                 f"switches on an optional group: {key}={first} on the command "
                 f"line, or {defaults_entry((*parent.path, info.name), first)} "

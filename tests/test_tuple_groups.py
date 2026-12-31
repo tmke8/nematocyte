@@ -175,7 +175,6 @@ class WithFieldNamedB(TypedDict):
             tuple[Literal["a"], WithFieldNamedB] | tuple[Literal["b"], LayerNorm],
             ["'b'", "WithFieldNamedB.b"],
         ),
-        (tuple[Literal["a"], BatchNorm] | None, ["'a'", "BatchNorm | None"]),
     ],
 )
 def test_errors_in_the_declaration(tp: Any, expected: list[str]) -> None:

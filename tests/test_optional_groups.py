@@ -1,6 +1,6 @@
 """Optional groups, typed `Model | None` (`design/unions.md`)."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, make_dataclass
 from pathlib import Path
 import re
 from typing import Annotated, Any, Literal, NotRequired, Optional, TypedDict, cast
@@ -158,16 +158,88 @@ def test_optional_group_without_a_discriminator_is_an_error() -> None:
         class_fields(C)
 
 
-def test_optional_typeddict_with_one_option_is_an_error() -> None:
+class Kwargs(TypedDict):
+    momentum: NotRequired[float]
+
+
+@pytest.mark.parametrize(
+    ("tp", "expected", "as_dict"),
+    [
+        (
+            Annotated[Fcn, Tag("only")] | None,
+            Fcn(width=3),
+            {"_option_": "only", "width": 3, "norm": {"eps": 1e-5}},
+        ),
+        (
+            Annotated[Annotated[Fcn, Tag("only")], Discriminator(nematocyte.pick)]
+            | None,
+            Fcn(width=3),
+            {"_option_": "only", "width": 3, "norm": {"eps": 1e-5}},
+        ),
+        (
+            BatchNorm | None,
+            {"_option_": "BN", "momentum": 3.0},
+            {"_option_": "BN", "momentum": 3},
+        ),
+        (
+            tuple[Literal["only"], Kwargs] | None,
+            ("only", {"momentum": 3.0}),
+            ["only", {"momentum": 3}],
+        ),
+    ],
+)
+def test_optional_group_with_one_option(
+    tmp_path: Path, tp: Any, expected: Any, as_dict: Any
+) -> None:
+    cls = make_dataclass("C", [("group", tp)])
+    info = class_fields(cls)["group"]
+    assert info.kind is Kind.GROUP
+    assert info.optional
+    (name,) = info.options
+    key = "width" if name == "only" and isinstance(expected, Fcn) else "momentum"
+
+    # Its name switches it on, on the command line and in a file.
+    overrides = [f"group={name}", f"group.{key}=3"]
+    config, data = nematocyte.compose_with_dict(cls, overrides=overrides)
+    assert config == cls(expected)
+    assert data == {"group": as_dict}
+    assert nematocyte.from_run_config(cls, data) == config
+    files = {
+        "on.yaml": f"_defaults_:\n  group: {name}\ngroup:\n  {key}: 3\n",
+        "off.yaml": "_defaults_:\n  _self_: on\n  group: null\n",
+    }
+    directory = configs(tmp_path, files)
+    assert nematocyte.compose(cls, directory, config_name="on") == config
+
+    # Null switches it off.
+    assert nematocyte.compose(cls, directory, config_name="off") == cls(None)
+    off, data = nematocyte.compose_with_dict(cls, overrides=["group=null"])
+    assert off == cls(None)
+    assert nematocyte.from_run_config(cls, data) == off
+
+    # Without a default, one of the two has to be selected.
+    with pytest.raises(ConfigError, match=f"(?s)group=null.*Options: {name}"):
+        nematocyte.compose(cls)
+    # `_some_` is for a subconfig, whose class has no name.
+    with pytest.raises(ConfigError, match=f"group={name} on the command line"):
+        nematocyte.compose(cls, overrides=["group=_some_"])
+    # An error in a value names the key.
+    with pytest.raises(ConfigError, match=rf"group\.{key}: Input should"):
+        nematocyte.compose(cls, overrides=[f"group={name}", f"group.{key}=x"])
+
+
+def test_default_of_an_optional_group_with_one_option() -> None:
     @dataclass
     class C:
-        norm: BatchNorm | None = None
+        off: Annotated[Fcn, Tag("fcn")] | None = None
+        on: Annotated[Fcn, Tag("fcn")] | None = field(
+            default_factory=lambda: Fcn(width=5)
+        )
 
-    with pytest.raises(
-        SchemaError,
-        match=r"C\.norm.*one option.*BatchNorm \| None.*without the key '_option_'",
-    ):
-        class_fields(C)
+    assert nematocyte.compose(C) == C(off=None, on=Fcn(width=5))
+    # The name of the option starts from the class, as for any group.
+    config = nematocyte.compose(C, overrides=["off=fcn", "on=fcn"])
+    assert config == C(off=Fcn(), on=Fcn())
 
 
 def test_not_required_group_points_to_x_or_none() -> None:
@@ -441,7 +513,7 @@ def test_null_and_a_dict_are_the_same_key() -> None:
 
 
 def test_some_does_not_switch_on_a_group(tmp_path: Path) -> None:
-    # `_some_` is for an optional subconfig, which has one class.
+    # `_some_` is for an optional subconfig, whose class has no name.
     config_dir = configs(tmp_path, {"c.yaml": "_defaults_:\n  model: _some_\n"})
     messages = [error_of("model=_some_")]
     with pytest.raises(ConfigError) as excinfo:

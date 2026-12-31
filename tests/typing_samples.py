@@ -107,8 +107,12 @@ class WithOptionalGroups:
         | None
     ) = field(default_factory=Cnn)
 
+    # A group with one option can be optional too.
+    single: Annotated[Fcn, Tag("fcn")] | None = None
+
 
 def use_optional_groups(config: WithOptionalGroups) -> None:
+    assert_type(config.single, Fcn | None)
     assert_type(config.model, Fcn | Cnn | None)
     assert_type(config.encoder, Fcn | Cnn | None)
     if isinstance(config.model, Fcn):

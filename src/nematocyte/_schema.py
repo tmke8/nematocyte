@@ -291,8 +291,6 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
     tuples = tp.tuple_options()
     if tuples is not None:
         options = _tuple_options(tuples, where)
-        if optional and len(options) == 1:
-            raise SchemaError(_one_optional_option_message(options, where))
         return _Analysis(Kind.GROUP, options=options, as_tuple=True, optional=optional)
     members = tp.members()
     if not any(member.is_class for member in members):
@@ -313,30 +311,8 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
             f"{where}: the union of a group needs exactly one Discriminator, as in "
             f"{spelling}{' | None' if optional else ''}."
         )
-    if optional and len(options) == 1:
-        raise SchemaError(_one_optional_option_message(options, where))
     return _Analysis(
         Kind.GROUP, options=options, tagged=discriminated, optional=optional
-    )
-
-
-def _one_optional_option_message(options: dict[str, CoreClass], where: str) -> str:
-    """The error for an optional group with one option.
-
-    Its name would only switch on the only class: `_some_` does that for an
-    optional subconfig.
-    """
-    ((name, member),) = options.items()
-    typeddict = (
-        f", where {member.cls.__name__} is a TypedDict without the key {OPTION_KEY!r}"
-        if is_typeddict_class(member.cls)
-        else ""
-    )
-    return (
-        f"{where}: None is not allowed next to a group with one option "
-        f"({name!r}). An optional group needs two or more options. For one "
-        f"class, an optional subconfig is typed {member.cls.__name__} | None"
-        f"{typeddict}, and {SOME} switches it on."
     )
 
 

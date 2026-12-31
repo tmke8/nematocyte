@@ -224,10 +224,12 @@ has `decay: float = 0.99` and `every: int = 1`:
   ([cli.md](cli.md#key-leaves-out-an-optional-key-of-a-typeddict)); on a
   field of a dataclass it is an error, which points to `ema=null`.
 - **A name for "on" in the type**, as in `Annotated[EmaCfg, Tag("on")] |
-  None` with `ema=on`, under the rule that every member of a union needs a
-  name. Each program would pick its own name, and `on` would look like a
-  preset. The name that was chosen instead, `_some_`, is the same for every
-  optional subconfig, and is spelled like a reserved name.
+  None` with `ema=on`, as the only way to have an optional subconfig, under
+  the rule that every member of a union needs a name. Each program would
+  pick its own name, and `on` would look like a preset. The name that was
+  chosen instead, `_some_`, is the same for every optional subconfig, and is
+  spelled like a reserved name. The type itself is allowed: it is an
+  optional group with one option ([below](#optional-groups)).
 - **A mapping in a file switches it on**, as in Hydra, and as nematocyte
   did first. It has no form on the command line for a dataclass, and it
   is not where an optional group is switched on.
@@ -295,7 +297,7 @@ the same as without `None`.
 #### Decided
 
 - **The type.** `Model | None` (or `Optional[Model]`), where `Model` is a
-  group of two or more options, of dataclasses, TypedDicts or tuples, as an
+  group of one or more options, of dataclasses, TypedDicts or tuples, as an
   alias or inline: `Annotated[A | B, Discriminator(...)] | None`. Its
   default is `None` (off), an instance of an option (on), or there is
   none.
@@ -305,12 +307,13 @@ the same as without `None`.
   nematocyte, which reads pydantic's core schema, cannot tell the two apart.
   For tuples, there is no `Discriminator`, and `None` is a member of the
   union like any other.
-- **One option is not enough.** `Annotated[A, Tag("a")] | None`, a
-  TypedDict with the key `_option_` and `| None`, or
-  `tuple[Literal["a"], A] | None`, is an error that points
-  to the optional subconfig `A | None`, which `_some_` switches on: a name
-  of its own for the only class is the [rejected idea](#rejected-ideas) of
-  a name for "on".
+- **One option is enough.** `Annotated[A, Tag("a")] | None`, a TypedDict
+  with the key `_option_` and `| None`, and `tuple[Literal["a"], A] | None`
+  are optional groups with one option, which `model=a` switches on. A
+  second option can then be added without a change to the configs, and a
+  tuple keeps its name, which the optional subconfig `A | None` does not
+  have. This was an error at first, which pointed to `A | None`. That is
+  still the simpler type for a class that will stay the only one.
 - **`null` switches it off**: `model=null` on the command line, and
   `model: null` under `_defaults_` in a file. Being off is one of the
   choices for the group, so it is written where the options are selected,
@@ -331,7 +334,8 @@ the same as without `None`.
   with `| None`.
 - **Selecting an option switches it on**: `model=cnn` on the command line,
   `model: cnn` under `_defaults_`, or a config in the group's directory.
-  `model=_some_` is an error: a group has no one class to switch on.
+  `model=_some_` is an error, also for a group with one option: an option
+  is always selected by its name.
   The node starts from the class defaults of the option, as for any
   selection ([Defaults](#defaults)). `model=null model=cnn` are the same
   key, and the last one wins.
@@ -596,7 +600,8 @@ match norm:
 - No `Tag` and no `Discriminator` is needed: only the tuple with the right
   name fits, so pydantic finds it without help.
 - A single `tuple[Literal["name"], SomeTypedDict]` as the type of a field is
-  a group with one option, as for the other spellings.
+  a group with one option, as for the other spellings, and can be optional
+  as well.
 - The names follow the rules for option names, and each is used once. Two
   options can have the same TypedDict, for example one without keys.
 - A TypedDict in the tuple with the key `_option_` is an error, since it
