@@ -25,6 +25,9 @@ class Opt(TypedDict):
     wd: NotRequired[float]
 
 
+type NamedOpt = tuple[Literal["some"], Opt]
+
+
 class Sgd(TypedDict):
     _option_: Literal["sgd"]
     momentum: float
@@ -68,7 +71,7 @@ type Net = Annotated[
 
 
 class Sched(TypedDict):
-    warmup: Opt | None
+    warmup: NamedOpt | None
     steps: NotRequired[int]
 
 
@@ -76,12 +79,14 @@ class Sched(TypedDict):
 class Config:
     seed: int = 0
     net: Net = field(default_factory=Small)
-    sched: Sched = field(default_factory=lambda: Sched(warmup=Opt(lr=0.3), steps=5))
+    sched: Sched = field(
+        default_factory=lambda: Sched(warmup=("some", Opt(lr=0.3)), steps=5)
+    )
     opt: Opt = field(default_factory=lambda: Opt(lr=0.1, wd=0.01))
     optimizer: Optimizer = field(
         default_factory=lambda: Adam(_option_="adam", beta1=0.9, eps=1e-8)
     )
-    ema: Opt | None = None
+    ema: NamedOpt | None = None
     model: Model = field(default_factory=Model)
     training: Training = field(
         default_factory=lambda: Training(
@@ -188,13 +193,13 @@ def test_replace_in_the_option_of_a_group_keeps_the_option() -> None:
     assert config.optimizer == {"_option_": "adam", "beta1": 0.5}
 
 
-def test_replace_in_an_optional_subconfig_switched_on_by_some() -> None:
+def test_replace_in_an_optional_group_that_the_file_switches_on() -> None:
     files = {
         "presets/ema.yaml": (
-            "_defaults_:\n  ema: _some_\nema:\n  _replace_: true\n  lr: 0.5\n"
+            "_defaults_:\n  ema: some\nema:\n  _replace_: true\n  lr: 0.5\n"
         )
     }
-    assert compose(files, overrides=["+presets/ema"]).ema == {"lr": 0.5}
+    assert compose(files, overrides=["+presets/ema"]).ema == ("some", {"lr": 0.5})
 
 
 @pytest.mark.parametrize(

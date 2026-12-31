@@ -98,23 +98,27 @@ submitit and Optuna are optional extras of the nematocyte package. They are
 imported only when their option is selected. The extra for Optuna also
 installs scipy, which the sampler `qmc` needs.
 
-## Optional subconfigs
+## Optional groups
 
-A plain subconfig can be switched off: its field is typed `X | None`, where
-`X` is a dataclass or a TypedDict.
+A group can be switched off: `None` goes outside the union that carries the
+`Discriminator`. A subconfig with only one class can be switched off too. It
+is then a group with one option, and needs a name, which switches it on.
 
 ```python
 @dataclass
 class Config:
-    ema: EmaCfg | None = None
-    """Off unless a config switches it on."""
-    augment: AugmentCfg | None = field(default_factory=AugmentCfg)
+    model: Model | None = None
+    """Off unless a config selects an option."""
+    decoder: Model | None = field(default_factory=Cnn)
     """On unless a config switches it off."""
+    ema: Annotated[EmaCfg, Tag("some")] | None = None
+    """One option: `ema=some` switches it on."""
 ```
 
 ### How Hydra does it
 
-Tested with hydra-core, with `ema: Optional[EmaCfg] = None` and
+A subconfig with one class, tested with hydra-core, with
+`ema: Optional[EmaCfg] = None` and
 `ema_on: Optional[EmaCfg] = field(default_factory=EmaCfg)`, where `EmaCfg`
 has `decay: float = 0.99` and `every: int = 1`:
 
@@ -130,130 +134,7 @@ has `decay: float = 0.99` and `every: int = 1`:
 | File | `plain: null`, or `plain:` with nothing under it, for `plain: EmaCfg` | "field 'plain' is not Optional" |
 | File | The same for a group field typed as its base class, `model: ModelCfg = MISSING` | "field 'model' is not Optional"; with `Any` as the type, `None` |
 
-### Decided
-
-- **The type.** The field is `X | None` (or `Optional[X]`), with one
-  dataclass or TypedDict `X` that carries no `Tag`. Its default is `None`
-  (off), an instance of `X` (on), or there is none. A group can be optional
-  too ([below](#optional-groups)), and a subconfig still cannot be a
-  `NotRequired` key of a TypedDict
-  ([deserializer.md](deserializer.md#typeddict-configs)).
-- **`null` switches it off**: `ema: null` under `_defaults_` in a file,
-  as for an optional group ([below](#optional-groups)), and `ema=null` on
-  the command line. A nested entry such as `outer: {ema: null}` works too.
-  What lower layers set under the field is dropped, without a
-  `DroppedValueWarning`: that is what `null` asks for. For a subconfig or
-  a group that is not optional, null under `_defaults_` or on the command
-  line is an error that shows the spelling with `| None`, as in Hydra
-  ("field 'plain' is not Optional").
-- **Among the values of a file, null is an error**, for a subconfig or a
-  group, optional or not: `ema: null`, and a key with nothing under it
-  (`ema:` and then only comments), which YAML reads as null. Hydra switches
-  an optional subconfig off there, so ignoring it would surprise, and a key
-  whose lines were all commented out may have been meant to leave the field
-  as it is. The error shows what may have been meant: the entry under
-  `_defaults_`, with the path from the node of the file, for an optional
-  field; leaving out the key; and, for a TypedDict, `ema: {_replace_: true}`,
-  which drops what was set in it before
-  ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging)).
-- **In the file that switches the field off** under `_defaults_`, any value
-  for it among the values is an error: the file says two things about the
-  field. A file above it can switch it on again with `_some_` or a preset.
-- **`_some_` switches it on**: `ema: _some_` under `_defaults_` in a file,
-  next to where it is switched off, and `ema=_some_` on the command line. A
-  nested entry such as `outer: {ema: _some_}` works too. If the field is off,
-  the node starts from the class defaults of `X`, as when an option of a
-  group is selected, not from the default instance of the field. If it is
-  on, it stays as it is: what lower layers set under it is kept. Unlike a
-  preset, it does not start the node again. The values of the same
-  file, and the dotted keys on the command line, apply on top:
-  `ema=_some_ ema.decay=0.5`, in either order.
-- **`_some_` is no config's name.** It is spelled like the reserved keys,
-  so that it does not look like a preset. An option cannot be called
-  `_some_`, which is an error in the config class. A file
-  `configs/ema/_some_.yaml` cannot be selected: `--help` leaves it out, and
-  the validator reports it. For a subconfig that is not optional,
-  `_some_` is an error that says it is always on; for a group, optional or
-  not, an error that shows how an option is selected; and as the `_self_`
-  of a preset, an error that shows the entry for the field.
-- **A preset switches it on**: `ema=fast`, or `ema: fast` under
-  `_defaults_`. The preset applies on top of the class defaults of `X`,
-  whether the field was off or on, as for any preset
-  ([Defaults](#defaults)).
-- **A mapping among the values of a file does not switch it on.** While
-  `ema` is off, `ema: {decay: 0.5}`, `ema: {}` and `ema: {_replace_: true}`
-  are errors that name the file, the key and the class, and show the entry
-  `ema: _some_` under `_defaults_`, with the path from the node of the
-  file. As for an optional group ([below](#optional-groups)), being on or
-  off is said under `_defaults_`, and the values only set fields. Hydra
-  switches it on there. While it is on, a mapping is merged into it, as
-  for any subconfig.
-- **On the command line, a dataclass is not given a dict**
-  ([cli.md](cli.md#a-dataclass-is-not-given-a-dict)); it is switched on by
-  `_some_` or a preset, and its fields are set one by one. The error for
-  `ema={decay:0.5}` shows `ema=_some_ ema.decay=0.5`. A TypedDict is also
-  switched on by a dict, which replaces it
-  ([cli.md](cli.md#a-dict-for-a-typeddict-replaces-it)): `ema={decay:0.5}`
-  sets only `decay`, also if it was on, and `ema={}` switches it on with
-  nothing set. A dict on the command line names the whole node, so it is
-  not the same as a mapping in a file, which is merged.
-- **A dotted key does not switch it on.** `ema.decay=0.5` while `ema` is off
-  is an error that names the key and the class. It shows `ema=_some_
-  ema.decay=0.5` and `ema=NAME`, and, for a TypedDict, `ema={decay:0.5}`.
-  Setting one value should not bring back all the others. The same holds
-  for a nested entry under `_defaults_` without `_self_`, such as
-  `ema: {inner: fast}`.
-- **The order on the command line**
-  ([cli.md](cli.md#group-or-value-from-the-fields-type)). `ema=null` and
-  `ema=_some_` are applied with the selections, so `ema=null ema.decay=0.5`
-  is an error in either order, and `ema=null`, `ema=_some_`, `ema=fast`
-  and, for a TypedDict, `ema={decay:0.5}` are the same key: the last one
-  wins. The dotted keys apply after them, so `ema.every=4 ema={decay:0.5}`
-  sets both, in either order. `-m ema=null,_some_` sweeps over off and on.
-- **Nothing else changes for the node.** An interpolation that refers to a
-  key under a subconfig that is off is an error, as for a key that has no
-  value ([interpolation.md](interpolation.md)). `nematocyte.run_config()`
-  holds `null` for it. `--help` and `--cfg` show it as `null`
-  ([helptext.md](helptext.md)).
-
-### Rejected ideas
-
-- **`~ema` switches it off.** In Hydra, `~ema` deletes the key, and the
-  default of the dataclass comes back, which is "off" only when the default
-  is `None`. In nematocyte, `~` leaves out a key of a TypedDict
-  ([cli.md](cli.md#key-leaves-out-an-optional-key-of-a-typeddict)); on a
-  field of a dataclass it is an error, which points to `ema=null`.
-- **A name for "on" in the type**, as in `Annotated[EmaCfg, Tag("on")] |
-  None` with `ema=on`, as the only way to have an optional subconfig, under
-  the rule that every member of a union needs a name. Each program would
-  pick its own name, and `on` would look like a preset. The name that was
-  chosen instead, `_some_`, is the same for every optional subconfig, and is
-  spelled like a reserved name. The type itself is allowed: it is an
-  optional group with one option ([below](#optional-groups)).
-- **A mapping in a file switches it on**, as in Hydra, and as nematocyte
-  did first. It has no form on the command line for a dataclass, and it
-  is not where an optional group is switched on.
-- **A dotted key switches it on**, as a mapping does. It would make
-  `ema.decay=0.5` bring back every other value of `EmaCfg` from its class
-  defaults, which is too surprising for a change to one value.
-
-### Optional groups
-
-A group can be switched off as well: `None` goes outside the union that
-carries the `Discriminator`.
-
-```python
-@dataclass
-class Config:
-    model: Model | None = None
-    """Off unless a config selects an option."""
-    decoder: Model | None = field(default_factory=Cnn)
-    """On unless a config switches it off."""
-```
-
-#### How Hydra does it
-
-What Hydra does with null for a group, tested with hydra-core:
+What Hydra does with null for a group:
 
 | Where | Hydra |
 | --- | --- |
@@ -277,7 +158,7 @@ only if the default is. `hydra-example` uses it for that, in
 `- opt: null`, so that `opt=NAME` works on the command line without `+`
 ([cli.md](cli.md)). Only null in the body of a file switches the group off.
 
-#### How pydantic reads it
+### How pydantic reads it
 
 Tested with pydantic 2.14, with `Model` the alias from
 [Declaring a group](#declaring-a-group):
@@ -294,7 +175,7 @@ With `None` outside, pydantic checks for `None` before the discriminator,
 so `pick` never sees it, and the location of an error inside the group is
 the same as without `None`.
 
-#### Decided
+### Which types can be optional
 
 - **The type.** `Model | None` (or `Optional[Model]`), where `Model` is a
   group of one or more options, of dataclasses, TypedDicts or tuples, as an
@@ -309,53 +190,114 @@ the same as without `None`.
   union like any other.
 - **One option is enough.** `Annotated[A, Tag("a")] | None`, a TypedDict
   with the key `_option_` and `| None`, and `tuple[Literal["a"], A] | None`
-  are optional groups with one option, which `model=a` switches on. A
-  second option can then be added without a change to the configs, and a
-  tuple keeps its name, which the optional subconfig `A | None` does not
-  have. This was an error at first, which pointed to `A | None`. That is
-  still the simpler type for a class that will stay the only one.
+  are optional groups with one option, which `model=a` switches on. No
+  `Discriminator` is needed. A second option can be added later without a
+  change to the configs.
+- **A class without a name cannot be optional.** `EmaCfg | None`, where
+  `EmaCfg` is a dataclass or a TypedDict without the key `_option_`, is an
+  error that names the field and the class, and shows the spelling with a
+  name: `Annotated[EmaCfg, Tag("some")] | None`, or, for a TypedDict,
+  `tuple[Literal["some"], EmaCfg] | None`. nematocyte does not choose a name:
+  it is up to the program, and `some` in the error is only an example. This
+  is about a field that holds a config class. Inside a value, as in
+  `list[EmaCfg | None]`, nothing is selected, and no name is needed.
+- A subconfig or a group cannot be a `NotRequired` key of a TypedDict
+  ([deserializer.md](deserializer.md#typeddict-configs)).
+
+### Switching a group off
+
 - **`null` switches it off**: `model=null` on the command line, and
   `model: null` under `_defaults_` in a file. Being off is one of the
   choices for the group, so it is written where the options are selected,
   next to `model: cnn`. A nested entry such as `outer: {model: null}` works
   too. What lower layers selected or set under the group is dropped,
-  without a `DroppedValueWarning`. This is not what `- model: null` means
-  in Hydra, where it selects nothing and keeps the default of the field
-  ([above](#how-hydra-does-it-1)); nematocyte has no use for that, since a
-  field is a group by its type, without an entry in the defaults list.
-- **Among the values of a file, null is an error**, as for a subconfig
-  ([above](#optional-subconfigs)): `model: null` outside `_defaults_`, and
-  a key with nothing under it. Among the values, `model` holds the fields
-  of the option that is selected. Hydra switches the group off there. In
-  a dict for a TypedDict on the command line, null switches it off:
+  without a `DroppedValueWarning`: that is what `null` asks for. This is not
+  what `- model: null` means in Hydra, where it selects nothing and keeps
+  the default of the field ([above](#how-hydra-does-it)); nematocyte has no
+  use for that, since a field is a group by its type, without an entry in
+  the defaults list.
+- **Null for anything else.** For a subconfig, or a group that is not
+  optional, null under `_defaults_` or on the command line is an error that
+  shows the type with `| None`, as in Hydra ("field 'plain' is not
+  Optional").
+- **Among the values of a file, null is an error**, for a subconfig or a
+  group, optional or not: `model: null` outside `_defaults_`, and a key with
+  nothing under it (`model:` and then only comments), which YAML reads as
+  null. Among the values, `model` holds the fields of the option that is
+  selected. Hydra switches the group off there, so ignoring it would
+  surprise, and a key whose lines were all commented out may have been meant
+  to leave the field as it is. The error shows what may have been meant: the
+  entry under `_defaults_`, with the path from the node of the file, for an
+  optional group; leaving out the key; and, for a TypedDict,
+  `model: {_replace_: true}`, which drops what was set in it before
+  ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging)).
+  In a dict for a TypedDict on the command line, null switches it off:
   `outer={model:null}`.
-- **Null for anything else.** For a group that is not optional, null under
-  `_defaults_` or on the command line is an error that shows the spelling
-  with `| None`.
+- **In the file that switches the group off** under `_defaults_`, any value
+  for it among the values is an error: the file says two things about the
+  field. A file above it can switch it on again by selecting an option.
+
+### Switching a group on
+
 - **Selecting an option switches it on**: `model=cnn` on the command line,
   `model: cnn` under `_defaults_`, or a config in the group's directory.
-  `model=_some_` is an error, also for a group with one option: an option
-  is always selected by its name.
   The node starts from the class defaults of the option, as for any
-  selection ([Defaults](#defaults)). `model=null model=cnn` are the same
-  key, and the last one wins.
+  selection ([Defaults](#defaults)). This is also so if the group is on
+  already, and has one option: `ema=some` then starts the node again, and
+  what lower layers set under it is dropped, with a `DroppedValueWarning`.
+  `model=null model=cnn` are the same key, and the last one wins.
 - **A mapping does not switch it on.** With `model` off, a mapping names
   no class: `model.kernel=2`, `model={kernel:2}` on the command line (for
   a group of TypedDicts; for one of dataclasses it is an error anyway),
-  `model: {kernel: 2}` in a file, and a nested entry under `_defaults_`
-  such as `model: {norm: small}` are errors. The error names the key and the
-  options, and shows `model=fcn`. While the group is on, a mapping goes into
-  the selected option, as for any group.
+  `model: {kernel: 2}`, `model: {}` or `model: {_replace_: true}` in a file,
+  and a nested entry under `_defaults_` such as `model: {norm: small}` are
+  errors, also for a group with one option. The error names the key and the
+  options, and shows `model=fcn`. For a mapping in a file, it also names the
+  file, and shows the entry under `_defaults_` with the path from the node
+  of the file. Hydra switches a field on there. While the group is on, a
+  mapping goes into the selected option, as for any group.
 - **No default, nothing selected.** As for any group, it is an error that
   lists the options. It also says that `model=null` switches the group off.
-- **Nothing else changes for the node**, as for an optional subconfig. An
-  interpolation that refers to a key under a group that is off is an error.
-  `nematocyte.run_config()` holds `null`, and `from_run_config` reads it back.
-  `--help` shows `model=null` with the options, and `--cfg` shows
-  `model: null` with "Selected: null" ([helptext.md](helptext.md)).
-  `-m model=null,fcn,cnn` sweeps over the three. The validator checks the
-  configs in the group's directory by selecting their options, as for any
-  group that has no option selected.
+- **The order on the command line**
+  ([cli.md](cli.md#group-or-value-from-the-fields-type)). `model=null` is
+  applied with the selections, so `model=null model.kernel=2` is an error in
+  either order.
+- **Nothing else changes for the node.** An interpolation that refers to a
+  key under a group that is off is an error, as for a key that has no value
+  ([interpolation.md](interpolation.md)). `nematocyte.run_config()` holds
+  `null`, and `from_run_config` reads it back. `--help` shows `model=null`
+  with the options, and `--cfg` shows `model: null` with "Selected: null"
+  ([helptext.md](helptext.md)). `-m model=null,fcn,cnn` sweeps over the
+  three. The validator checks the configs in the group's directory by
+  selecting their options, as for any group that has no option selected.
+
+### Rejected ideas
+
+- **An optional subconfig without a name**, typed `EmaCfg | None`, which the
+  reserved name `_some_` switched on: `ema=_some_` on the command line, and
+  `ema: _some_` under `_defaults_`. nematocyte had this at first. Such a
+  field is a group in all but name, since one has to choose between `None`
+  and the class before setting a value, and a group with one option does the
+  same. With both, there were two sets of rules for being on or off, and a
+  reserved name that worked for one of them only. What is lost is small: a
+  field without a default needs a selection, where the optional subconfig
+  started on; `_some_` left a subconfig that was on as it was, where
+  selecting the option starts it again; a dict on the command line no longer
+  switches a TypedDict on; and a config in the field's directory has to say
+  that it extends the option, or be in the directory of the option.
+- **`~model` switches it off.** In Hydra, `~ema` deletes the key, and the
+  default of the dataclass comes back, which is "off" only when the default
+  is `None`. In nematocyte, `~` leaves out a key of a TypedDict
+  ([cli.md](cli.md#key-leaves-out-an-optional-key-of-a-typeddict)); on a
+  field of a dataclass it is an error, which points to `model=null`.
+- **A mapping in a file switches on a group with one option**, as in Hydra.
+  It has no form on the command line for a dataclass, and it is not where
+  the options of any other group are selected. Adding a second option would
+  break the configs that use it.
+- **A dotted key switches on a group with one option**, as a mapping would.
+  It would make `ema.decay=0.5` bring back every other value of `EmaCfg`
+  from its class defaults, which is too surprising for a change to one
+  value.
 
 ## Defaults
 

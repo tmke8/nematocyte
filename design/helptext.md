@@ -164,11 +164,6 @@ the docs as comments.
   out, is shown as `key=` with `(not set)` in `--help`, and as a comment
   `# key: not set` in `--cfg`. In `--cfg`, a subconfig with nothing but such
   keys is `{}`.
-- An optional subconfig ([unions.md](unions.md#optional-subconfigs)) shows
-  its type, `[EmaCfg | null]`, after the key. When it is on, it is shown as
-  any subconfig, `ema:` with its fields below. When it is off, `--help`
-  shows `ema=null`, with its presets but no fields, and `--cfg` shows
-  `ema: null`.
 - An optional group ([unions.md](unions.md#optional-groups)) that is off
   is shown as `model=null` in `--help`, with its options and its configs
   from files but no fields, and as `model: null` in `--cfg`, where the

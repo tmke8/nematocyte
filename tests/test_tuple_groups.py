@@ -175,10 +175,6 @@ class WithFieldNamedB(TypedDict):
             ["'b c'", "not a valid name"],
         ),
         (
-            tuple[Literal["a"], BatchNorm] | tuple[Literal["_some_"], LayerNorm],
-            ["'_some_'", "not a valid name"],
-        ),
-        (
             tuple[Literal["a"], WithFieldNamedB] | tuple[Literal["b"], LayerNorm],
             ["'b'", "WithFieldNamedB.b"],
         ),

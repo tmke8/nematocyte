@@ -148,8 +148,8 @@ The rules:
   dataclass, where the error points to `KEY=null` if the field takes
   `None`; a subconfig or a group, which cannot be `NotRequired`
   ([deserializer.md](deserializer.md#typeddict-configs)), where the error
-  points to `KEY=null` if the subconfig is optional
-  ([unions.md](unions.md#optional-subconfigs)); and an unknown key, as for
+  points to `KEY=null` if the group is optional
+  ([unions.md](unions.md#optional-groups)); and an unknown key, as for
   `KEY=value`.
 - `~KEY=value` is an error, which shows the two forms that may have been
   meant, `~KEY` and `KEY=value`. Hydra's conditional delete is not
@@ -311,10 +311,6 @@ set under it. To change one key and keep the others, use a dotted key:
   shortest path first, so what is given for a key under it, a value, `~KEY`
   or a selection, applies after it, in either order:
   `wandb.project=x wandb={name:foo}` sets both.
-- For an optional TypedDict that is off, the dict switches it on; `wandb={}`
-  switches it on with nothing set, as `wandb=_some_` does
-  ([unions.md](unions.md#optional-subconfigs)). A mapping in a file does
-  not switch it on: it is merged, and does not say the whole node.
 - For a group of TypedDicts or of tuples, the dict replaces what is set in the
   option that is selected, and the option stays selected:
   `optimizer={beta1:0.5}` gives `{_option_: adam, beta1: 0.5}` if `adam` was
@@ -323,7 +319,7 @@ set under it. To change one key and keep the others, use a dotted key:
   selected, or the group is switched off, the dict is an error that lists
   the options ([unions.md](unions.md#optional-groups)).
 - Inside the dict, a mapping for a TypedDict or a value is given as in a
-  file, and null switches an optional subconfig or group off. A group inside
+  file, and null switches an optional group off. A group inside
   has no option selected, so a mapping for it is an error that lists the
   options; it is selected with a dotted key, `training.optimizer=adam`, which
   applies after the dict. A string for a subconfig or a group is an error
@@ -347,10 +343,10 @@ named configs for the field. A mapping for a dataclass inside a dict for a
 TypedDict is an error in the same way: `wandb={inner:{x:1}}` points to
 `wandb.inner.x=1`. Hydra merges the dict into the dataclass.
 
-- An optional dataclass that is off is switched on by `_some_`, with the
-  defaults of its class, or by a named config, `ema=NAME`
-  ([unions.md](unions.md#optional-subconfigs)). Its fields are then set one
-  by one: `ema=_some_ ema.decay=0.5`. The error shows this.
+- An optional group that is off is switched on by selecting an option or a
+  named config, `ema=NAME`
+  ([unions.md](unions.md#switching-a-group-on)). Its fields are then set one
+  by one: `ema=some ema.decay=0.5`. The error says this.
 
 ### A hand-written parser
 
@@ -443,10 +439,8 @@ The question is only how to read `key=name`: as "select the config called
 dataclass, so `opt=weight_decay_adamw` is one too. `Config.seed` is an `int`,
 so `seed=123` is a value.
 
-For an optional subconfig or group, `null` switches it off, and for an
-optional subconfig, `_some_` switches it on: `ema=_some_`
-([unions.md](unions.md#optional-subconfigs)). Both are applied with the
-selections.
+For an optional group, `null` switches it off
+([unions.md](unions.md#optional-groups)). It is applied with the selections.
 
 The order of the arguments has no meaning: `model.kernel_size=3 model=cnn`
 is the same as `model=cnn model.kernel_size=3`. Selections are applied

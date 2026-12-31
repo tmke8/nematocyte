@@ -506,9 +506,10 @@ class Opt(TypedDict):
   default.
 - `NotRequired` is only for values. A subconfig or a group cannot be
   `NotRequired`: leaving a whole subconfig out of the dict is not
-  supported. A subconfig or a group that can be switched off is typed
-  `X | None` instead, and is `None` when it is off
-  ([unions.md](unions.md#optional-subconfigs)).
+  supported. A group that can be switched off is typed `X | None` instead,
+  and is `None` when it is off. For a subconfig, that is a group with one
+  option, `Annotated[X, Tag("some")] | None`
+  ([unions.md](unions.md#optional-groups)).
 - pydantic reads `Required`, `NotRequired` and `ReadOnly`. `ReadOnly` has no
   effect: pydantic warns that it does not enforce it, and nematocyte
   silences that warning.

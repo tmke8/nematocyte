@@ -42,7 +42,7 @@ class ConfigFile:
     """What `_self_` names under `_defaults_`: the config that the file extends."""
     defaults: dict[tuple[str, ...], str | None]
     """The other entries of `_defaults_`, by their path below the node of the
-    file. `None` switches off an optional subconfig or group."""
+    file. `None` switches off an optional group."""
     values: dict[str, Any]
     doc: str = ""
     """What the file says about itself, in its `_doc_`; empty if nothing."""

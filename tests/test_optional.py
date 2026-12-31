@@ -1,9 +1,13 @@
-"""Optional subconfigs, typed `X | None` (`design/unions.md`)."""
+"""Switching a subconfig on and off, and null for one that is always on.
 
-from dataclasses import dataclass, field
+A subconfig that can be off is an optional group with one option
+(`design/unions.md`).
+"""
+
+from dataclasses import dataclass, field, make_dataclass
 from pathlib import Path
 import re
-from typing import Annotated, Any, NotRequired, Optional, TypedDict, cast
+from typing import Annotated, Any, Literal, NotRequired, Optional, TypedDict, cast
 import warnings
 
 from pydantic import Discriminator, Tag
@@ -53,10 +57,13 @@ type Group = Annotated[
 ]
 
 
+type Ema = Annotated[EmaCfg, Tag("some")]
+
+
 @dataclass
 class Config:
-    ema: EmaCfg | None = field(default=None, doc="Off unless switched on.")
-    on: EmaCfg | None = field(default_factory=lambda: EmaCfg(decay=0.8))
+    ema: Ema | None = field(default=None, doc="Off unless switched on.")
+    on: Ema | None = field(default_factory=lambda: EmaCfg(decay=0.8))
     plain: Plain = field(default_factory=Plain)
     group: Group = field(default_factory=A)
     seed: int = 0
@@ -79,32 +86,71 @@ def configs(tmp_path: Path, files: dict[str, str]) -> Path:
 # -- the type ---------------------------------------------------------------
 
 
-def test_x_or_none_is_an_optional_subconfig() -> None:
+class NamedTd(TypedDict):
+    _option_: Literal["some"]
+    size: NotRequired[int]
+
+
+type AliasOfEma = EmaCfg
+
+
+@pytest.mark.parametrize(
+    "tp",
+    [EmaCfg | None, Optional[EmaCfg], AliasOfEma | None],  # noqa: UP045
+)
+@pytest.mark.parametrize("default", [None, EmaCfg])
+def test_a_dataclass_or_none_without_a_name_is_an_error(tp: Any, default: Any) -> None:
+    value = field(default_factory=default) if default else field(default=None)
+    cls = make_dataclass("C", [("ema", tp, value)])
+    with pytest.raises(SchemaError) as excinfo:
+        nematocyte.compose(cls)
+    message = str(excinfo.value)
+    assert "C.ema" in message
+    assert "EmaCfg | None" in message
+    # The spelling that the error shows is that of `Config.ema`.
+    assert 'Annotated[EmaCfg, Tag("some")] | None' in message
+
+
+def test_a_typeddict_or_none_without_a_name_is_an_error() -> None:
     @dataclass
     class C:
-        union: EmaCfg | None = None
-        optional: Optional[EmaCfg] = None  # noqa: UP045
+        td: InnerTd | None = None
+
+    with pytest.raises(SchemaError) as excinfo:
+        nematocyte.compose(C)
+    message = str(excinfo.value)
+    assert "C.td" in message
+    assert 'tuple[Literal["some"], InnerTd] | None' in message
+    assert '_option_: Literal["some"]' in message
+
+
+def test_a_class_or_none_with_a_name_is_an_optional_group() -> None:
+    @dataclass
+    class C:
+        tag: Annotated[EmaCfg, Tag("some")] | None = None
+        pair: tuple[Literal["some"], InnerTd] | None = None
+        key: NamedTd | None = None
 
     for info in class_fields(C).values():
-        assert info.kind is Kind.CONFIG
-        assert info.config_cls is EmaCfg
+        assert info.kind is Kind.GROUP
         assert info.optional
+        assert list(info.options) == ["some"]
+    assert compose_with(C) == C()
+    assert compose_with(C, ("tag=some", "pair=some", "key=some")) == C(
+        tag=EmaCfg(), pair=("some", {}), key={"_option_": "some"}
+    )
+
+
+def test_a_class_or_none_inside_a_value_needs_no_name() -> None:
+    @dataclass
+    class C:
+        items: list[Inner | None] = field(default_factory=list)
+
+    assert compose_with(C, ("items=[null,{size:3}]",)) == C([None, Inner(3)])
 
 
 def test_plain_subconfig_is_not_optional() -> None:
     assert not class_fields(Config)["plain"].optional
-
-
-def test_typeddict_can_be_an_optional_subconfig() -> None:
-    class Td(TypedDict):
-        a: int
-
-    @dataclass
-    class C:
-        td: Td | None = None
-
-    assert compose_with(C, ("td={a:3}",)) == C(td={"a": 3})
-    assert compose_with(C) == C(td=None)
 
 
 def compose_with[T](cls: type[T], overrides: tuple[str, ...] = ()) -> T:
@@ -121,10 +167,15 @@ class EmaTd(TypedDict):
     inner: InnerTd
 
 
+type NamedEmaTd = tuple[Literal["some"], EmaTd]
+
+
 @dataclass
 class TdConfig:
-    ema: EmaTd | None = None
-    on: EmaTd | None = field(default_factory=lambda: EmaTd(decay=0.8, inner={}))
+    ema: NamedEmaTd | None = None
+    on: NamedEmaTd | None = field(
+        default_factory=lambda: ("some", EmaTd(decay=0.8, inner={}))
+    )
 
 
 def compose_td(
@@ -133,20 +184,23 @@ def compose_td(
     return nematocyte.compose(TdConfig, config_dir, overrides=overrides)
 
 
-def test_not_required_subconfig_points_to_x_or_none() -> None:
+def test_not_required_subconfig_points_to_an_optional_group() -> None:
     class Td(TypedDict):
         ema: NotRequired[EmaCfg]
 
-    with pytest.raises(SchemaError, match=r"Td\.ema.*X \| None"):
+    with pytest.raises(SchemaError) as excinfo:
         class_fields(Td)
+    message = str(excinfo.value)
+    assert "Td.ema" in message
+    assert 'Annotated[EmaCfg, Tag("some")] | None' in message
 
 
 def test_default_of_another_class_is_an_error() -> None:
     @dataclass
     class C:
-        ema: EmaCfg | None = field(default_factory=cast("Any", Inner))
+        ema: Ema | None = field(default_factory=cast("Any", Inner))
 
-    with pytest.raises(SchemaError, match=r"C\.ema.*Inner.*EmaCfg"):
+    with pytest.raises(SchemaError, match=r"C\.ema.*Inner.*Options: some"):
         compose_with(C)
 
 
@@ -185,7 +239,7 @@ def test_null_among_the_values_points_to_defaults(tmp_path: Path, text: str) -> 
         compose(config_dir, config_name="c")
     message = str(excinfo.value)
     assert "c.yaml" in message
-    assert "'on' is an optional subconfig of Config" in message
+    assert "'on' is an optional group of Config" in message
     assert "_defaults_:\n      on: null" in message
     assert "leave out the key" in message
     assert "_replace_" not in message
@@ -202,7 +256,7 @@ def test_null_for_a_plain_subconfig_in_a_file_is_an_error(
     message = str(excinfo.value)
     assert "c.yaml" in message
     assert "'plain' is a subconfig of Config" in message
-    assert "Plain | None" in message
+    assert 'Annotated[Plain, Tag("some")] | None' in message
     assert "nothing under it is null too" in message
     assert "leave out the key" in message
 
@@ -212,7 +266,7 @@ def test_null_for_a_typeddict_in_a_file_points_to_replace(tmp_path: Path) -> Non
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(TdConfig, config_dir, config_name="c")
     message = str(excinfo.value)
-    assert "'ema' is an optional subconfig of TdConfig" in message
+    assert "'ema' is an optional group of TdConfig" in message
     assert "_defaults_:\n      ema: null" in message
     assert "ema: {_replace_: true}" in message
 
@@ -268,11 +322,11 @@ def test_an_empty_mapping_makes_a_dict_empty(tmp_path: Path) -> None:
 
 def test_null_for_a_nested_subconfig_in_a_dict_is_an_error() -> None:
     with pytest.raises(ConfigError) as excinfo:
-        compose_td(("ema={inner:null}",))
+        compose_td(("on={inner:null}",))
     message = str(excinfo.value)
-    assert "ema={inner:null}" in message
-    assert "'ema.inner' is a subconfig of EmaTd" in message
-    assert "InnerTd | None" in message
+    assert "on={inner:null}" in message
+    assert "'on.inner' is a subconfig of EmaTd" in message
+    assert 'tuple[Literal["some"], InnerTd] | None' in message
 
 
 def test_switching_off_drops_what_was_set_without_a_warning(tmp_path: Path) -> None:
@@ -288,7 +342,7 @@ def test_null_for_a_plain_subconfig_is_an_error() -> None:
         compose(overrides=("plain=null",))
     message = str(excinfo.value)
     assert "'plain=null'" in message
-    assert "Plain | None" in message
+    assert 'Annotated[Plain, Tag("some")] | None' in message
 
 
 def test_null_for_a_group_is_an_error() -> None:
@@ -336,22 +390,22 @@ def test_a_higher_file_switches_on_what_a_lower_one_switched_off(
         {
             "off.yaml": "_defaults_:\n  ema: null\n",
             "on_again.yaml": (
-                "_defaults_:\n  _self_: off\n  ema: _some_\nema:\n  every: 3\n"
+                "_defaults_:\n  _self_: off\n  ema: some\nema:\n  every: 3\n"
             ),
         },
     )
     assert compose(config_dir, config_name="on_again").ema == EmaCfg(every=3)
 
 
-# -- _some_ switches it on ------------------------------------------------------
+# -- the name of the option switches it on -----------------------------------------
 
 
-def test_some_under_defaults_switches_it_on(tmp_path: Path) -> None:
+def test_the_name_under_defaults_switches_it_on(tmp_path: Path) -> None:
     config_dir = configs(
         tmp_path,
         {
-            "switch_on.yaml": "_defaults_:\n  ema: _some_\n",
-            "with_values.yaml": "_defaults_:\n  ema: _some_\nema:\n  decay: 0.5\n",
+            "switch_on.yaml": "_defaults_:\n  ema: some\n",
+            "with_values.yaml": "_defaults_:\n  ema: some\nema:\n  decay: 0.5\n",
         },
     )
     assert compose(config_dir, config_name="switch_on").ema == EmaCfg()
@@ -359,62 +413,55 @@ def test_some_under_defaults_switches_it_on(tmp_path: Path) -> None:
     assert config.ema == EmaCfg(decay=0.5)
 
 
-def test_some_on_the_command_line_switches_it_on() -> None:
-    assert compose(overrides=("ema=_some_",)).ema == EmaCfg()
-    assert compose_td(("ema=_some_",)).ema == {"inner": {}}
+def test_the_name_on_the_command_line_switches_it_on() -> None:
+    assert compose(overrides=("ema=some",)).ema == EmaCfg()
+    assert compose_td(("ema=some",)).ema == ("some", {"inner": {}})
 
 
 @pytest.mark.parametrize(
     "overrides",
-    [("ema=_some_", "ema.decay=0.5"), ("ema.decay=0.5", "ema=_some_")],
+    [("ema=some", "ema.decay=0.5"), ("ema.decay=0.5", "ema=some")],
 )
-def test_some_applies_before_the_dotted_keys(overrides: tuple[str, ...]) -> None:
+def test_the_name_applies_before_the_dotted_keys(overrides: tuple[str, ...]) -> None:
     assert compose(overrides=overrides).ema == EmaCfg(decay=0.5)
 
 
 @pytest.mark.parametrize(
     ("overrides", "expected"),
-    [(("ema=null", "ema=_some_"), EmaCfg()), (("ema=_some_", "ema=null"), None)],
+    [(("ema=null", "ema=some"), EmaCfg()), (("ema=some", "ema=null"), None)],
 )
-def test_null_and_some_are_the_same_key(
+def test_null_and_the_name_are_the_same_key(
     overrides: tuple[str, ...], expected: EmaCfg | None
 ) -> None:
     assert compose(overrides=overrides).ema == expected
 
 
-def test_some_starts_from_the_class_defaults(tmp_path: Path) -> None:
-    # Not from the default instance of the field, `EmaCfg(decay=0.8)`.
-    config_dir = configs(tmp_path, {"off.yaml": "_defaults_:\n  on: null\n"})
-    assert compose(config_dir, ("on=_some_",), config_name="off").on == EmaCfg()
-
-
-def test_some_leaves_it_as_it_is_when_on(tmp_path: Path) -> None:
+def test_the_name_starts_again_when_it_is_on(tmp_path: Path) -> None:
+    # It is a selection as for any group: it starts from the defaults of the
+    # class, and warns about the values that it drops.
     config_dir = configs(
         tmp_path,
         {
-            "low.yaml": "_defaults_:\n  ema: _some_\nema:\n  every: 4\n",
-            "high.yaml": "_defaults_:\n  ema: _some_\n",
+            "low.yaml": "_defaults_:\n  ema: some\nema:\n  every: 4\n",
+            "high.yaml": "_defaults_:\n  ema: some\n",
         },
     )
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
+    with pytest.warns(nematocyte.DroppedValueWarning, match="ema.every=4"):
         config = compose(config_dir, ("+high",), config_name="low")
-        assert config.ema == EmaCfg(every=4)
-        assert compose(overrides=("on=_some_",)).on == EmaCfg(decay=0.8)
+    assert config.ema == EmaCfg()
+    assert compose(overrides=("on=some",)).on == EmaCfg()
 
 
-def test_nested_some_entry_switches_on_a_nested_subconfig(tmp_path: Path) -> None:
+def test_nested_entry_switches_on_a_nested_subconfig(tmp_path: Path) -> None:
     @dataclass
     class Outer:
-        ema: EmaCfg | None = None
+        ema: Ema | None = None
 
     @dataclass
     class Nested:
         outer: Outer = field(default_factory=Outer)
 
-    config_dir = configs(
-        tmp_path, {"c.yaml": "_defaults_:\n  outer:\n    ema: _some_\n"}
-    )
+    config_dir = configs(tmp_path, {"c.yaml": "_defaults_:\n  outer:\n    ema: some\n"})
     config = nematocyte.compose(Nested, config_dir, config_name="c")
     assert config.outer.ema == EmaCfg()
 
@@ -424,7 +471,7 @@ def test_self_in_a_nested_entry_switches_on_and_off(tmp_path: Path) -> None:
         tmp_path,
         {
             "ema/inner/big.yaml": "size: 9\n",
-            "switch_on.yaml": "_defaults_:\n  ema:\n    _self_: _some_\n    inner: big\n",
+            "switch_on.yaml": "_defaults_:\n  ema:\n    _self_: some\n    inner: big\n",
             "off.yaml": "_defaults_:\n  on:\n    _self_: null\n",
         },
     )
@@ -448,13 +495,13 @@ def test_nested_entry_under_null_in_the_same_mapping_is_an_error(
         compose(config_dir, config_name="c")
     message = str(excinfo.value)
     assert "c.yaml" in message
-    assert "'on' is an optional subconfig" in message
+    assert "'on' is an optional group" in message
 
 
 def test_error_for_an_entry_shows_the_nested_form(tmp_path: Path) -> None:
     @dataclass
     class Outer:
-        ema: EmaCfg | None = None
+        ema: Ema | None = None
 
     @dataclass
     class Nested:
@@ -463,98 +510,56 @@ def test_error_for_an_entry_shows_the_nested_form(tmp_path: Path) -> None:
     config_dir = configs(tmp_path, {"c.yaml": "outer:\n  ema:\n    decay: 0.5\n"})
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(Nested, config_dir, config_name="c")
-    assert "_defaults_:\n      outer:\n        ema: _some_" in str(excinfo.value)
+    assert "_defaults_:\n      outer:\n        ema: some" in str(excinfo.value)
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(Nested, overrides=["outer.ema.decay=0.5"])
-    assert "outer: {ema: _some_} under '_defaults_'" in str(excinfo.value)
+    assert "outer: {ema: some} under '_defaults_'" in str(excinfo.value)
 
 
-def test_some_for_a_subconfig_that_is_not_optional_is_an_error(
-    tmp_path: Path,
-) -> None:
-    config_dir = configs(tmp_path, {"c.yaml": "_defaults_:\n  plain: _some_\n"})
-    for overrides, config_name in [(("plain=_some_",), None), ((), "c")]:
-        with pytest.raises(ConfigError) as excinfo:
-            compose(config_dir, overrides, config_name=config_name)
-        message = str(excinfo.value)
-        assert "'plain' is a subconfig of Config" in message
-        assert "Plain, not Plain | None" in message
-    assert "c.yaml" in message
-
-
-def test_some_for_a_group_is_an_error(tmp_path: Path) -> None:
-    config_dir = configs(tmp_path, {"c.yaml": "_defaults_:\n  group: _some_\n"})
-    for overrides, config_name in [(("group=_some_",), None), ((), "c")]:
-        with pytest.raises(ConfigError) as excinfo:
-            compose(config_dir, overrides, config_name=config_name)
-        message = str(excinfo.value)
-        assert "'group' is a group of Config" in message
-        assert "group=a" in message
-        assert "Options: a, b" in message
-
-
-def test_some_as_self_of_a_preset_is_an_error(tmp_path: Path) -> None:
-    config_dir = configs(tmp_path, {"ema/fast.yaml": "_defaults_:\n  _self_: _some_\n"})
+def test_some_with_underscores_has_no_special_meaning() -> None:
+    # It switched on a subconfig typed `X | None`, before that became an error.
     with pytest.raises(ConfigError) as excinfo:
-        compose(config_dir, ("ema=fast",))
+        compose(overrides=("ema=_some_",))
     message = str(excinfo.value)
-    assert "fast.yaml" in message
-    assert "'_self_' cannot name it" in message
-    assert "ema: _some_" in message
+    assert "'ema' has no option or config called '_some_'" in message
+    assert "Options: some" in message
 
-
-def test_some_cannot_be_the_name_of_an_option() -> None:
     @dataclass
     class C:
-        group: Annotated[
-            Annotated[A, Tag("_some_")] | Annotated[B, Tag("b")],
-            Discriminator(nematocyte.pick),
-        ] = field(default_factory=A)
+        ema: Annotated[EmaCfg, Tag("_some_")] | None = None
 
-    with pytest.raises(SchemaError, match="'_some_' is not a valid name"):
-        nematocyte.compose(C)
+    assert compose_with(C, ("ema=_some_",)) == C(ema=EmaCfg())
 
 
-def test_a_config_file_called_some_is_not_a_preset(tmp_path: Path) -> None:
-    config_dir = configs(
-        tmp_path, {"ema/_some_.yaml": "decay: 0.5\n", "ema/fast.yaml": "every: 2\n"}
-    )
-    # `_some_` switches it on; the file is not read.
-    assert compose(config_dir, ("ema=_some_",)).ema == EmaCfg()
-    assert "_some_" not in help_text(Config, config_dir)
-    results = {
-        r.path.as_posix(): r.error
-        for r in nematocyte.validate_configs(Config, config_dir)
-    }
-    assert results["ema/fast.yaml"] is None
-    error = str(results["ema/_some_.yaml"])
-    assert "ema/_some_.yaml cannot be selected" in error
-
-
-# -- a preset or a dict switches it on --------------------------------------------
+# -- a config switches it on, and a dict or a mapping does not ----------------------
 
 
 def test_dict_for_an_optional_dataclass_is_an_error(tmp_path: Path) -> None:
-    config_dir = configs(tmp_path, {"ema/fast.yaml": "decay: 0.5\n"})
+    config_dir = configs(tmp_path, {"ema/some/fast.yaml": "decay: 0.5\n"})
     with pytest.raises(ConfigError) as excinfo:
         compose(config_dir, ("ema={decay:0.5}",))
     message = str(excinfo.value)
     assert "'ema={decay:0.5}'" in message
-    assert "'ema' is a subconfig of Config, and EmaCfg is a dataclass" in message
+    assert "'ema' is a group of Config, whose options are dataclasses" in message
     assert "switched off" in message
-    assert "ema=_some_ ema.decay=0.5" in message
     assert "ema=NAME" in message
-    assert "Presets: fast" in message
+    assert "Options: some" in message
+    assert "From files: some/fast" in message
 
 
-def test_dict_switches_on_an_optional_typeddict() -> None:
-    assert compose_td(("ema={decay:0.5}",)).ema == {"decay": 0.5, "inner": {}}
-    assert compose_td(("ema={}",)).ema == {"inner": {}}
+@pytest.mark.parametrize("override", ["ema={decay:0.5}", "ema={}"])
+def test_dict_does_not_switch_on_a_typeddict(override: str) -> None:
+    with pytest.raises(ConfigError) as excinfo:
+        compose_td((override,))
+    message = str(excinfo.value)
+    assert repr(override) in message
+    assert "'ema' is an optional group of TdConfig" in message
+    assert "ema=some" in message
 
 
 def test_nested_dict_goes_into_the_nested_subconfig() -> None:
-    config = compose_td(("ema={inner:{size:4}}",))
-    assert config.ema == {"inner": {"size": 4}}
+    config = compose_td(("on={inner:{size:4}}",))
+    assert config.on == ("some", {"inner": {"size": 4}})
 
 
 @pytest.mark.parametrize(
@@ -562,20 +567,22 @@ def test_nested_dict_goes_into_the_nested_subconfig() -> None:
 )
 def test_mapping_in_a_file_does_not_switch_it_on(tmp_path: Path, text: str) -> None:
     # Hydra switches it on; nematocyte switches it on under `_defaults_`.
-    config_dir = configs(tmp_path, {"c.yaml": text})
+    config_dir = configs(tmp_path, {"c.yaml": text, "ema/some/fast.yaml": ""})
     with pytest.raises(ConfigError) as excinfo:
         compose(config_dir, config_name="c")
     message = str(excinfo.value)
     assert "c.yaml" in message
-    assert "'ema' is an optional subconfig of Config (EmaCfg | None)" in message
+    assert "'ema' is an optional group of Config" in message
     assert "switched off" in message
-    assert "_defaults_:\n      ema: _some_" in message
+    assert "_defaults_:\n      ema: some" in message
+    assert "Options: some" in message
+    assert "From files: some/fast" in message
 
 
 def test_mapping_in_a_preset_shows_the_path_from_the_preset(tmp_path: Path) -> None:
     @dataclass
     class Outer:
-        ema: EmaCfg | None = None
+        ema: Ema | None = None
 
     @dataclass
     class Nested:
@@ -586,8 +593,8 @@ def test_mapping_in_a_preset_shows_the_path_from_the_preset(tmp_path: Path) -> N
         nematocyte.compose(Nested, config_dir, overrides=("outer=fast",))
     message = str(excinfo.value)
     assert "fast.yaml" in message
-    assert "'outer.ema' is an optional subconfig of Outer" in message
-    assert "_defaults_:\n      ema: _some_" in message
+    assert "'outer.ema' is an optional group of Outer" in message
+    assert "_defaults_:\n      ema: some" in message
 
 
 def test_mapping_in_a_file_merges_when_it_is_on(tmp_path: Path) -> None:
@@ -602,53 +609,71 @@ def test_switching_on_starts_from_the_class_defaults(tmp_path: Path) -> None:
         {
             "off.yaml": "_defaults_:\n  on: null\n",
             "on_again.yaml": (
-                "_defaults_:\n  _self_: off\n  on: _some_\non:\n  every: 3\n"
+                "_defaults_:\n  _self_: off\n  on: some\non:\n  every: 3\n"
             ),
-            "on/three.yaml": "every: 3\n",
+            "on/some/three.yaml": "every: 3\n",
         },
     )
     assert compose(config_dir, config_name="on_again").on == EmaCfg(every=3)
-    assert compose(config_dir, ("on=three",), config_name="off").on == EmaCfg(every=3)
-
-
-def test_dict_for_an_optional_typeddict_that_is_on_replaces_it() -> None:
-    # Not merged into the default, `{decay: 0.8}`.
-    assert compose_td(("on={every:3}",)).on == {"every": 3, "inner": {}}
-
-
-def test_preset_switches_it_on(tmp_path: Path) -> None:
-    config_dir = configs(
-        tmp_path,
-        {
-            "ema/fast.yaml": "decay: 0.5\n",
-            "with_fast.yaml": "_defaults_:\n  ema: fast\n",
-        },
+    assert compose(config_dir, ("on=some/three",), config_name="off").on == EmaCfg(
+        every=3
     )
-    assert compose(config_dir, ("ema=fast",)).ema == EmaCfg(decay=0.5)
+
+
+def test_dict_for_a_typeddict_that_is_on_replaces_it() -> None:
+    # Not merged into the default, `{decay: 0.8}`.
+    assert compose_td(("on={every:3}",)).on == ("some", {"every": 3, "inner": {}})
+
+
+@pytest.mark.parametrize(
+    ("file", "text", "name"),
+    [
+        ("ema/fast.yaml", "_defaults_:\n  _self_: some\ndecay: 0.5\n", "fast"),
+        ("ema/some/fast.yaml", "decay: 0.5\n", "some/fast"),
+    ],
+)
+def test_config_in_the_directory_switches_it_on(
+    tmp_path: Path, file: str, text: str, name: str
+) -> None:
+    config_dir = configs(
+        tmp_path, {file: text, "with_fast.yaml": f"_defaults_:\n  ema: {name}\n"}
+    )
+    assert compose(config_dir, (f"ema={name}",)).ema == EmaCfg(decay=0.5)
     assert compose(config_dir, config_name="with_fast").ema == EmaCfg(decay=0.5)
 
 
-def test_preset_that_extends_a_preset_switches_it_on(tmp_path: Path) -> None:
+def test_config_that_does_not_say_which_option_it_extends(tmp_path: Path) -> None:
+    # Also with one option, as for any group: a second one can be added.
+    config_dir = configs(tmp_path, {"ema/fast.yaml": "decay: 0.5\n"})
+    with pytest.raises(ConfigError) as excinfo:
+        compose(config_dir, ("ema=fast",))
+    message = str(excinfo.value)
+    assert "fast.yaml" in message
+    assert "_self_: <option>" in message
+    assert "Options: some" in message
+
+
+def test_config_that_extends_a_config_switches_it_on(tmp_path: Path) -> None:
     config_dir = configs(
         tmp_path,
         {
-            "ema/fast.yaml": "decay: 0.5\n",
-            "ema/faster.yaml": "_defaults_:\n  _self_: fast\nevery: 2\n",
+            "ema/some/fast.yaml": "decay: 0.5\n",
+            "ema/some/faster.yaml": "_defaults_:\n  _self_: some/fast\nevery: 2\n",
         },
     )
-    config = compose(config_dir, ("ema=faster",))
+    config = compose(config_dir, ("ema=some/faster",))
     assert config.ema == EmaCfg(decay=0.5, every=2)
 
 
-def test_preset_starts_an_optional_subconfig_that_is_on_again(tmp_path: Path) -> None:
-    # `on` is on, with the default instance `EmaCfg(decay=0.8)`, and `run`
-    # sets `decay` again. A preset starts from the class defaults, as an
-    # option of a group does, and warns about the value that it drops.
+def test_config_starts_again_when_it_is_on(tmp_path: Path) -> None:
+    # `on` is on, with the default instance `EmaCfg(decay=0.8)`, and `my_run`
+    # sets `decay` again.
     config_dir = configs(
-        tmp_path, {"on/fast.yaml": "every: 5\n", "my_run.yaml": "on:\n  decay: 0.5\n"}
+        tmp_path,
+        {"on/some/fast.yaml": "every: 5\n", "my_run.yaml": "on:\n  decay: 0.5\n"},
     )
     with pytest.warns(nematocyte.DroppedValueWarning, match="on.decay=0.5"):
-        config = compose(config_dir, ("on=fast",), config_name="my_run")
+        config = compose(config_dir, ("on=some/fast",), config_name="my_run")
     assert config.on == EmaCfg(every=5)
 
 
@@ -659,7 +684,7 @@ def test_preset_starts_an_optional_subconfig_that_is_on_again(tmp_path: Path) ->
     "overrides",
     [("ema.decay=0.5",), ("ema=null", "ema.decay=0.5"), ("ema.decay=0.5", "ema=null")],
 )
-def test_dotted_key_under_a_subconfig_that_is_off_is_an_error(
+def test_dotted_key_while_it_is_off_is_an_error(
     overrides: tuple[str, ...],
 ) -> None:
     with pytest.raises(ConfigError) as excinfo:
@@ -667,40 +692,24 @@ def test_dotted_key_under_a_subconfig_that_is_off_is_an_error(
     message = str(excinfo.value)
     assert "'ema.decay=0.5'" in message
     assert "'ema.decay' cannot be set" in message
-    assert "EmaCfg" in message
-    assert "Config" in message
-    # A dataclass is switched on by `_some_` or a named config, not a dict.
-    assert "ema=_some_ ema.decay=0.5" in message
-    assert "ema: _some_ under '_defaults_'" in message
-    assert "ema=NAME" in message
+    assert "'ema' is an optional group of Config" in message
+    assert "ema=some on the command line" in message
+    assert "ema: some under '_defaults_'" in message
+    assert "Options: some" in message
     assert "ema={" not in message
 
 
-def test_dotted_key_under_a_typeddict_that_is_off_points_to_a_dict() -> None:
-    with pytest.raises(ConfigError) as excinfo:
-        compose_td(("ema.decay=0.5",))
-    message = str(excinfo.value)
-    assert "'ema.decay' cannot be set" in message
-    assert "EmaTd | None" in message
-    assert "ema={decay:0.5}" in message
-    assert "ema=_some_" in message
-
-
-def test_dotted_selection_under_a_subconfig_that_is_off_is_an_error(
-    tmp_path: Path,
-) -> None:
-    config_dir = configs(
-        tmp_path, {"ema/inner/big.yaml": "size: 9\n", "ema/on.yaml": "every: 1\n"}
-    )
+def test_dotted_selection_while_it_is_off_is_an_error(tmp_path: Path) -> None:
+    config_dir = configs(tmp_path, {"ema/inner/big.yaml": "size: 9\n"})
     with pytest.raises(ConfigError) as excinfo:
         compose(config_dir, ("ema.inner=big",))
-    assert "ema=NAME" in str(excinfo.value)
+    assert "ema=some" in str(excinfo.value)
     # Switched on, the preset of the nested subconfig applies.
-    config = compose(config_dir, ("ema=on", "ema.inner=big"))
+    config = compose(config_dir, ("ema=some", "ema.inner=big"))
     assert config.ema == EmaCfg(inner=Inner(size=9))
 
 
-def test_nested_defaults_entry_under_a_subconfig_that_is_off_is_an_error(
+def test_nested_defaults_entry_while_it_is_off_is_an_error(
     tmp_path: Path,
 ) -> None:
     config_dir = configs(
@@ -714,37 +723,31 @@ def test_nested_defaults_entry_under_a_subconfig_that_is_off_is_an_error(
         compose(config_dir, config_name="c")
     message = str(excinfo.value)
     assert "c.yaml" in message
-    assert "'ema' is an optional subconfig" in message
+    assert "'ema' is an optional group" in message
 
 
 @pytest.mark.parametrize(
     "overrides",
-    [("ema={decay:0.5}", "ema.every=4"), ("ema.every=4", "ema={decay:0.5}")],
+    [("on={decay:0.5}", "on.every=4"), ("on.every=4", "on={decay:0.5}")],
 )
-def test_dict_switches_on_before_the_dotted_keys(overrides: tuple[str, ...]) -> None:
+def test_dict_applies_before_the_dotted_keys(overrides: tuple[str, ...]) -> None:
     # A dict is applied with the selections, before every value.
-    assert compose_td(overrides).ema == {"decay": 0.5, "every": 4, "inner": {}}
+    expected = ("some", {"decay": 0.5, "every": 4, "inner": {}})
+    assert compose_td(overrides).on == expected
 
 
-@pytest.mark.parametrize(
-    ("overrides", "expected"),
-    [
-        (("ema={decay:0.2}", "ema={decay:0.5}"), {"decay": 0.5, "inner": {}}),
-        (("ema={every:2}", "ema={decay:0.5}"), {"decay": 0.5, "inner": {}}),
-    ],
-)
-def test_two_dicts_for_the_same_key_the_last_one_wins(
-    overrides: tuple[str, ...], expected: dict[str, Any]
-) -> None:
-    assert compose_td(overrides).ema == expected
+@pytest.mark.parametrize("first", ["on={decay:0.2}", "on={every:2}"])
+def test_two_dicts_for_the_same_key_the_last_one_wins(first: str) -> None:
+    config = compose_td((first, "on={decay:0.5}"))
+    assert config.on == ("some", {"decay": 0.5, "inner": {}})
 
 
-def test_preset_and_dict_are_the_same_key(tmp_path: Path) -> None:
-    config_dir = configs(tmp_path, {"ema/fast.yaml": "decay: 0.5\nevery: 7\n"})
-    config = compose_td(("ema=fast", "ema={every:3}"), config_dir)
-    assert config.ema == {"every": 3, "inner": {}}
-    config = compose_td(("ema={every:3}", "ema=fast"), config_dir)
-    assert config.ema == {"decay": 0.5, "every": 7, "inner": {}}
+def test_config_and_dict_are_the_same_key(tmp_path: Path) -> None:
+    config_dir = configs(tmp_path, {"on/some/fast.yaml": "decay: 0.5\nevery: 7\n"})
+    config = compose_td(("on=some/fast", "on={every:3}"), config_dir)
+    assert config.on == ("some", {"every": 3, "inner": {}})
+    config = compose_td(("on={every:3}", "on=some/fast"), config_dir)
+    assert config.on == ("some", {"decay": 0.5, "every": 7, "inner": {}})
 
 
 @pytest.mark.parametrize(
@@ -763,44 +766,51 @@ def test_unset_applies_after_a_dict_for_the_typeddict(
     assert compose_with(C, overrides).td == {}
 
 
-@pytest.mark.parametrize(
-    ("overrides", "expected"),
-    [
-        (("ema=null", "ema={}"), {"inner": {}}),
-        (("ema={every:2}", "ema=null"), None),
-    ],
-)
-def test_null_and_a_dict_are_the_same_key(
-    overrides: tuple[str, ...], expected: dict[str, Any] | None
-) -> None:
-    assert compose_td(overrides).ema == expected
+def test_null_and_a_dict_are_the_same_key() -> None:
+    assert compose_td(("on={every:2}", "on=null")).on is None
+    # The last one wins, so nothing switches it off.
+    config = compose_td(("on=null", "on={every:2}"))
+    assert config.on == ("some", {"every": 2, "inner": {}})
 
 
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        ("outer.ema=null", "outer={ema:{decay:0.5}}"),
-        ("outer={ema:{decay:0.5}}", "outer.ema=null"),
-    ],
-)
-def test_null_under_a_dict_applies_after_it(overrides: tuple[str, ...]) -> None:
+@pytest.mark.parametrize("selection", ["null", "some"])
+@pytest.mark.parametrize("step", [1, -1])
+def test_a_selection_under_a_dict_applies_after_it(selection: str, step: int) -> None:
     class Outer(TypedDict):
-        ema: EmaTd | None
+        ema: NamedEmaTd | None
+        size: NotRequired[int]
 
     @dataclass
     class C:
         outer: Outer = field(default_factory=lambda: Outer(ema=None))
 
-    assert compose_with(C, overrides).outer == {"ema": None}
+    overrides = ("outer={size:1}", f"outer.ema={selection}")
+    config = compose_with(C, overrides[::step])
+    ema = None if selection == "null" else ("some", {"inner": {}})
+    assert config.outer == {"ema": ema, "size": 1}
 
 
-def test_null_and_preset_are_the_same_key(tmp_path: Path) -> None:
-    config_dir = configs(tmp_path, {"ema/fast.yaml": "decay: 0.5\n"})
-    assert compose(config_dir, ("ema=fast", "ema=null")).ema is None
-    assert compose(config_dir, ("ema=null", "ema=fast")).ema == EmaCfg(decay=0.5)
+def test_null_inside_a_dict_switches_it_off() -> None:
+    class Outer(TypedDict):
+        ema: NamedEmaTd | None
+
+    @dataclass
+    class C:
+        outer: Outer = field(
+            default_factory=lambda: Outer(ema=("some", EmaTd(inner={})))
+        )
+
+    assert compose_with(C, ("outer={ema:null}",)).outer == {"ema": None}
 
 
-def test_tilde_on_an_optional_subconfig_points_to_null() -> None:
+def test_null_and_a_config_are_the_same_key(tmp_path: Path) -> None:
+    config_dir = configs(tmp_path, {"ema/some/fast.yaml": "decay: 0.5\n"})
+    assert compose(config_dir, ("ema=some/fast", "ema=null")).ema is None
+    config = compose(config_dir, ("ema=null", "ema=some/fast"))
+    assert config.ema == EmaCfg(decay=0.5)
+
+
+def test_tilde_points_to_null() -> None:
     with pytest.raises(ConfigError) as excinfo:
         compose(overrides=("~on",))
     message = str(excinfo.value)
@@ -846,19 +856,19 @@ def test_dict_for_a_dataclass_inside_a_typeddict_is_an_error() -> None:
 
 def test_unknown_key_in_the_dict_is_an_error() -> None:
     with pytest.raises(ConfigError) as excinfo:
-        compose_td(("ema={decayy:0.5}",))
+        compose_td(("on={decayy:0.5}",))
     message = str(excinfo.value)
-    assert "ema={decayy:0.5}" in message
+    assert "on={decayy:0.5}" in message
     assert "'decayy' is not a field of EmaTd" in message
     assert "Did you mean 'decay'?" in message
 
 
 def test_string_for_a_nested_subconfig_in_the_dict_points_to_a_selection() -> None:
     with pytest.raises(ConfigError) as excinfo:
-        compose_td(("ema={inner:big}",))
+        compose_td(("on={inner:big}",))
     message = str(excinfo.value)
-    assert "ema={inner:big}" in message
-    assert "ema.inner=big" in message
+    assert "on={inner:big}" in message
+    assert "on.inner=big" in message
     assert "_defaults_" not in message
 
 
@@ -875,7 +885,7 @@ def test_dict_for_a_group_of_dataclasses_is_an_error() -> None:
 # -- the rest of the node ---------------------------------------------------------
 
 
-def test_interpolation_under_a_subconfig_that_is_off_is_an_error() -> None:
+def test_interpolation_while_it_is_off_is_an_error() -> None:
     with pytest.raises(ConfigError) as excinfo:
         compose(overrides=("seed=${ema.every}",))
     message = str(excinfo.value)
@@ -883,20 +893,21 @@ def test_interpolation_under_a_subconfig_that_is_off_is_an_error() -> None:
     assert "switched off" in message
 
 
-def test_interpolation_under_a_subconfig_that_is_on() -> None:
+def test_interpolation_while_it_is_on() -> None:
     assert compose(overrides=("seed=${on.every}", "on.every=3")).seed == 3
 
 
 def test_run_config_holds_null() -> None:
     _, data = nematocyte.compose_with_dict(Config)
     assert data["ema"] is None
-    assert data["on"] == {"decay": 0.8, "every": 1, "inner": {"size": 1}}
+    inner = {"size": 1}
+    assert data["on"] == {"_option_": "some", "decay": 0.8, "every": 1, "inner": inner}
 
 
 def test_from_run_config_reads_null(tmp_path: Path) -> None:
-    config_dir = configs(tmp_path, {"ema/two.yaml": "every: 2\n"})
+    config_dir = configs(tmp_path, {"ema/some/two.yaml": "every: 2\n"})
     config, data = nematocyte.compose_with_dict(
-        Config, config_dir, config_name=None, overrides=("on=null", "ema=two")
+        Config, config_dir, config_name=None, overrides=("on=null", "ema=some/two")
     )
     assert nematocyte.from_run_config(Config, data) == config
 
@@ -904,32 +915,27 @@ def test_from_run_config_reads_null(tmp_path: Path) -> None:
 # -- --help and --cfg -------------------------------------------------------------
 
 
-def test_help_shows_the_type_and_null_when_off() -> None:
+def test_help_shows_null_when_off_and_the_name_when_on() -> None:
     text = help_text(Config)
-    assert re.search(
-        r"^ema=null +\[EmaCfg \| null\] Off unless switched on\.$", text, re.M
-    )
+    assert re.search(r"^ema=null +Off unless switched on\.$", text, re.M)
+    assert re.search(r"^ +some +Exponential moving average", text, re.M)
     assert "ema.decay" not in text
-    assert re.search(r"^on: +\[EmaCfg \| null\] Exponential moving", text, re.M)
+    assert re.search(r"^on=some ", text, re.M)
     assert re.search(r"^on\.decay=0\.8 ", text, re.M)
 
 
-def test_help_lists_the_presets_when_off(tmp_path: Path) -> None:
-    config_dir = configs(tmp_path, {"ema/fast.yaml": "_doc_: Decays fast.\n"})
+def test_help_lists_the_configs_when_off(tmp_path: Path) -> None:
+    config_dir = configs(tmp_path, {"ema/some/fast.yaml": "_doc_: Decays fast.\n"})
     text = help_text(Config, config_dir)
-    assert re.search(r"^ +Presets:\n +fast +Decays fast\.$", text, re.M)
+    assert re.search(r"^ +From files:\n +some/fast +Decays fast\.$", text, re.M)
 
 
-def test_cfg_shows_null_when_off(tmp_path: Path) -> None:
-    config_dir = configs(tmp_path, {"ema/on.yaml": "every: 1\n"})
-    text = cfg_text(Config, config_dir, overrides=("on=null", "ema=on"))
+def test_cfg_shows_null_when_off() -> None:
+    text = cfg_text(Config, overrides=("on=null", "ema=some"))
+    assert "# Options: some. Selected: null.\non: null\n" in text
     assert (
-        "# Exponential moving average of the weights. (EmaCfg | null)\non: null\n"
-        in text
-    )
-    assert (
-        "# Off unless switched on. (EmaCfg | null)\nema:\n  # (float)\n  decay: 0.99\n"
-        in text
+        "# Off unless switched on. Options: some. Selected: some.\n"
+        "ema:\n  # (float)\n  decay: 0.99\n" in text
     )
 
 
@@ -951,26 +957,27 @@ def run_main(config_dir: Path, args: list[str]) -> tuple[int, list[Config]]:
     return 0, seen
 
 
-def test_sweep_over_null_and_presets(
+def test_sweep_over_null_and_configs(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     config_dir = configs(
-        tmp_path, {"ema/fast.yaml": "every: 7\n", "ema/slow.yaml": "decay: 0.5\n"}
+        tmp_path,
+        {"ema/some/fast.yaml": "every: 7\n", "ema/some/slow.yaml": "decay: 0.5\n"},
     )
-    code, seen = run_main(config_dir, ["-m", "ema=null,slow,fast"])
+    code, seen = run_main(config_dir, ["-m", "ema=null,some/slow,some/fast"])
     capsys.readouterr()
     assert code == 0
     assert [c.ema for c in seen] == [None, EmaCfg(decay=0.5), EmaCfg(every=7)]
 
 
-def test_sweep_over_null_and_some(capsys: pytest.CaptureFixture[str]) -> None:
-    code, seen = run_main(empty_config_dir(), ["-m", "ema=null,_some_"])
+def test_sweep_over_null_and_the_name(capsys: pytest.CaptureFixture[str]) -> None:
+    code, seen = run_main(empty_config_dir(), ["-m", "ema=null,some"])
     capsys.readouterr()
     assert code == 0
     assert [c.ema for c in seen] == [None, EmaCfg()]
 
 
-def test_sweep_under_a_subconfig_that_is_off_is_an_error(
+def test_sweep_while_it_is_off_is_an_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     code, seen = run_main(empty_config_dir(), ["-m", "ema.decay=0.5,0.9"])
@@ -978,10 +985,10 @@ def test_sweep_under_a_subconfig_that_is_off_is_an_error(
     assert not seen
     err = capsys.readouterr().err
     assert "ema.decay=0.5" in err
-    assert "ema=NAME" in err
+    assert "ema=some" in err
 
 
-def test_optuna_key_under_a_subconfig_that_is_off_is_an_error(
+def test_optuna_key_while_it_is_off_is_an_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     args = ["-m", "run.sweeper=optuna", "ema.decay=interval(0.5, 0.9)"]
@@ -996,11 +1003,11 @@ def test_optuna_key_under_a_subconfig_that_is_off_is_an_error(
 # -- validation -------------------------------------------------------------------
 
 
-def test_validator_checks_presets_of_a_subconfig_that_is_off(tmp_path: Path) -> None:
+def test_validator_checks_the_configs_when_it_is_off(tmp_path: Path) -> None:
     config_dir = configs(
         tmp_path,
         {
-            "ema/fast.yaml": "decay: 0.5\n",
+            "ema/some/fast.yaml": "decay: 0.5\n",
             "ema/inner/big.yaml": "size: 9\n",
             "ema/inner/bad.yaml": "sise: 9\n",
         },
@@ -1009,7 +1016,7 @@ def test_validator_checks_presets_of_a_subconfig_that_is_off(tmp_path: Path) -> 
         r.path.as_posix(): r.error
         for r in nematocyte.validate_configs(Config, config_dir)
     }
-    assert results["ema/fast.yaml"] is None
+    assert results["ema/some/fast.yaml"] is None
     assert results["ema/inner/big.yaml"] is None
     error = str(results["ema/inner/bad.yaml"])
     assert "ema/inner/bad.yaml" in error

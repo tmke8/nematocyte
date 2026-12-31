@@ -292,23 +292,32 @@ the import path as a string, not the class. See
 
 ### Switched off and on under `_defaults_` in a file
 
-An optional subconfig, `ema: EmaCfg | None`, and an optional group,
-`model: Model | None` with `None` outside the union of the group, are
-switched off under `_defaults_` in a file, next to the selections:
+An optional group, `model: Model | None` with `None` outside the union of
+the group, is switched off under `_defaults_` in a file, next to the
+selections:
 
 ```yaml
 _defaults_:
   model: null
 ```
 
-An optional subconfig is switched on in the same place, with `_some_`,
-which Hydra does not have. On the command line it is `ema=_some_`. If the
-subconfig is off, it starts from the defaults of its class; if it is on, it
-stays as it is:
+Where Hydra has `ema: Optional[EmaCfg]`, for a single class, nematocyte has
+an optional group with one option. The class needs a name, which switches it
+on:
+
+```python
+@dataclass
+class Config:
+    ema: Annotated[EmaCfg, Tag("some")] | None = None
+```
+
+`ema: EmaCfg | None` is an error that shows this spelling. The name is
+selected in the same place as any option, and on the command line it is
+`ema=some`:
 
 ```yaml
 _defaults_:
-  ema: _some_
+  ema: some
 
 ema:
   decay: 0.5
@@ -329,25 +338,24 @@ under `_defaults_`, leaving out the key, or, for a TypedDict,
 
 | In the body of a file | Hydra | nematocyte |
 | --- | --- | --- |
-| `ema: null`, for `ema: EmaCfg \| None` | `None` | Error, which shows the entry under `_defaults_` |
+| `ema: null`, for an optional `ema` | `None` | Error, which shows the entry under `_defaults_` |
 | `ema:` with only comments under it | `None` | The same error |
 | `plain: null`, for `plain: Plain` | Error | Error |
 | `counts: null`, for `counts: dict[str, int]` | Error | Error, which shows `counts: {}` |
 | `maybe: null`, for `maybe: dict[str, int] \| None` | `None` | `None` |
-| `ema: {decay: 0.5}` or `ema: {}`, with `ema` off | Switches it on | Error, which shows `ema: _some_` under `_defaults_` |
+| `ema: {decay: 0.5}` or `ema: {}`, with `ema` off | Switches it on | Error, which shows `ema: some` under `_defaults_` |
 
 The Hydra column was tested by merging into the structured config with
 OmegaConf, as Hydra does.
 
 On the command line, `model=null` switches it off, where Hydra crashes
 ("Config group override must be a string or a list"). A group is switched
-on by selecting an option, as in `model=cnn`, and a subconfig by `_some_`
-or a named config. A mapping among the values does not switch either on,
-and neither does a dotted key: `model.kernel=2` while the group is off is
-an error that points to `model=NAME`, and `ema.decay=0.5` while `ema` is
-off one that points to `ema=_some_ ema.decay=0.5`. On the command line, a dataclass is not given a dict
+on by selecting an option, as in `model=cnn`, or a named config. A mapping
+among the values does not switch it on, and neither does a dotted key:
+`model.kernel=2` while the group is off is an error that lists the options.
+On the command line, a dataclass is not given a dict
 ([below](#a-dict-replaces-and-a-dataclass-takes-none)). See
-[unions.md](design/unions.md#optional-subconfigs).
+[unions.md](design/unions.md#optional-groups).
 
 ### A hand-written `__init__` is not called
 
@@ -376,8 +384,7 @@ With a primary config `good_run.yaml` that sets `model.activation: selu` and
 `opt=NAME` means the same whether `opt` is a group or a plain subconfig.
 To keep a value, set it again after the selection. nematocyte warns, with a
 `nematocyte.DroppedValueWarning`, when a selection drops a value that a
-lower layer set and nothing sets it again. `opt=_some_`, which switches on
-an optional subconfig, is not a selection, and keeps what was set. See
+lower layer set and nothing sets it again. See
 [composition.md](design/composition.md#layers).
 
 ## Config files
@@ -450,8 +457,7 @@ _defaults_:
   nested form.
 - `- opt: null`, which Hydra needs so that `opt=NAME` works without `+`, is
   not needed, and is an error. Under `_defaults_`, null only switches off
-  an optional subconfig or group, `model: null`, which is not what it
-  means in Hydra, and `_some_` switches on an optional subconfig
+  an optional group, `model: null`, which is not what it means in Hydra
   ([above](#switched-off-and-on-under-_defaults_-in-a-file)).
 - A key `defaults`, as in Hydra, is an error that suggests `_defaults_`,
   unless the node has a field of that name. A list is an error that shows
@@ -567,13 +573,14 @@ it, and is only for a TypedDict and for a value:
 | `optimizer={beta1:0.5}`, for a group of TypedDicts | Merges into the selected option | Replaces what is set in the selected option, which stays selected |
 | `opt={lr:0.1}`, for a dataclass `opt` | Merges into it | Error, which shows `opt.lr=0.1` |
 | `model={num_hidden:2}`, for a group of dataclasses | Merges into the selected option | Error, which shows `model.num_hidden=2` |
-| `ema={decay:0.5}`, for `ema: EmaCfg \| None = None`, a dataclass | Switches it on | Error, which shows `ema=_some_ ema.decay=0.5` |
+| `ema={decay:0.5}`, for an optional `ema` that is off | Switches it on | Error, which points to selecting an option |
 
 To change one key of a TypedDict and keep the others, use a dotted key,
 `wandb.name=foo`, as for a dataclass. A dict is the same key as `wandb=NAME`
 and `wandb=null`, so the last one wins, and dotted keys under it are applied
-after it, in either order. To switch on an optional dataclass with values
-of your own, use `_some_` and dotted keys: `ema=_some_ ema.decay=0.5`. See [cli.md](design/cli.md#a-dict-for-a-typeddict-replaces-it).
+after it, in either order. To switch on an optional group with values of
+your own, select the option and use dotted keys: `ema=some ema.decay=0.5`.
+See [cli.md](design/cli.md#a-dict-for-a-typeddict-replaces-it).
 
 ### `~` only leaves out a TypedDict key
 
@@ -585,7 +592,7 @@ file set it. Leaving out a key that nothing set is not an error.
 `~key=value` is an error, and so is `~KEY` on a required key, on a field of
 a dataclass, and on a subconfig or a group. Such a field is set to `null`
 instead, if it takes `None`, and the error says so. This includes an
-optional subconfig: `~ema` does not switch it off, but is an error that
+optional group: `~ema` does not switch it off, but is an error that
 points to `ema=null`. It does not switch it off in Hydra either, where the
 key is deleted and the default of the dataclass comes back, without a
 warning:
