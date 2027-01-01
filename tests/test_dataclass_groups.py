@@ -289,6 +289,29 @@ def test_a_config_saved_with_the_old_key_can_be_read() -> None:
     assert config == Config(outer=Outer(model=Cnn(width=2)), model=Fcn())
 
 
+def test_a_saved_list_of_a_tuple_can_be_read_next_to_the_old_key() -> None:
+    # Before 0.7, a union of tuples was a value, which was saved as a list. The
+    # old key makes pydantic fail, so that the tree is rebuilt.
+    data: dict[str, Any] = {
+        "outer": {"_option_": "outer", "norm": ["LN", {"eps": 0.5}]},
+        "model": {"_option_": "fcn"},
+        "norm": ["BN", {}],
+    }
+    config = nematocyte.from_run_config(Config, data)
+    outer = Outer(norm=("LN", NormKwargs(eps=0.5)))
+    assert config == Config(outer=outer, model=Fcn(), norm=("BN", NormKwargs()))
+
+    wrong: list[tuple[Any, str]] = [
+        (["XN", {}], "'XN' is not an option"),
+        (["BN", {"typo": 1}], "norm.typo: 'typo' is not a field"),
+        (["BN"], "has to be a mapping of its fields"),
+    ]
+    for norm, expected in wrong:
+        with pytest.raises(ConfigError) as info:
+            nematocyte.from_run_config(Config, {**data, "norm": norm})
+        assert expected in str(info.value)
+
+
 def test_a_left_out_optional_group_is_off_when_the_tree_is_rebuilt() -> None:
     # The old key makes pydantic fail, so that the tree is rebuilt.
     data = {"model": {"_option_": "fcn"}}

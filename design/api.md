@@ -411,8 +411,10 @@ that JSON holds as text can come back as text (see below).
   names the key, the class and the options. In a plain subconfig or at the
   root, each of the two is an unknown key.
 - For a group of dataclasses, `_option_` is accepted in the place of
-  `_tag_`, so that a `config.json` from before version 0.7 can still be
-  read.
+  `_tag_`, and for a group of tuples the list `["BN", {"momentum": 0.2}]`, so
+  that a `config.json` from before version 0.7 can still be read. This does
+  not include an item of a `list[Model]` with the key `_option_`, or an
+  optional subconfig that was on, which was saved without a name.
 - A key that the mapping leaves out takes the default in the class, as it
   would without any config file: a value its class default, and a subconfig
   or a group the default of the field. A group that is left out and has no

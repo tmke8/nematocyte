@@ -183,8 +183,9 @@ def from_run_config[C](config_cls: TypeForm[C], data: Mapping[str, JSONValue]) -
     a config file is, but no interpolation is resolved and no config file is
     read.
 
-    A group of dataclasses can also name its option under ``_option_``, as in
-    a `config.json` that was saved before nematocyte 0.7.
+    A group of dataclasses can also name its option under ``_option_``, and a
+    group of tuples can be a list, ``["name", {...}]``, as in a `config.json`
+    that was saved before nematocyte 0.7.
 
     Args:
         config_cls: The root config class, a dataclass or a TypedDict.

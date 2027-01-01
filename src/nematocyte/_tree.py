@@ -403,6 +403,11 @@ def _split_option(
 
     The option of a subconfig is `None`.
     """
+    if info.as_tuple and isinstance(value, list):
+        pair = cast("list[Any]", value)
+        if len(pair) == 2 and isinstance(pair[0], str) and isinstance(pair[1], Mapping):
+            # Before version 0.7, such a tuple was a value, and saved as a list.
+            value = {**cast("Mapping[Any, Any]", pair[1]), info.option_key: pair[0]}
     if not isinstance(value, Mapping):
         what = "a group" if info.kind is Kind.GROUP else "a subconfig"
         raise ConfigError(
