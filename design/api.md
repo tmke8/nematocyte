@@ -271,35 +271,46 @@ that is the value, because pydantic reads enums by value
 ([deserializer.md](deserializer.md)). `hydra-qol` uses the name instead,
 because Hydra reads enums by name.
 
-### Reading a saved config with pydantic alone
-
-pydantic reads a group of dataclasses or of tuples as a list of the option and
-the fields, `["fcn", {"num_hidden": 1}]`, and not as a dict
-([deserializer.md](deserializer.md#handing-over-the-option)). This function
-turns a `config.json`, or what `run_config()` returned, into that form. It does
-not need the config classes:
+### Reading a saved config with pydantic
 
 ```python
-def for_pydantic(value):
-    if isinstance(value, list):
-        return [for_pydantic(item) for item in value]
-    if not isinstance(value, dict):
-        return value
-    fields = {key: for_pydantic(item) for key, item in value.items()}
-    return [fields.pop("_tag_"), fields] if "_tag_" in fields else fields
+data = json.loads((run_dir / ".nematocyte" / "config.json").read_text())
+text = json.dumps(nematocyte.for_pydantic(data["model"]))
+model = TypeAdapter(Model).validate_json(text, strict=True)
 ```
 
-Then pydantic reads it, and rejects every unknown key:
+`from_run_config` ([below](#reading-the-config-of-a-run-back)) is the way to
+read a whole config. `for_pydantic` is for a program that calls pydantic
+itself, to do what `from_run_config` does not:
 
-```python
-text = json.dumps(for_pydantic(json.loads(path.read_text())))
-config = TypeAdapter(Config).validate_json(text, strict=True, extra="forbid")
-```
+- **Reading a part of a config**, as above, where `Model` is the type of the
+  group, a union. `from_run_config` takes only a dataclass or a TypedDict.
+- **Ignoring unknown keys**, with `extra="ignore"` in the call of pydantic,
+  for a config that was saved when its class had other fields.
+  `from_run_config` makes every unknown key an error.
 
-`from_run_config` ([below](#reading-the-config-of-a-run-back)) does the same,
-and has better errors. The function is right for every config that nematocyte
-saved, because the key is reserved, also inside a value such as a
-`dict[str, Any]` ([deserializer.md](deserializer.md#reserved-names)).
+pydantic does not read the option of a group where `config.json` has it
+([deserializer.md](deserializer.md#handing-over-the-option)). The function
+returns a copy in the form that pydantic reads.
+
+- It takes any JSON value, the whole config or a part of it, and does not need
+  the config classes. It is typed as `JSONValue`, both ways.
+- The form of the result is not specified, and can change in any release. It is
+  only to be given to pydantic, with classes that use the `Option` of the
+  same nematocyte.
+- pydantic has to read the result as JSON, with `validate_json`. In strict
+  mode, `validate_python` does not take a list for a tuple.
+- It is right for every config that nematocyte saved, because the key `_tag_`
+  is reserved, also inside a value such as a `dict[str, Any]`
+  ([deserializer.md](deserializer.md#reserved-names)).
+- In a `config.json` from before version 0.7, a group of dataclasses has the
+  key `_option_`, as a group of TypedDicts does. Without the classes, the two
+  cannot be told apart, so the function leaves the key as it is.
+  `from_run_config` reads such a file.
+
+The function is part of the library, and not a few lines to copy from here,
+because the form has to fit what `Option` tells pydantic. The classes import
+nematocyte for `Option` anyway.
 
 ### The overrides of the current job
 

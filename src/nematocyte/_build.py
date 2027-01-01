@@ -15,9 +15,9 @@ from ._json_form import (
     as_step,
     find_key,
     first_difference,
+    for_pydantic,
     is_json_form,
     to_json_form,
-    with_options_as_pairs,
     without_json_form,
 )
 from ._overrides import format_value
@@ -80,7 +80,7 @@ def _json_problems(root: Node, skip: str | None) -> list[str]:
 def _reserved_key_problems(root: Node, skip: str | None) -> list[str]:
     """The errors for values with a key that means something else to nematocyte.
 
-    `with_options_as_pairs` would take the mapping for the option of a group.
+    `for_pydantic` would take the mapping for the option of a group.
     A value can name the option of a dataclass if its type has an `Option`,
     such as ``list[Model]``, where `Model` is the type of a group.
     """
@@ -464,7 +464,7 @@ def validate(cls: type, tree: Any) -> object:
     unknown key is an error, also inside a value. The errors are those of
     pydantic, and those of a constructor.
     """
-    text = json.dumps(with_options_as_pairs(tree))
+    text = json.dumps(for_pydantic(tree))
     return class_adapter(cls).validate_json(text, strict=True, extra="forbid")
 
 

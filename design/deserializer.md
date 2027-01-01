@@ -307,9 +307,9 @@ return core_schema.no_info_after_validator_function(lambda pair: pair[1], pair)
   `model._tag_` and `model.num_hidden` are keys that a run can be found by.
   The list would have no keys.
 - **One form is turned into the other without the config classes**, by
-  looking only for the key `_tag_`. So a saved config can be read with
-  pydantic alone
-  ([api.md](api.md#reading-a-saved-config-with-pydantic-alone)). This is why
+  looking only for the key `_tag_`. `nematocyte.for_pydantic` does this, also
+  for a part of a config
+  ([api.md](api.md#reading-a-saved-config-with-pydantic)). This is why
   dataclasses do not share the key `_option_` with TypedDicts, where the key
   has to stay in the dict.
 

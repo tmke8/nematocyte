@@ -1,10 +1,8 @@
 """Groups of dataclasses, and the JSON that pydantic reads (`design/unions.md`)."""
 
-from collections.abc import Callable
 from dataclasses import dataclass, field, make_dataclass
 import json
-from pathlib import Path
-import re
+from types import MappingProxyType
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
 from pydantic import Discriminator, Field, TypeAdapter, ValidationError
@@ -223,20 +221,9 @@ def test_each_kind_of_group_names_its_option_in_its_own_way() -> None:
     assert nematocyte.from_run_config(Config, data) == config
 
 
-def snippet() -> Callable[[Any], Any]:
-    """The function that `design/api.md` shows for reading a saved config."""
-    text = (Path(__file__).parent.parent / "design" / "api.md").read_text()
-    found = re.search(r"```python\n(def for_pydantic.*?)```", text, re.DOTALL)
-    assert found is not None
-    names: dict[str, Any] = {}
-    exec(found[1], names)
-    return names["for_pydantic"]
-
-
-def test_pydantic_reads_a_saved_config_strictly_without_nematocyte(
+def test_for_pydantic_reads_a_saved_config(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    for_pydantic = snippet()
     seen: list[tuple[Config, Any]] = []
 
     @nematocyte.main(Config, config_path=empty_config_dir())
@@ -249,13 +236,47 @@ def test_pydantic_reads_a_saved_config_strictly_without_nematocyte(
     [(config, data)] = seen
 
     def read(data: Any) -> Config:
-        text = json.dumps(for_pydantic(data))
+        text = json.dumps(nematocyte.for_pydantic(data))
         return TypeAdapter(Config).validate_json(text, strict=True, extra="forbid")
 
     assert read(data) == config
     data["outer"]["model"]["typo"] = 1
     with pytest.raises(ValidationError, match="typo"):
         read(data)
+
+
+def test_for_pydantic_reads_a_part_of_a_config() -> None:
+    config, data = nematocyte.compose_with_dict(Config, overrides=EVERYTHING)
+    assert config.outer is not None
+    outer = cast("dict[str, Any]", data["outer"])
+    adapter: TypeAdapter[Fcn | Cnn] = TypeAdapter(Model)
+    text = json.dumps(nematocyte.for_pydantic(outer["model"]))
+    assert adapter.validate_json(text, strict=True) == config.outer.model
+
+    # A field that the class no longer has can be ignored.
+    part = {**outer["model"], "removed": 1}
+    text = json.dumps(nematocyte.for_pydantic(part))
+    with pytest.raises(ValidationError, match="removed"):
+        adapter.validate_json(text, strict=True, extra="forbid")
+    read = adapter.validate_json(text, strict=True, extra="ignore")
+    assert read == config.outer.model
+
+
+def test_for_pydantic_returns_a_copy_and_takes_any_json_value() -> None:
+    data: dict[str, Any] = {
+        "model": {"_tag_": "fcn", "width": 2},
+        "tags": ["a", {"b": 1}],
+    }
+    before = json.dumps(data)
+    result: Any = nematocyte.for_pydantic(data)
+    result["tags"][1]["b"] = 2
+    assert json.dumps(data) == before
+    # A mapping need not be a dict.
+    proxy = MappingProxyType({"model": MappingProxyType(data["model"])})
+    text = json.dumps(nematocyte.for_pydantic(proxy))
+    assert TypeAdapter(Config).validate_json(text).model == Fcn(width=2)
+    for value in (None, True, 1, 0.5, "text", [], {}):
+        assert nematocyte.for_pydantic(value) == value
 
 
 def test_a_config_saved_with_the_old_key_can_be_read() -> None:

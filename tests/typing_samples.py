@@ -255,7 +255,14 @@ assert_type(
     nematocyte.filter_config(MappingProxyType({"lr": 0.1}), exclude={"lr"}),
     dict[str, nematocyte.JSONValue],
 )
+# `for_pydantic` takes a whole config or any part of it.
+assert_type(nematocyte.for_pydantic(nematocyte.run_config()), nematocyte.JSONValue)
+assert_type(
+    nematocyte.for_pydantic(nematocyte.run_config()["model"]), nematocyte.JSONValue
+)
+assert_type(nematocyte.for_pydantic(loose["model"]), nematocyte.JSONValue)
 # It takes the plain dicts, not the config object.
+nematocyte.for_pydantic(composed)  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 nematocyte.filter_config(composed, exclude=["lr"])  # pyright: ignore[reportArgumentType]  # mypy: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 # The values have to be JSON values.
 nematocyte.from_run_config(Config, {"opt": Opt()})  # pyright: ignore[reportArgumentType]  # mypy: ignore[dict-item]  # ty: ignore[invalid-argument-type]
