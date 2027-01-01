@@ -16,9 +16,8 @@ from warnings import deprecated
 from pydantic import ValidationError
 
 from . import _check
-from ._build import build, build_settings, build_with_json
+from ._build import build, build_settings, build_with_json, validate
 from ._check import Check, run_check
-from ._core import class_adapter
 from ._errors import PACKAGE_DIR, ConfigError, DroppedValueWarning
 from ._globals import GlobalSettings, apply_globals
 from ._interpolation import JobInfo, StartValues, job_path, job_subdir_name, resolve
@@ -357,13 +356,13 @@ def job() -> _check.Job:
 def run_config() -> dict[str, JSONValue]:
     """Return the config of the current job, as it is saved in `config.json`.
 
-    It is the resolved tree as plain dicts, lists and scalars, with the
-    option of each group under ``_option_``, or as ``["name", {...}]`` for a
-    group of tuples: what the job's `.nematocyte/config.json` holds, whether
-    or not that file has been written. `from_run_config` turns it back into the config object. The
-    result is a copy, which can be changed freely. Outside a run this is an
-    error; `compose_with_dict` gives the same dict there, with the config
-    object.
+    It is the resolved tree as plain dicts, lists and scalars: what the job's
+    `.nematocyte/config.json` holds, whether or not that file has been
+    written. The mapping of a group names its option, under ``_option_`` for
+    TypedDicts and under ``_tag_`` for dataclasses and tuples.
+    `from_run_config` turns it back into the config object. The result is a
+    copy, which can be changed freely. Outside a run this is an error;
+    `compose_with_dict` gives the same dict there, with the config object.
 
     The values are typed as `JSONValue`, so a nested value has to be narrowed
     before it is used, or the result cast to `dict[str, Any]`.
@@ -464,12 +463,13 @@ def _config_object(
     constructor depends on where or when it runs. Then the tree is rebuilt,
     so that the error names the keys, as `build` does.
     """
+    tree = json.loads(job.config)
     try:
-        return class_adapter(entry.config_cls).validate_json(job.config, strict=True)
+        return validate(entry.config_cls, tree)
     except ValidationError:
         # Outside the handler, so that pydantic's error is not chained to it.
         pass
-    root = node_from_json_tree(entry.config_cls, json.loads(job.config), source=source)
+    root = node_from_json_tree(entry.config_cls, tree, source=source)
     return build(root)
 
 

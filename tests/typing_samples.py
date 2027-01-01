@@ -14,9 +14,10 @@ from typing import Annotated, Any, Literal, NotRequired, TypedDict, assert_type,
 import typing_extensions
 import warnings
 
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator
 
 import nematocyte
+from nematocyte import Option
 
 
 @dataclass(kw_only=True)
@@ -35,28 +36,25 @@ class Opt:
 
 
 # A group through a reusable alias ...
-type Model = Annotated[
-    Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-    Discriminator(nematocyte.pick),
-]
+type Model = Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
 
 
 @dataclass(kw_only=True)
 class Config:
     model: Model = field(default_factory=Fcn, doc="The model architecture.")
     # ... and a group that is declared inline.
-    encoder: Annotated[
-        Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=Cnn)
+    encoder: Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")] = field(
+        default_factory=Cnn
+    )
     opt: Opt = field(default_factory=Opt)
     seed: int = 42
 
 
 # -- annotated unions ----------------------------------------------------------
 
-# `nematocyte.pick` is accepted as the discriminator of a group.
-assert_type(Discriminator(nematocyte.pick), Discriminator)
+# The name of an option is a string.
+assert_type(Option("fcn"), Option)
+assert_type(Option("fcn").name, str)
 
 
 def use_groups(config: Config) -> None:
@@ -79,16 +77,12 @@ class WithOptionalGroups:
     model: Model | None = None
     # ... and inline, on by default.
     encoder: (
-        Annotated[
-            Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-            Discriminator(nematocyte.pick),
-        ]
-        | None
-    ) = field(default_factory=Cnn)
+        Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
+    ) | None = field(default_factory=Cnn)
 
     # A group with one option can be optional too, off or on by default.
-    single: Annotated[Fcn, Tag("fcn")] | None = None
-    warmup: Annotated[Opt, Tag("some")] | None = field(default_factory=Opt)
+    single: Annotated[Fcn, Option("fcn")] | None = None
+    warmup: Annotated[Opt, Option("some")] | None = field(default_factory=Opt)
 
 
 def use_optional_groups(config: WithOptionalGroups) -> None:
@@ -225,7 +219,7 @@ saved = json.loads(Path("config.json").read_text())
 assert_type(nematocyte.from_run_config(Config, saved), Config)
 assert_type(
     nematocyte.from_run_config(
-        Config, {"model": {"_option_": "cnn", "kernel_size": 3}, "seed": 1}
+        Config, {"model": {"_tag_": "cnn", "kernel_size": 3}, "seed": 1}
     ),
     Config,
 )
@@ -237,11 +231,11 @@ assert_type(nematocyte.run_config(), dict[str, nematocyte.JSONValue])
 model = nematocyte.run_config()["model"]
 assert_type(model, nematocyte.JSONValue)
 if isinstance(model, Mapping):
-    option_name = model["_option_"]
+    option_name = model["_tag_"]
     if isinstance(option_name, str):
         assert_type(option_name, str)
 loose = cast("dict[str, Any]", nematocyte.run_config())
-assert_type(loose["model"]["_option_"], Any)
+assert_type(loose["model"]["_tag_"], Any)
 assert_type(nematocyte.from_run_config(Config, nematocyte.run_config()), Config)
 # `filter_config` takes any mapping of JSON values, and the keys as an iterable.
 assert_type(
@@ -477,7 +471,7 @@ assert_type(
     | None,
 )
 assert_type(
-    nematocyte.from_run_config(WithTuples, {"norm": ["BN", {"momentum": 0.2}]}),
+    nematocyte.from_run_config(WithTuples, {"norm": {"_tag_": "BN", "momentum": 0.2}}),
     WithTuples,
 )
 

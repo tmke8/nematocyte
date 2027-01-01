@@ -111,13 +111,13 @@ def test_what_nematocyte_writes(tmp_path: Path) -> None:
         "overrides.json",
     ]
     config = json.loads((internal / "config.json").read_text())
-    # The resolved config, as `compose_with_dict` gives it, with `_option_`
-    # for the groups.
+    # The resolved config, as `compose_with_dict` gives it, with
+    # `_tag_` for the groups.
     _, expected = nematocyte.compose_with_dict(
         Config, overrides=["flag=true", "model=cnn", "wandb.group=2026-42"]
     )
     assert config == expected
-    assert config["model"]["_option_"] == "cnn"
+    assert config["model"]["_tag_"] == "cnn"
     assert config["wandb"]["group"] == "2026-42"
     assert json.loads((internal / "overrides.json").read_text()) == [
         "flag=true",

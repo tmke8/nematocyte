@@ -7,9 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Discriminator, Tag
-
-import nematocyte
+from nematocyte import Option
 from nematocyte._build import build
 from nematocyte._compose import Composer
 from nematocyte._interpolation import StartValues, resolve
@@ -32,10 +30,10 @@ class LayerNorm:
     eps: float = 1e-5
 
 
-type Norm = Annotated[
-    Annotated[BatchNorm, Tag("batchnorm")] | Annotated[LayerNorm, Tag("layernorm")],
-    Discriminator(nematocyte.pick),
-]
+type Norm = (
+    Annotated[BatchNorm, Option("batchnorm")]
+    | Annotated[LayerNorm, Option("layernorm")]
+)
 
 
 @dataclass(kw_only=True)
@@ -59,10 +57,7 @@ class Cnn:
     norm: Norm = field(default_factory=BatchNorm, doc="The normalisation layer.")
 
 
-type Model = Annotated[
-    Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-    Discriminator(nematocyte.pick),
-]
+type Model = Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
 
 
 @dataclass(kw_only=True)
@@ -124,10 +119,9 @@ class Wandb:
 class Config:
     """Train a model on a dataset."""
 
-    dm: Annotated[
-        Annotated[Celeba, Tag("celeba")] | Annotated[Cmnist, Tag("cmnist")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=Cmnist, doc="The dataset to train on.")
+    dm: Annotated[Celeba, Option("celeba")] | Annotated[Cmnist, Option("cmnist")] = (
+        field(default_factory=Cmnist, doc="The dataset to train on.")
+    )
     model: Model = field(default_factory=Fcn, doc="The model architecture.")
     opt: Opt = field(default_factory=Opt)
     wandb: Wandb = field(default_factory=Wandb)

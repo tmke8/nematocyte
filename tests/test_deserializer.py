@@ -15,22 +15,14 @@ from decimal import Decimal
 import enum
 import math
 from pathlib import Path
-from typing import Annotated, Any, Literal, NamedTuple, TypedDict
+from typing import Annotated, Any, Literal, NamedTuple, NotRequired, TypedDict
 from typing_extensions import sentinel
 
-from pydantic import (
-    AfterValidator,
-    ConfigDict,
-    Discriminator,
-    Field,
-    ImportString,
-    Tag,
-    with_config,
-)
+from pydantic import AfterValidator, ConfigDict, Field, ImportString, with_config
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, SchemaError
+from nematocyte import ConfigError, Option, SchemaError
 from nematocyte._json_form import is_json_form
 
 from .helpers import Celeba, Cmnist, Config, Fcn
@@ -281,10 +273,7 @@ def test_triple_question_mark_is_an_ordinary_string(tmp_path: Path) -> None:
 def test_group_without_default_needs_a_selection() -> None:
     @dataclass
     class Root:
-        dm: Annotated[
-            Annotated[Celeba, Tag("celeba")] | Annotated[Cmnist, Tag("cmnist")],
-            Discriminator(nematocyte.pick),
-        ]
+        dm: Annotated[Celeba, Option("celeba")] | Annotated[Cmnist, Option("cmnist")]
 
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(Root)
@@ -345,10 +334,9 @@ class FrozenAdam:
 class FrozenRoot:
     seed: int = 0
     sub: FrozenSub = field(default_factory=FrozenSub)
-    opt: Annotated[
-        Annotated[FrozenSgd, Tag("sgd")] | Annotated[FrozenAdam, Tag("adam")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=FrozenSgd)
+    opt: Annotated[FrozenSgd, Option("sgd")] | Annotated[FrozenAdam, Option("adam")] = (
+        field(default_factory=FrozenSgd)
+    )
     doubled: int = field(default=0, init=False)
 
     def __post_init__(self) -> None:
@@ -387,10 +375,9 @@ class KwOnlyRoot:
     _: KW_ONLY
     size: int = 1
     sub: KwOnlySub = field(default_factory=lambda: KwOnlySub(1))
-    dm: Annotated[
-        Annotated[Celeba, Tag("celeba")] | Annotated[Cmnist, Tag("cmnist")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=Cmnist)
+    dm: Annotated[Celeba, Option("celeba")] | Annotated[Cmnist, Option("cmnist")] = (
+        field(default_factory=Cmnist)
+    )
 
 
 def test_kw_only_marker(tmp_path: Path) -> None:
@@ -453,20 +440,32 @@ def test_bool_default_for_a_number_is_rejected() -> None:
     assert "the default of Root.seed" in message
 
 
-def test_unknown_key_in_a_dataclass_value_is_ignored() -> None:
-    # Composition checks the keys of the config classes; inside a value,
-    # the pydantic config of the class decides, and pydantic ignores them.
-    @dataclass
-    class Item:
-        x: int = 0
+@dataclass
+class Item:
+    x: int = 0
 
-    @dataclass
-    class Root:
-        items: list[Item] = field(default_factory=list)
 
-    config = nematocyte.compose(Root, overrides=["items=[{x:1}]"])
-    assert config.items == [Item(x=1)]
-    assert nematocyte.compose(Root, overrides=["items=[{y:1}]"]).items == [Item()]
+class ItemDict(TypedDict):
+    x: NotRequired[int]
+
+
+@with_config(ConfigDict(extra="allow"))
+@dataclass
+class OpenItem:
+    x: int = 0
+
+
+@pytest.mark.parametrize("item", [Item, ItemDict, OpenItem])
+def test_unknown_key_in_a_value_is_an_error(item: Any) -> None:
+    # The call to pydantic forbids it, whatever the class says for itself.
+    root = make_dataclass("Root", [("items", list[item], field(default_factory=list))])
+    nematocyte.compose(root, overrides=["items=[{x:1}]"])
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(root, overrides=["items=[{x:1},{y:1}]"])
+    message = str(excinfo.value)
+    assert "\nitems[1].y: " in message
+    assert "Root.items" in message
+    assert "the override 'items=[{x:1},{y:1}]'" in message
 
 
 @with_config(ConfigDict(extra="forbid"))

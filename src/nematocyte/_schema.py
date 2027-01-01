@@ -12,13 +12,19 @@ import functools
 import inspect
 import re
 import sys
-from typing import Any, TypeIs, cast
+from typing import Any, Literal, TypeIs, cast
 from typing_extensions import TypeForm
 
 from pydantic_core import SchemaValidator
 
 from ._core import CoreClass, CoreType, core_class
-from ._errors import GROUP_SPELLING, OPTION_KEY, TYPEDDICT_GROUP_SPELLING, SchemaError
+from ._errors import (
+    GROUP_SPELLING,
+    OPTION_KEY,
+    TAG_KEY,
+    TYPEDDICT_GROUP_SPELLING,
+    SchemaError,
+)
 from ._types import is_config_class, is_typeddict_class
 
 __all__ = [
@@ -26,6 +32,7 @@ __all__ = [
     "FieldInfo",
     "Fields",
     "Kind",
+    "OptionKind",
     "class_doc",
     "class_fields",
     "config_class",
@@ -35,7 +42,6 @@ __all__ = [
     "is_dict_or_frozendict",
     "is_exact_dict_or_frozendict",
     "optional_hint",
-    "pick",
     "subconfig",
     "validate_schema",
 ]
@@ -51,27 +57,6 @@ REPLACE_KEY = "_replace_"
 """The key of a mapping for a `TypedDict` that replaces what was set before."""
 
 _OPTION_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
-
-
-def pick(value: Any) -> str | None:
-    """Pick the option of a group of dataclasses, for pydantic.
-
-    A group is a union whose members carry a pydantic ``Tag``, with this
-    function as the ``Discriminator``::
-
-        model: Annotated[
-            Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-            Discriminator(nematocyte.pick),
-        ]
-
-    The option is the ``_option_`` key of the mapping for the group, as
-    nematocyte passes it to pydantic and as ``nematocyte.run_config`` returns it.
-    """
-    if isinstance(value, Mapping):
-        option = cast("Mapping[str, Any]", value).get(OPTION_KEY)
-        if isinstance(option, str):
-            return option
-    return None
 
 
 def _check_option_name(name: object, where: str) -> str:
@@ -99,6 +84,9 @@ class Kind(enum.Enum):
     GROUP = "group"
     """A group: one of several config classes, selected by name."""
 
+
+type OptionKind = Literal["dataclass", "typeddict", "tuple"]
+"""How the options of a group are declared: each has another form in JSON."""
 
 type Fields = dict[str, FieldInfo]
 
@@ -129,16 +117,17 @@ class FieldInfo:
     it takes the pydantic config of the class around it.
     """
     tagged: bool = False
-    """For a group: whether the union has a `Discriminator`.
+    """For a group of TypedDicts: whether the union has a `Discriminator`.
 
     pydantic then puts the option into the location of an error, after the
     name of the field.
     """
-    as_tuple: bool = False
-    """For a group: whether an option is a tuple of its name and a `TypedDict`.
+    option_kind: OptionKind | None = None
+    """For a group: what its options are.
 
-    The type is then a union of ``tuple[Literal["name"], SomeTypedDict]``, and
-    the option is ``["name", {...}]`` in JSON form, without `_option_`.
+    - ``dataclass``: a dataclass with an `Option`.
+    - ``typeddict``: a `TypedDict` with the key `_option_`.
+    - ``tuple``: a ``tuple[Literal["name"], SomeTypedDict]``.
     """
     initvar: bool = False
     required: bool = True
@@ -156,6 +145,21 @@ class FieldInfo:
     def fields_of(self, option: str | None = None) -> Fields:
         """The fields of the option called `option`, or of the subconfig."""
         return _fields(self.nested[option])
+
+    @property
+    def as_tuple(self) -> bool:
+        """Whether this is a group of tuples."""
+        return self.option_kind == "tuple"
+
+    @property
+    def is_pair(self) -> bool:
+        """Whether pydantic reads the group as a pair of the name and the fields."""
+        return self.option_kind in ("dataclass", "tuple")
+
+    @property
+    def option_key(self) -> str:
+        """The key that names the option of this group in the config as JSON."""
+        return TAG_KEY if self.is_pair else OPTION_KEY
 
     @property
     def is_text(self) -> bool:
@@ -251,29 +255,13 @@ def _declared_option(member: CoreClass) -> str | None:
     return _check_option_name(names[0], where)
 
 
-def _check_member_extra(member: CoreClass, where: str) -> None:
-    """Refuse a dataclass option whose pydantic config handles unknown keys.
-
-    nematocyte passes the option of a group to pydantic as the key
-    `_option_` next to the fields, and pydantic drops it as an unknown key.
-    """
-    extra = member.extra
-    if extra in ("forbid", "allow"):
-        raise SchemaError(
-            f"{where}: the option {member.cls.__name__} of the group sets "
-            f"extra={extra!r} in its pydantic config. nematocyte passes the "
-            f"option of a group to pydantic under the key {OPTION_KEY!r}, which "
-            f"the class has to ignore, so it cannot set 'extra' for itself."
-        )
-
-
 @dataclass(frozen=True)
 class _Analysis:
     kind: Kind
     options: dict[str, CoreClass] = dataclasses.field(default_factory=dict)
     config_cls: CoreClass | None = None
     tagged: bool = False
-    as_tuple: bool = False
+    option_kind: OptionKind | None = None
     optional: bool = False
 
 
@@ -284,7 +272,7 @@ def optional_hint(cls: type) -> str:
         f'tuple[Literal["some"], {name}] | None, or {name} | None if '
         f'{name} has the key {OPTION_KEY}: Literal["some"]'
         if is_typeddict_class(cls)
-        else f'Annotated[{name}, Tag("some")] | None'
+        else f'Annotated[{name}, Option("some")] | None'
     )
     return (
         f"A subconfig that can be switched off is a group with one option, "
@@ -297,19 +285,23 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
     inner = tp.without_none()
     optional = inner is not None
     if inner is not None:
-        # In `Annotated[X, Tag("x")] | None`, the tag is on the inside.
+        # In `Annotated[X, Option("x")] | None`, the name is on the inside.
         tp = inner
     tuples = tp.tuple_options()
     if tuples is not None:
         options = _tuple_options(tuples, where)
-        return _Analysis(Kind.GROUP, options=options, as_tuple=True, optional=optional)
+        return _Analysis(
+            Kind.GROUP, options=options, option_kind="tuple", optional=optional
+        )
     members = tp.members()
-    if not any(member.is_class for member in members):
+    if not any(member.is_class or member.option is not None for member in members):
         return _Analysis(Kind.VALUE)
     discriminated = tp.discriminator is not None
-    if len(members) == 1 and not discriminated:
-        config_cls = CoreClass.of(members[0])
-        if members[0].tag is None and _declared_option(config_cls) is None:
+    (first, *others) = members
+    if not others and not discriminated and first.is_class:
+        config_cls = CoreClass.of(first)
+        unnamed = first.option is None and first.tag is None
+        if unnamed and _declared_option(config_cls) is None:
             if optional:
                 name = config_cls.cls.__name__
                 raise SchemaError(
@@ -319,17 +311,24 @@ def _analyse(tp: CoreType, where: str) -> _Analysis:
             return _Analysis(Kind.CONFIG, config_cls=config_cls)
     options = _options(members, where)
     typeddicts = any(is_typeddict_class(cls.cls) for cls in options.values())
-    if len(options) > 1 and (
-        tp.discriminator != OPTION_KEY if typeddicts else tp.discriminator is not pick
-    ):
+    or_none = " | None" if optional else ""
+    if typeddicts and len(options) > 1 and tp.discriminator != OPTION_KEY:
         # pydantic needs no discriminator to pick the only option.
-        spelling = TYPEDDICT_GROUP_SPELLING if typeddicts else GROUP_SPELLING
         raise SchemaError(
-            f"{where}: the union of a group needs exactly one Discriminator, as in "
-            f"{spelling}{' | None' if optional else ''}."
+            f"{where}: the union of a group of TypedDicts needs exactly one "
+            f"Discriminator, as in {TYPEDDICT_GROUP_SPELLING}{or_none}."
+        )
+    if discriminated and not typeddicts:
+        raise SchemaError(
+            f"{where}: the union of a group of dataclasses has no Discriminator; "
+            f"the Option of each member is enough: {GROUP_SPELLING}{or_none}."
         )
     return _Analysis(
-        Kind.GROUP, options=options, tagged=discriminated, optional=optional
+        Kind.GROUP,
+        options=options,
+        tagged=discriminated,
+        option_kind="typeddict" if typeddicts else "dataclass",
+        optional=optional,
     )
 
 
@@ -373,9 +372,10 @@ def _options(members: list[CoreType], where: str) -> dict[str, CoreClass]:
             )
         member = CoreClass.of(tp)
         if is_typeddict_class(member.cls):
-            if tp.tag is not None:
+            if tp.tag is not None or tp.option is not None:
+                what = "Option" if tp.tag is None else "Tag"
                 raise SchemaError(
-                    f"{where}: a Tag is not used for a TypedDict "
+                    f"{where}: a {what} is not used for a TypedDict "
                     f"({member.cls.__name__}). A TypedDict names its option in its "
                     f'own key instead: {OPTION_KEY}: Literal["..."].'
                 )
@@ -387,14 +387,18 @@ def _options(members: list[CoreType], where: str) -> dict[str, CoreClass]:
                     f'{OPTION_KEY}: Literal["..."].'
                 )
         else:
-            _check_member_extra(member, where)
-            if tp.tag is None:
+            if tp.option is None:
+                tag = (
+                    ", and pydantic's Tag is not used for it"
+                    if tp.tag is not None
+                    else ""
+                )
                 raise SchemaError(
                     f"{where}: the member {member.cls.__name__} of the group has no "
-                    f"name. Every member needs one Tag, and the union needs "
-                    f"nematocyte.pick: {GROUP_SPELLING}."
+                    f"name. Every member needs a nematocyte.Option{tag}: "
+                    f"{GROUP_SPELLING}."
                 )
-            name = _check_option_name(tp.tag, where)
+            name = _check_option_name(tp.option, where)
         for other_name, other in options.items():
             if other_name == name:
                 raise SchemaError(
@@ -468,7 +472,7 @@ def _fields(owner: CoreClass) -> Fields:
             config_cls=config_cls.cls if config_cls else None,
             nested=nested,
             tagged=analysis.tagged,
-            as_tuple=analysis.as_tuple,
+            option_kind=analysis.option_kind,
             initvar=field.initvar,
             required=field.required,
             optional=analysis.optional,
@@ -505,8 +509,20 @@ def subconfig(name: str, cls: type) -> FieldInfo:
     )
 
 
+_RESERVED_NAMES = frozenset(
+    {
+        SELF_KEY,
+        DEFAULTS_KEY,
+        DOC_KEY,
+        REPLACE_KEY,
+        OPTION_KEY,
+        TAG_KEY,
+    }
+)
+
+
 def _check_name(name: str, where: str) -> None:
-    if name in (SELF_KEY, DEFAULTS_KEY, OPTION_KEY, DOC_KEY, REPLACE_KEY):
+    if name in _RESERVED_NAMES:
         raise SchemaError(
             f"{where}: {name!r} is reserved and cannot be the name of a field."
         )

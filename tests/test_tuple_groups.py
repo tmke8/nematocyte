@@ -6,14 +6,7 @@ import json
 from pathlib import Path
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
-from pydantic import (
-    AfterValidator,
-    ConfigDict,
-    FailFast,
-    Field,
-    TypeAdapter,
-    with_config,
-)
+from pydantic import AfterValidator, ConfigDict, FailFast, Field, with_config
 import pytest
 
 import nematocyte
@@ -411,15 +404,15 @@ def test_the_tuple_itself_is_not_a_value() -> None:
 # -- the plain dicts -----------------------------------------------------------
 
 
-def test_the_dict_holds_the_name_and_the_fields_as_a_list() -> None:
+def test_the_dict_holds_the_name_next_to_the_fields() -> None:
     config, data = nematocyte.compose_with_dict(
         Config, overrides=["model.norm=BN", "model.norm.momentum=0.2"]
     )
-    assert data["model"] == {"norm": ["BN", {"momentum": 0.2}], "width": 1}
+    assert data["model"] == {
+        "norm": {"_tag_": "BN", "momentum": 0.2},
+        "width": 1,
+    }
     assert nematocyte.from_run_config(Config, data) == config
-    # pydantic reads it without nematocyte.
-    text = json.dumps(data)
-    assert TypeAdapter(Config).validate_json(text, strict=True) == config
 
 
 def test_the_dict_of_a_group_that_is_off_or_left_out() -> None:
@@ -444,21 +437,25 @@ def test_saved_config_of_each_job(
 
     main(["-m", "model.norm=BN,LN,null"])
     capsys.readouterr()
-    assert seen == [(("BN", {}), ["BN", {}]), (("LN", {}), ["LN", {}]), (None, None)]
+    assert seen == [
+        (("BN", {}), {"_tag_": "BN"}),
+        (("LN", {}), {"_tag_": "LN"}),
+        (None, None),
+    ]
 
 
 @pytest.mark.parametrize(
     ("norm", "expected"),
     [
-        ({"_option_": "BN"}, '["BN", {}]'),
-        (["BN"], '["BN", {}]'),
-        (["BN", 3], '["BN", {}]'),
-        ("BN", '["BN", {}]'),
-        (["XN", {}], "'XN' is not an option"),
-        ([["BN"], {}], "['BN'] is not an option"),
-        (["BN", {"momentun": 1}], "norm.momentun: 'momentun' is not a field"),
-        (["BN", {"_option_": "BN"}], "norm._option_: '_option_' is not a field"),
-        (["BN", {"eps": "x"}], "norm.eps: Input should be a valid number."),
+        ({"_option_": "BN"}, "under the key '_tag_'. Options: "),
+        ({}, "under the key '_tag_'. Options: "),
+        (["BN"], "has to be a mapping of its fields, not ['BN']"),
+        ("BN", "has to be a mapping of its fields, not 'BN'"),
+        ({"_tag_": "XN"}, "'XN' is not an option"),
+        ({"_tag_": ["BN"]}, "['BN'] is not an option"),
+        ({"_tag_": "BN", "momentun": 1}, "norm.momentun: 'momentun' is not a field"),
+        ({"_tag_": "BN", "_option_": "BN"}, "'_option_' is not a field"),
+        ({"_tag_": "BN", "eps": "x"}, "norm.eps: Input should be a valid number."),
     ],
 )
 def test_errors_in_the_dict(norm: Any, expected: str) -> None:
@@ -469,12 +466,12 @@ def test_errors_in_the_dict(norm: Any, expected: str) -> None:
     assert "norm" in str(info.value)
 
 
-def test_filter_config_leaves_out_the_whole_group() -> None:
+def test_filter_config_leaves_out_a_group_or_a_field_of_it() -> None:
     _, data = nematocyte.compose_with_dict(Config)
     filtered = nematocyte.filter_config(data, exclude=["model.norm"])
     assert filtered == {"model": {"width": 1}, "seed": 0}
-    with pytest.raises(ValueError, match="'model.norm' is a list"):
-        nematocyte.filter_config(data, exclude=["model.norm.eps"])
+    filtered = nematocyte.filter_config(data, exclude=["model.norm.eps"])
+    assert filtered == {"model": {"norm": {"_tag_": "LN"}, "width": 1}, "seed": 0}
 
 
 # -- help ----------------------------------------------------------------------

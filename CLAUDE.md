@@ -42,7 +42,7 @@ The public API has to be understood by every type checker, not only ty:
 - Use only standard typing features. No plugin for any checker, and nothing
   that only one checker understands.
 - The API that carries the most type information has to work in all of
-  them: the tagged unions with `Tag` and `nematocyte.pick`, the
+  them: the unions with `nematocyte.Option`, the
   `@nematocyte.main(Config, ...)` decorator, which lets a checker verify
   that the function takes `Config`, and `nematocyte.compose`, which returns
   an instance of the class it is given.

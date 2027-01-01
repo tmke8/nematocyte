@@ -22,7 +22,6 @@ def test_public_names() -> None:
         "overrides",
         "configure_logging",
         "set_global",
-        "pick",
         "validate_configs",
         "Validator",
     ):

@@ -6,11 +6,10 @@ import logging
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Discriminator, Tag
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError
+from nematocyte import ConfigError, Option
 from nematocyte._interpolation import StartValues, resolve
 
 from .helpers import AT_START, Config, compose_tree, empty_config_dir, write_files
@@ -34,10 +33,9 @@ class Model:
 
 @dataclass(kw_only=True)
 class Root:
-    dm: Annotated[
-        Annotated[Small, Tag("small")] | Annotated[Large, Tag("large")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=Small)
+    dm: Annotated[Small, Option("small")] | Annotated[Large, Option("large")] = field(
+        default_factory=Small
+    )
     model: Model = field(default_factory=Model)
     seed: int = 42
     lr: float = 5e-05

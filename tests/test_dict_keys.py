@@ -10,11 +10,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any, NotRequired, TypedDict
 
-from pydantic import Discriminator, Tag
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError
+from nematocyte import ConfigError, Option
 
 from .helpers import write_files
 
@@ -48,10 +47,7 @@ class Adam:
     kwargs: dict[str, Any] = field(default_factory=lambda: {"amsgrad": False})
 
 
-type Optimizer = Annotated[
-    Annotated[Sgd, Tag("sgd")] | Annotated[Adam, Tag("adam")],
-    Discriminator(nematocyte.pick),
-]
+type Optimizer = Annotated[Sgd, Option("sgd")] | Annotated[Adam, Option("adam")]
 
 
 @dataclass(kw_only=True)

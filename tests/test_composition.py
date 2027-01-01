@@ -7,11 +7,10 @@ import sys
 from typing import Annotated, Any
 import warnings
 
-from pydantic import Discriminator, Tag
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, DroppedValueWarning
+from nematocyte import ConfigError, DroppedValueWarning, Option
 from nematocyte._compose import Composer
 from nematocyte._files import load_file
 from nematocyte._schema import class_fields
@@ -828,11 +827,10 @@ def test_file_and_directory_with_the_same_stem_do_not_clash(tmp_path: Path) -> N
 
     @dataclass
     class Root:
-        model: Annotated[
-            Annotated[WithEncoder, Tag("with_encoder")]
-            | Annotated[Plain, Tag("plain")],
-            Discriminator(nematocyte.pick),
-        ] = field(default_factory=WithEncoder)
+        model: (
+            Annotated[WithEncoder, Option("with_encoder")]
+            | Annotated[Plain, Option("plain")]
+        ) = field(default_factory=WithEncoder)
 
     directory = write_files(
         tmp_path / "c",

@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Discriminator, Tag, with_config
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, SchemaError
+from nematocyte import ConfigError, Option, SchemaError
 from nematocyte._schema import Kind, class_doc, class_fields, validate_schema
 
 from .helpers import BatchNorm, Celeba, Cmnist, Cnn, Config, DataModule, Fcn, LayerNorm
@@ -62,67 +62,73 @@ def test_ordinary_union_stays_a_value() -> None:
 def test_group_with_one_option() -> None:
     @dataclass
     class C:
-        a: Annotated[A, Tag("only")]
+        a: Annotated[A, Option("only")]
 
     assert class_fields(C)["a"].kind is Kind.GROUP
     assert class_fields(C)["a"].options == {"only": A}
 
 
-def test_group_with_one_option_and_a_discriminator() -> None:
-    @dataclass
-    class C:
-        a: Annotated[Annotated[A, Tag("only")], Discriminator(nematocyte.pick)]
-
-    assert class_fields(C)["a"].options == {"only": A}
-    assert nematocyte.compose(C, overrides=["a=only"]) == C(a=A())
-
-
 @pytest.mark.parametrize(
     "annotation",
     [
-        Annotated[A, Tag("only")],
-        Annotated[Annotated[A, Tag("only")], Discriminator(nematocyte.pick)],
+        Annotated[A, Option("only")],
+        Annotated[A, Option("only")] | None,
+        Annotated[A, Option("only")] | Annotated[B, Option("b")],
     ],
 )
-def test_error_in_a_group_with_one_option(annotation: object) -> None:
-    # pydantic puts the option into the location only for a Discriminator.
+def test_error_in_a_group(annotation: object) -> None:
+    # pydantic puts the tuple that it tried into the location only for a union.
     root = make_dataclass("Root", [("a", annotation, field(default_factory=A))])
 
     with pytest.raises(ConfigError) as excinfo:
         nematocyte.compose(root, overrides=["a.x=abc"])
     message = str(excinfo.value)
-    assert "a.x: Input should be a valid integer" in message
+    assert "\na.x: Input should be a valid integer" in message
     assert "A.x (int)" in message
     assert "a.x=abc" in message
-
-
-def _other_discriminator(_value: object) -> str:
-    return "a"
+    # The errors of the other option are left out.
+    assert message.count("Input should") == 1
 
 
 @pytest.mark.parametrize(
     "metadata",
-    [
-        (),
-        (Discriminator(_other_discriminator),),
-        (Discriminator("x"),),
-        (Discriminator(nematocyte.pick), Discriminator(nematocyte.pick)),
-    ],
+    [(Discriminator(len),), (Discriminator("x"),), (Discriminator("_option_"),)],
 )
-def test_group_needs_nematocyte_pick_as_its_discriminator(
+def test_group_of_dataclasses_has_no_discriminator(
     metadata: tuple[object, ...],
 ) -> None:
-    union = Annotated[A, Tag("a")] | Annotated[B, Tag("b")]
+    union = Annotated[A, Option("a")] | Annotated[B, Option("b")]
 
     @dataclass
     class C:
-        data: Annotated[union, *metadata] if metadata else union  # ty: ignore[invalid-type-form]
+        data: Annotated[union, *metadata]
 
     with pytest.raises(SchemaError) as excinfo:
         class_fields(C)
     message = str(excinfo.value)
     assert "C.data" in message
-    assert "Discriminator(nematocyte.pick)" in message
+    assert "no Discriminator" in message
+    assert 'Annotated[A, Option("a")]' in message
+
+
+@pytest.mark.parametrize(
+    "tp",
+    [
+        Annotated[Annotated[A, Tag("a")] | Annotated[B, Tag("b")], Discriminator(len)],
+        Annotated[A, Tag("a")] | Annotated[B, Tag("b")],
+        Annotated[A, Tag("a")],
+        Annotated[A, Tag("a")] | None,
+    ],
+)
+def test_the_tag_of_pydantic_does_not_name_an_option(tp: object) -> None:
+    # This is how options were named before there was `Option`.
+    cls = make_dataclass("C", [("data", tp)])
+    with pytest.raises(SchemaError) as excinfo:
+        class_fields(cls)
+    message = str(excinfo.value)
+    assert "C.data" in message
+    assert "Tag is not used" in message
+    assert 'Annotated[A, Option("a")]' in message
 
 
 def test_unnamed_member_is_an_error() -> None:
@@ -140,15 +146,15 @@ def test_unnamed_member_is_an_error() -> None:
 def test_partly_named_union_is_an_error() -> None:
     @dataclass
     class C:
-        data: Annotated[A, Tag("a")] | B
+        data: Annotated[A, Option("a")] | B
 
     with pytest.raises(SchemaError, match="B"):
         class_fields(C)
 
 
-@pytest.mark.parametrize("extra", ["forbid", "allow"])
-def test_option_cannot_set_extra(extra: Literal["forbid", "allow"]) -> None:
-    # The option reaches pydantic under `_option_`, which the class ignores.
+@pytest.mark.parametrize("extra", ["forbid", "allow", "ignore"])
+def test_option_can_set_extra(extra: Literal["forbid", "allow", "ignore"]) -> None:
+    # An option is built from its fields alone, so nothing is left to ignore.
     @with_config(ConfigDict(extra=extra))
     @dataclass
     class Strict:
@@ -156,34 +162,13 @@ def test_option_cannot_set_extra(extra: Literal["forbid", "allow"]) -> None:
 
     @dataclass
     class C:
-        data: Annotated[
-            Annotated[Strict, Tag("strict")] | Annotated[A, Tag("a")],
-            Discriminator(nematocyte.pick),
-        ]
+        data: Annotated[Strict, Option("strict")] | Annotated[A, Option("a")] = field(
+            default_factory=Strict
+        )
 
-    with pytest.raises(SchemaError) as excinfo:
-        class_fields(C)
-    message = str(excinfo.value)
-    assert "C.data" in message
-    assert "Strict" in message
-    assert f"extra={extra!r}" in message
-    assert "'_option_'" in message
-
-
-def test_option_can_ignore_extra_keys() -> None:
-    @with_config(ConfigDict(extra="ignore"))
-    @dataclass
-    class Lenient:
-        x: int = 0
-
-    @dataclass
-    class C:
-        data: Annotated[
-            Annotated[Lenient, Tag("lenient")] | Annotated[A, Tag("a")],
-            Discriminator(nematocyte.pick),
-        ] = field(default_factory=Lenient)
-
-    assert nematocyte.compose(C, overrides=["data.x=2"]).data == Lenient(x=2)
+    assert nematocyte.compose(C, overrides=["data.x=2"]).data == Strict(x=2)
+    with pytest.raises(ConfigError, match=r"'y' is not a field of Strict"):
+        nematocyte.compose(C, overrides=["data.y=2"])
 
 
 def test_option_class_cannot_have_a_field_called_option() -> None:
@@ -193,16 +178,23 @@ def test_option_class_cannot_have_a_field_called_option() -> None:
 
     @dataclass
     class C:
-        data: Annotated[
-            Annotated[Bad, Tag("bad")] | Annotated[A, Tag("a")],
-            Discriminator(nematocyte.pick),
-        ]
+        data: Annotated[Bad, Option("bad")] | Annotated[A, Option("a")]
 
     with pytest.raises(SchemaError, match=r"Bad\._option_"):
         validate_schema(C)
 
 
-@pytest.mark.parametrize("name", ["_self_", "_defaults_", "_option_", "_doc_"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "_self_",
+        "_defaults_",
+        "_doc_",
+        "_replace_",
+        "_option_",
+        "_tag_",
+    ],
+)
 def test_reserved_field_names(name: str) -> None:
     # Reserved on every class, not only on options of a group.
     cls = dataclass(type("C", (), {"__annotations__": {name: int}, name: 1}))
@@ -248,10 +240,7 @@ def test_schema_errors_are_config_errors() -> None:
 def test_invalid_option_name() -> None:
     @dataclass
     class C:
-        data: Annotated[
-            Annotated[A, Tag("not a name")] | Annotated[B, Tag("b")],
-            Discriminator(nematocyte.pick),
-        ]
+        data: Annotated[A, Option("not a name")] | Annotated[B, Option("b")]
 
     with pytest.raises(SchemaError, match="C.data"):
         class_fields(C)
@@ -308,14 +297,12 @@ class _WithSubconfig:
 
 @dataclass
 class _WithGroup:
-    b: Annotated[
-        Annotated[A, Tag("x")] | Annotated[B, Tag("y")], Discriminator(nematocyte.pick)
-    ] = field(default_factory=A)
+    b: Annotated[A, Option("x")] | Annotated[B, Option("y")] = field(default_factory=A)
 
 
 @dataclass
 class _WithOptionalGroup:
-    b: Annotated[A, Tag("some")] | None = None
+    b: Annotated[A, Option("some")] | None = None
 
 
 @dataclass
@@ -325,34 +312,22 @@ class _WithValue:
 
 @dataclass
 class _SubconfigInner:
-    model: Annotated[
-        Annotated[_WithSubconfig, Tag("a")] | Annotated[B, Tag("b")],
-        Discriminator(nematocyte.pick),
-    ]
+    model: Annotated[_WithSubconfig, Option("a")] | Annotated[B, Option("b")]
 
 
 @dataclass
 class _GroupInner:
-    model: Annotated[
-        Annotated[_WithGroup, Tag("a")] | Annotated[B, Tag("b")],
-        Discriminator(nematocyte.pick),
-    ]
+    model: Annotated[_WithGroup, Option("a")] | Annotated[B, Option("b")]
 
 
 @dataclass
 class _OptionalGroupInner:
-    model: Annotated[
-        Annotated[_WithOptionalGroup, Tag("a")] | Annotated[B, Tag("b")],
-        Discriminator(nematocyte.pick),
-    ]
+    model: Annotated[_WithOptionalGroup, Option("a")] | Annotated[B, Option("b")]
 
 
 @dataclass
 class _ValueInner:
-    model: Annotated[
-        Annotated[_WithValue, Tag("a")] | Annotated[B, Tag("b")],
-        Discriminator(nematocyte.pick),
-    ]
+    model: Annotated[_WithValue, Option("a")] | Annotated[B, Option("b")]
 
 
 @pytest.mark.parametrize(

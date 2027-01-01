@@ -7,6 +7,7 @@ __all__ = [
     "GROUP_SPELLING",
     "OPTION_KEY",
     "PACKAGE_DIR",
+    "TAG_KEY",
     "TUPLE_GROUP_SPELLING",
     "TYPEDDICT_GROUP_SPELLING",
     "ConfigError",
@@ -15,12 +16,14 @@ __all__ = [
 ]
 
 OPTION_KEY = "_option_"
-"""The key that names the option of a group."""
+"""The key that names the option of a group of TypedDicts, in the dict itself."""
+TAG_KEY = "_tag_"
+"""The key that names the option of any other group, in the config as JSON.
 
-GROUP_SPELLING = (
-    'Annotated[Annotated[A, Tag("a")] | Annotated[B, Tag("b")], '
-    "Discriminator(nematocyte.pick)]"
-)
+It is not a key of the config object, unlike `OPTION_KEY`.
+"""
+
+GROUP_SPELLING = 'Annotated[A, Option("a")] | Annotated[B, Option("b")]'
 TYPEDDICT_GROUP_SPELLING = 'Annotated[A | B, Discriminator("_option_")]'
 TUPLE_GROUP_SPELLING = 'tuple[Literal["a"], A] | tuple[Literal["b"], B]'
 

@@ -8,11 +8,11 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 import warnings
 
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, DroppedValueWarning, SchemaError
+from nematocyte import ConfigError, DroppedValueWarning, Option, SchemaError
 from nematocyte._schema import class_fields
 
 from .helpers import write_files
@@ -64,10 +64,7 @@ class Big:
     opt: Opt = field(default_factory=lambda: Opt(lr=0.2, wd=0.02))
 
 
-type Net = Annotated[
-    Annotated[Small, Tag("small")] | Annotated[Big, Tag("big")],
-    Discriminator(nematocyte.pick),
-]
+type Net = Annotated[Small, Option("small")] | Annotated[Big, Option("big")]
 
 
 class Sched(TypedDict):

@@ -78,15 +78,10 @@ consequences:
 
 1. **Config groups cannot be resolved by nematocyte inside pydantic.** There
    is no way to say "at path `model`, build a `SimpleCNNFactory`" without
-   annotating the user's classes. So the user's annotation does it: a group
-   is a tagged union with `nematocyte.pick` as its discriminator
-   ([unions.md](unions.md)), and nematocyte hands each node of a group to
-   pydantic as a mapping with the option that composition chose under the
-   key `_option_`, next to the fields. `pick` returns that option, and
-   pydantic builds the member with that `Tag`; the member ignores the key
-   ([Unknown keys](#unknown-keys)). For a group of tuples, the node is a
-   list of the option and the mapping, as the type says
-   ([unions.md](unions.md#tuples-as-options)).
+   annotating the user's classes. So the user's annotation does it: each
+   option of a group has an `Option` ([unions.md](unions.md)), and
+   nematocyte hands over the name that composition chose together with the
+   fields; see [Handing over the option](#handing-over-the-option).
 2. **Per-type behaviour cannot be changed globally**, e.g. accepting enum
    members by name as Hydra does, or converting a string to `torch.device`.
    A type that pydantic cannot read is an error in the schema; a value made
@@ -97,12 +92,14 @@ With that, the whole tree goes to pydantic in one call:
 
 ```text
 build(cls, node):
-    data = node in JSON form, each node of a group with its option in `_option_`,
-           or in a list with its option for a group of tuples
-    instance = TypeAdapter(cls).validate_json(json.dumps(data), strict=True)
+    data = node in JSON form, each node of a group as [option, fields],
+           or with its option in `_option_` for a group of TypedDicts
+    instance = TypeAdapter(cls).validate_json(
+        json.dumps(data), strict=True, extra="forbid"
+    )
         # checks every value and runs every constructor and __post_init__
     on errors: map each location back to its node and field, skipping the
-               tag of a group and the errors of tuples that are not selected,
+               tag of a group and the errors of options that are not selected,
                and report it with where the value was set
     check the defaults that nothing set, each against its field alone
 ```
@@ -127,6 +124,8 @@ Costs of this approach, to be aware of:
   the tree goes to pydantic.
 - Group fields are only recognised as direct fields of a dataclass, not
   nested inside `list[...]` or `dict[...]`. Hydra has the same limitation.
+  For a union of dataclasses there, see
+  [unions.md](unions.md#unions-of-dataclasses-inside-a-value).
 - Enum by name needs a validator in the annotation, such as pydantic's
   `BeforeValidator`. Using `Literal` or `StrEnum` avoids the problem.
 - A bool is rejected for a number, as OmegaConf does, and so are `1.0` for
@@ -136,8 +135,6 @@ Costs of this approach, to be aware of:
 - Every value has to have a JSON form. A value that a config file cannot
   hold, such as a `torch.device`, belongs in a field with `init=False` or in
   a property.
-- A typo in a key inside a value, such as an item of `list[Point]`, is only
-  reported if the class opts in; see [Unknown keys](#unknown-keys).
 - pydantic runs the constructors as it validates, so they cannot be
   skipped ([validation.md](validation.md#skipping-the-constructors)).
 - A float or a bool is rejected for a `str` field, in config files and on
@@ -276,6 +273,55 @@ validation behaviour we would own.
 - An invalid value names the class and the type of the field in its error,
   next to the doc: `Field: Opt.lr (float). Learning rate.`
 
+### Handing over the option
+
+pydantic and `config.json` have different forms for a group of dataclasses or
+of tuples. For one of dataclasses:
+
+| | Form |
+| --- | --- |
+| `run_config()` and `config.json` | `{"_tag_": "fcn", "num_hidden": 1}` |
+| What pydantic reads | `["fcn", {"num_hidden": 1}]` |
+| The config object | `Fcn(num_hidden=1)` |
+
+`Annotated[Fcn, Option("fcn")]` is a `tuple[Literal["fcn"], Fcn]` to
+pydantic, with a function after it that keeps only the second item:
+
+```python
+pair = core_schema.tuple_schema(
+    [core_schema.literal_schema([self.name]), handler(source)], fail_fast=True
+)
+return core_schema.no_info_after_validator_function(lambda pair: pair[1], pair)
+```
+
+- **The class gets its own fields and nothing else.** So the call can forbid
+  unknown keys ([below](#unknown-keys)), and the class can have any pydantic
+  config.
+- **The function runs after the validation**, so everything in the tuple is
+  still validated as JSON in strict mode. A function that runs before it, to
+  take the name out of a dict, would turn the JSON into Python input
+  ([below](#picking-the-option-without-a-key-in-the-data)).
+- **No other option is looked at.** With `fail_fast`, pydantic stops at a name
+  that does not fit, and no constructor of another option runs.
+- **The form of `config.json` is for people and for tools such as W&B**, where
+  `model._tag_` and `model.num_hidden` are keys that a run can be found by.
+  The list would have no keys.
+- **One form is turned into the other without the config classes**, by
+  looking only for the key `_tag_`. So a saved config can be read with
+  pydantic alone
+  ([api.md](api.md#reading-a-saved-config-with-pydantic-alone)). This is why
+  dataclasses do not share the key `_option_` with TypedDicts, where the key
+  has to stay in the dict.
+
+A group of tuples has the same form as this in `config.json` and for pydantic,
+and is a tuple in the config object. A group of TypedDicts is one and the same
+dict in all three.
+
+`from_run_config` and the start of a job hand the saved config to pydantic in
+this way. Only if that fails is the tree of nodes built from it, to find out
+what to say about the error, and to read what pydantic alone does not, such as
+an int for a text field.
+
 ### Reading the config classes from pydantic
 
 nematocyte does not read the annotations of a config class. What it knows
@@ -291,7 +337,7 @@ disagree about what a field is, and features of pydantic such as
   `SchemaError` that names the version of pydantic. A new version of
   pydantic can therefore break nematocyte, but with an error, and not with a
   wrong config.
-- **What is optional is checked too.** A doc, an alias, a `Tag` or a default
+- **What is optional is checked too.** A doc, an alias, an `Option` or a default
   that pydantic keeps in another place would only seem not to be there, and
   a group of tuples would seem to be a value.
   So the first time that a class is read, nematocyte reads a small class of
@@ -321,9 +367,9 @@ disagree about what a field is, and features of pydantic such as
   full or not at all, since its wording can change in any release. What
   nematocyte needs to know about an error is from its structured parts, the
   `type`, `loc` and `ctx`, or from the annotations. If a text is not good
-  enough to show, such as the one for an option without a `Tag`, which has a
-  whole core schema in it, nematocyte finds the cause itself and writes its
-  own message.
+  enough to show, such as the one for a union of dataclasses with a
+  `Discriminator`, which has a whole core schema in it, nematocyte finds the
+  cause itself and writes its own message.
 - A `default_factory` that takes the other fields, as in
   `Field(default_factory=lambda data: ...)`, is an error in the schema: the
   values are not known when the defaults are read.
@@ -416,37 +462,31 @@ the rejection of the string `"1e-3"` does not matter in a config file.
   config file, an override, a key of `_defaults_` and the dict given to
   `from_run_config`, with the file or override and a suggestion
   ([composition.md](composition.md)). This covers every node of the tree.
-- pydantic gets no `extra` in the call, so each class decides for itself,
-  through its pydantic config, as it would without nematocyte. pydantic's
-  default for a dataclass and a TypedDict is to ignore an unknown key.
-- So a key inside a value, which composition does not look into, such as a
-  typo in an item of `list[Point]`, is dropped without an error, and the
-  field takes its default. A class can opt in with
-  `@with_config(ConfigDict(extra="forbid"))`; then the error names the
-  field, the item and where the value was set.
-- The same holds for `_replace_` in an item of a list
-  ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging)).
-  Composition takes it out of the mappings of a value, but not out of the
-  items of a list, where it is a key of the item: for a config class such
-  as an item of `list[Layer]`, it is an unknown key, and dropped.
-  `layers: [{_replace_: true, width: 9}]` gives the same as without it,
-  and the list replaces what was there anyway. This holds for a TypedDict,
-  although a TypedDict node takes `_replace_`, and for a dataclass,
-  although a dataclass node rejects it with an error.
-- An option of a group of dataclasses cannot set `extra` to `"forbid"` or
-  `"allow"`: it receives its option under `_option_`, which it has to
-  ignore. That is an error in the schema, which names the group and the
-  class. A TypedDict option declares `_option_` as a key, and is not
-  affected. Neither is a TypedDict in a group of tuples, which does not
-  receive the key.
+- pydantic is called with `extra="forbid"`, so a key inside a value, which
+  composition does not look into, is an error as well. A typo in an item of
+  `list[Point]` is reported with the field, the item and where the value was
+  set.
+- **This holds for every class, whatever it says for itself.** The setting of
+  the call takes precedence over the pydantic config of a class, so a class
+  inside a value cannot allow other keys with `extra="allow"`, and neither can
+  an open TypedDict (`extra_items`, or `closed=False`). It is a setting of the
+  whole call, so supporting open TypedDicts
+  ([#72](https://github.com/tmke8/nematocyte/issues/72)) means calling
+  pydantic without it if the config has one, or setting it for each class in
+  another way. The keys of the nodes are checked by composition in any case.
+- `_replace_` in an item of a list
+  ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging))
+  is an unknown key too. Composition takes it out of the mappings of a value,
+  but not out of the items of a list, where it is a key of the item. The list
+  replaces what was there anyway.
+- A default that gives a key of a TypedDict by its name, where the key has an
+  alias, would be an unknown key to pydantic. The error says what is wrong
+  instead ([Aliases](#aliases)).
 
-Before the switch to JSON, the call passed `extra="forbid"`, which forbade
-unknown keys inside values as well. Every class ignoring the key
-`_option_` was the price of passing the option in the data; see
-[Picking the option without a key in the data](#picking-the-option-without-a-key-in-the-data).
-Checking the keys inside values in nematocyte, by walking each value along
-its type, would bring the protection back for every class, and can be added
-later.
+Between the switch to JSON and version 0.7, an unknown key inside a value was
+dropped without an error, unless its class had `extra="forbid"`. The option of
+a dataclass was then in the data under `_option_`, next to the fields, and the
+class had to ignore it.
 
 ### Reserved names
 
@@ -458,7 +498,8 @@ write. A name that is reserved only at the root may go without.
 | --- | --- | --- |
 | `_defaults_` | Every config class | The key of every config file that says what the file builds on ([composition.md](composition.md)) |
 | `_self_` | Every config class | A key in `_defaults_`, next to the names of fields |
-| `_option_` | Every config class | The key that names the option of a group, in `run_config()` and in a TypedDict option. Reserved on every class, not only on options: one rule is simpler, and it keeps the name free |
+| `_tag_` | Every config class, and every mapping in a value | The key that names the option of a group where the config object does not have it as a key: of a group of dataclasses or of tuples, in `run_config()` and `config.json`. One key is enough for both, since both become the same list for pydantic. Inside a value, it names the option of a dataclass in a union, such as an item of `list[Model]` ([unions.md](unions.md#unions-of-dataclasses-inside-a-value)). In a value whose type has no `Option` in it, such as `dict[str, Any]`, it is an error: turning the config into the form for pydantic would take the mapping for an option |
+| `_option_` | Every config class | The key that names the option of a group, in a TypedDict option. Reserved on every class, not only on options: one rule is simpler, and it keeps the name free |
 | `_doc_` | Every config class | The key of a config file that describes the file, for `--help` ([helptext.md](helptext.md#docs-of-config-files)) |
 | `_replace_` | Every config class, and every mapping in a value | The key of a mapping for a TypedDict that replaces what was set before, instead of merging into it ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging)). In a value, `true` changes nothing, since a dict is replaced anyway, and `false` merges the mapping one level into the dict that was there ([composition.md](composition.md#_replace_-false-merges-a-dict-one-level)). For a TypedDict, `false` changes nothing. Reserved on dataclasses too, so that it can be allowed there later |
 | `run` | The root config class | nematocyte's run settings ([cli.md](cli.md)) |
@@ -490,7 +531,7 @@ class Opt(TypedDict):
 - A TypedDict can be used wherever a dataclass can: as the root, as a plain
   subconfig, or as an option of a group. Dataclasses and TypedDicts can be
   mixed in one tree, but not within a group. An option of a group names
-  itself in a key `_option_`, not with a `Tag`, or is named next to it in a
+  itself in a key `_option_`, not with an `Option`, or is named next to it in a
   tuple; see [unions.md](unions.md#typeddicts-as-options).
 - `typing.TypedDict` and `typing_extensions.TypedDict` are both accepted;
   the second is a class of its own, which `typing.is_typeddict` does not
@@ -514,7 +555,7 @@ class Opt(TypedDict):
   `NotRequired`: leaving a whole subconfig out of the dict is not
   supported. A group that can be switched off is typed `X | None` instead,
   and is `None` when it is off. For a subconfig, that is a group with one
-  option, `Annotated[X, Tag("some")] | None`
+  option, `Annotated[X, Option("some")] | None`
   ([unions.md](unions.md#optional-groups)).
 - pydantic reads `Required`, `NotRequired` and `ReadOnly`. `ReadOnly` has no
   effect: pydantic warns that it does not enforce it, and nematocyte
@@ -628,36 +669,64 @@ a bool for a number since, as part of the one call, at no cost.
 
 ### Picking the option without a key in the data
 
-With JSON input, the option of a group has to be in the JSON, where the
-member does not expect it. Ways to keep it out, so that the call could
-still pass `extra="forbid"`:
+With JSON input, the option of a group has to be in the JSON. `Option` puts
+it in front of the fields
+([Handing over the option](#handing-over-the-option)). Other ways to keep it
+out of the fields:
 
 - **`Discriminator("_option_")` with a `BeforeValidator` on each member
   that removes the key.** A string discriminator needs a `Literal` field of
   that name in every member, so pydantic refuses the schema for a
-  dataclass. With `nematocyte.pick` instead, the validator works, but
+  dataclass. With a function as the discriminator, the validator works, but
   pydantic hands it a Python object and validates what it returns as Python
   input: below the group, strict mode rejects `[1, 2]` for a
   `tuple[int, int]`. A `WrapValidator` has the same problem.
 - **The `context` of `validate_json`.** A discriminator is called with the
   value alone, and never sees the context. A validator sees it, but turns
   the value into Python input, as above.
-- **A queue of the options in a `ContextVar`**, which `pick` takes from in
-  the order that pydantic visits the groups. It works, but that order is
-  pydantic's, not the order of the fields: the fields of `__init__` come
+- **A queue of the options in a `ContextVar`**, which the discriminator takes
+  from in the order that pydantic visits the groups. It works, but that order
+  is pydantic's, not the order of the fields: the fields of `__init__` come
   first, the `kw_only` fields after them. One option out of place gives the
   wrong option to every group after it, and a saved `config.json` could no
   longer be validated without nematocyte.
 
 **Rejected because** each either loses what the switch to JSON is for, or
-rests on how pydantic works inside. `_option_` in the data, as
-`run_config()` returns it anyway, is what pydantic sees; the option classes
-ignore it.
+rests on how pydantic works inside.
 
-### Ignoring unknown keys in the call
+### The option next to the fields, as a key that the class ignores
 
-`validate_json(..., extra="ignore")` drops `_option_` with every other
-unknown key, for every class.
+Before version 0.7, pydantic read the same dict that `config.json` holds, with
+the option under `_option_`, and every option class ignored the key as an
+unknown one.
 
-**Rejected because** the call's setting overrides the class's own, so no
-class could opt in to forbidding unknown keys inside a value.
+**Rejected because** pydantic could then not forbid unknown keys, so a typo
+inside a value went unnoticed, and an option could not set `extra` in its own
+pydantic config.
+
+### Adding the key to the schema of each option
+
+nematocyte could change the core schema that pydantic makes: each option gets
+a field `_option_`, and a function between the fields and the constructor
+removes it. pydantic could then read `config.json` as it is, and forbid
+unknown keys. A prototype of this worked.
+
+**Rejected because** it takes about 100 lines that write pydantic's core
+schema, whose format is not stable, where nematocyte otherwise only reads it.
+An annotation cannot do it, because pydantic asks for the schema of a
+recursive class before it is complete. And `TypeAdapter(Config)` without
+nematocyte would still ignore the key.
+
+### Another form for the JSON that pydantic reads
+
+- **`{"fcn": {...}}`**, which serde calls externally tagged. It works as well
+  as the list. For a bad value, pydantic then describes every option in the
+  same way in the location of the error, so the errors of the options that
+  are not selected are harder to leave out.
+- **`{"_option_": "fcn", "_value_": {...}}`**, adjacently tagged. It works too,
+  but each option needs a union of its own around it, or pydantic runs the
+  constructors of the other options.
+
+**Rejected because** only pydantic reads this form, so what counts is that
+nematocyte handles the list already, for groups of tuples. As the form of
+`config.json`, either would lose `model.num_hidden` as the key of a field.

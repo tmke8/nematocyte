@@ -20,7 +20,7 @@ from pydantic import Discriminator, Tag
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, SchemaError
+from nematocyte import ConfigError, Option, SchemaError
 from nematocyte._compose import Composer
 from nematocyte._help import format_cfg, format_help
 from nematocyte._overrides import parse_override
@@ -72,10 +72,7 @@ class Adam(TypedDict):
 
 
 type Optimizer = Annotated[Sgd | Adam, Discriminator("_option_")]
-type Model = Annotated[
-    Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-    Discriminator(nematocyte.pick),
-]
+type Model = Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
 
 
 class Root(TypedDict):
@@ -169,16 +166,14 @@ def test_discriminator_is_compared_by_value() -> None:
     assert class_fields(Config)["optimizer"].options == {"sgd": Sgd, "adam": Adam}
 
 
-def test_option_is_an_error_for_a_typeddict() -> None:
-    @dataclass
-    class Config:
-        optimizer: Annotated[Sgd, Tag("sgd")] | Adam
-
+@pytest.mark.parametrize("option", [Option("sgd"), Tag("sgd")])
+def test_another_name_is_an_error_for_a_typeddict(option: object) -> None:
+    cls = make_dataclass("Config", [("optimizer", Annotated[Sgd, option] | Adam)])
     with pytest.raises(SchemaError) as info:
-        class_fields(Config)
+        class_fields(cls)
     message = str(info.value)
     assert "Config.optimizer" in message
-    assert "a Tag is not used for a TypedDict (Sgd)" in message
+    assert f"a {type(option).__name__} is not used for a TypedDict (Sgd)" in message
 
 
 def test_a_typeddict_in_a_group_needs_an_option_key() -> None:
@@ -233,7 +228,7 @@ def test_option_key_has_to_be_one_literal_name(
 def test_a_group_cannot_mix_dataclasses_and_typeddicts() -> None:
     @dataclass
     class Mixed:
-        thing: Annotated[Fcn, Tag("fcn")] | Sgd
+        thing: Annotated[Fcn, Option("fcn")] | Sgd
 
     with pytest.raises(SchemaError) as info:
         class_fields(Mixed)

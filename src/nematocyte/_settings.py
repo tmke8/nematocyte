@@ -5,9 +5,9 @@ import logging
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Discriminator, Field, Tag
+from pydantic import Field
 
-from ._schema import pick
+from ._core import Option
 
 __all__ = [
     "BasicLauncher",
@@ -205,12 +205,11 @@ type Direction = Literal["minimize", "maximize"]
 class OptunaSweeper:
     """Searches for the best values with Optuna."""
 
-    sampler: Annotated[
-        Annotated[TpeSampler, Tag("tpe")]
-        | Annotated[RandomSampler, Tag("random")]
-        | Annotated[QmcSampler, Tag("qmc")],
-        Discriminator(pick),
-    ] = field(default_factory=TpeSampler, doc="The algorithm that proposes the values.")
+    sampler: (
+        Annotated[TpeSampler, Option("tpe")]
+        | Annotated[RandomSampler, Option("random")]
+        | Annotated[QmcSampler, Option("qmc")]
+    ) = field(default_factory=TpeSampler, doc="The algorithm that proposes the values.")
     direction: Direction | list[Direction] = field(
         default="minimize",
         doc="Whether the return value is minimized or maximized. A list, for "
@@ -246,16 +245,15 @@ LEVELS: dict[LogLevel, int] = {
 class Settings:
     """nematocyte's run settings."""
 
-    launcher: Annotated[
-        Annotated[BasicLauncher, Tag("basic")]
-        | Annotated[SubprocessLauncher, Tag("subprocess")]
-        | Annotated[SubmititSlurmLauncher, Tag("slurm")],
-        Discriminator(pick),
-    ] = field(default_factory=BasicLauncher, doc="How the jobs of a multirun are run.")
-    sweeper: Annotated[
-        Annotated[BasicSweeper, Tag("basic")] | Annotated[OptunaSweeper, Tag("optuna")],
-        Discriminator(pick),
-    ] = field(
+    launcher: (
+        Annotated[BasicLauncher, Option("basic")]
+        | Annotated[SubprocessLauncher, Option("subprocess")]
+        | Annotated[SubmititSlurmLauncher, Option("slurm")]
+    ) = field(default_factory=BasicLauncher, doc="How the jobs of a multirun are run.")
+    sweeper: (
+        Annotated[BasicSweeper, Option("basic")]
+        | Annotated[OptunaSweeper, Option("optuna")]
+    ) = field(
         default_factory=BasicSweeper,
         doc="How a multirun turns the swept values into jobs.",
     )

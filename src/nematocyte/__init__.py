@@ -6,6 +6,7 @@ from ._api import compose_with_dict as compose_with_dict
 from ._api import from_run_config as from_run_config
 from ._api import main as main
 from ._check import Job as Job
+from ._core import Option as Option
 from ._errors import ConfigError as ConfigError
 from ._errors import DroppedValueWarning as DroppedValueWarning
 from ._errors import SchemaError as SchemaError
@@ -16,7 +17,6 @@ from ._run import configure_logging as configure_logging  # ty: ignore[deprecate
 from ._run import job as job
 from ._run import overrides as overrides
 from ._run import run_config as run_config
-from ._schema import pick as pick
 from ._types import JSONValue as JSONValue
 from ._validation import ValidationResult as ValidationResult
 from ._validation import Validator as Validator

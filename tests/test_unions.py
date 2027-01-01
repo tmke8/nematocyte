@@ -1,14 +1,11 @@
 """Defaults of groups and subconfigs (`design/unions.md`)."""
 
 from dataclasses import dataclass, field
-import json
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import Discriminator, Tag, TypeAdapter
-import pytest
-
 import nematocyte
+from nematocyte import Option
 
 from .helpers import write_files
 
@@ -24,10 +21,7 @@ class Cnn:
     stride: int = 2
 
 
-type Model = Annotated[
-    Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-    Discriminator(nematocyte.pick),
-]
+type Model = Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
 
 
 @dataclass
@@ -145,26 +139,3 @@ def test_nested_defaults_come_from_the_default_instance() -> None:
 
     config = nematocyte.compose(Root, overrides=["outer.inner.y=20"])
     assert config.outer == Outer(inner=Inner(x=10, y=20), z=30)
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        ({"_option_": "cnn", "stride": 1}, "cnn"),
-        ({"stride": 1}, None),
-        ({"_option_": 3}, None),
-        (Cnn(), None),
-    ],
-)
-def test_pick_reads_the_option_key(value: object, expected: str | None) -> None:
-    assert nematocyte.pick(value) == expected
-
-
-def test_the_dict_of_a_config_is_valid_json_for_pydantic_alone() -> None:
-    # The groups name their option as nematocyte passes it to pydantic, so
-    # the dict of a config builds it again without nematocyte.
-    config, data = nematocyte.compose_with_dict(
-        Config, overrides=["model=fcn", "encoder=cnn", "encoder.stride=1"]
-    )
-    text = json.dumps(data)
-    assert TypeAdapter(Config).validate_json(text, strict=True) == config

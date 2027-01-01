@@ -8,14 +8,17 @@ import math
 from pathlib import PurePath
 from typing import Any, cast
 
+from ._errors import TAG_KEY
 from ._schema import input_keys, is_dict_or_frozendict, is_exact_dict_or_frozendict
 
 __all__ = [
     "Location",
     "as_step",
+    "find_key",
     "first_difference",
     "is_json_form",
     "to_json_form",
+    "with_options_as_pairs",
     "without_json_form",
 ]
 
@@ -65,6 +68,24 @@ def to_json_form(value: Any) -> Any:
     return result
 
 
+def with_options_as_pairs(value: Any) -> Any:
+    """Turn a config, as `config.json` holds it, into the form that pydantic reads.
+
+    The mapping of a group of dataclasses or of tuples becomes a list of the
+    option and the other keys. This needs nothing but the key `_tag_`;
+    `design/api.md` shows it for use without nematocyte. The result is a copy.
+    """
+    if isinstance(value, list):
+        return [with_options_as_pairs(item) for item in value]
+    if not isinstance(value, Mapping):
+        return value
+    fields = {
+        key: with_options_as_pairs(item)
+        for key, item in cast("Mapping[Any, Any]", value).items()
+    }
+    return [fields.pop(TAG_KEY), fields] if TAG_KEY in fields else fields
+
+
 _CONTAINERS = (list, tuple, set, frozenset)
 _DATES = (datetime.date, datetime.time)
 
@@ -87,6 +108,22 @@ def is_json_form(value: Any) -> bool:
     converted = isinstance(value, (enum.Enum, PurePath, *_DATES, *_CONTAINERS))
     instance = dataclasses.is_dataclass(value) and not isinstance(value, type)
     return not (converted or instance or is_dict_or_frozendict(value))
+
+
+def find_key(value: Any, name: str) -> Location | None:
+    """Where in a value in JSON form the first mapping with the key `name` is."""
+    items: Iterable[tuple[Any, Any]] = ()
+    if isinstance(value, dict):
+        if name in value:
+            return ()
+        items = cast("dict[Any, Any]", value).items()
+    elif isinstance(value, list):
+        items = enumerate(cast("list[Any]", value))
+    for key, item in items:
+        found = find_key(item, name)
+        if found is not None:
+            return (as_step(key), *found)
+    return None
 
 
 _JSON_SCALARS = (str, int, float, bool, type(None))
