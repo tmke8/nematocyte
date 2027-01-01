@@ -75,6 +75,13 @@ Merge only when asked, and only once CI has passed on the pull request:
 
 Then delete the local branch. GitHub deletes the remote branch itself.
 
+Before merging, consider whether the commits of the branch are worth keeping
+as they are. If later commits undo or rename much of what earlier ones added,
+suggest squashing those on the branch, and keeping separate changes in
+separate commits. This is a suggestion, not a rule: a few small fixes do not
+need it. It rewrites the branch, so ask before the force push, check that the
+final files stay the same, and run the tests on each new commit.
+
 ## Releasing
 
 A pull request that makes something that worked before stop working, or
