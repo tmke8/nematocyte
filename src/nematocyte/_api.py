@@ -18,9 +18,9 @@ from ._interpolation import StartValues, resolve
 from ._options import Options, check_options
 from ._overrides import split_arguments
 from ._run import ENTRY_ATTRIBUTE, Entry
-from ._schema import RESERVED_KEY, config_class, validate_schema
+from ._schema import RESERVED_KEY, class_fields, config_class, validate_schema
 from ._settings import Settings
-from ._tree import Node, node_from_json_tree
+from ._tree import Node, has_only_known_keys, node_from_json_tree
 from ._types import JSONValue
 
 __all__ = ["EntryPoint", "compose", "compose_with_dict", "from_run_config", "main"]
@@ -196,11 +196,14 @@ def from_run_config[C](config_cls: TypeForm[C], data: Mapping[str, JSONValue]) -
     """
     cls = config_class(config_cls)
     validate_schema(cls)
-    try:
-        return cast("C", validate(cls, data))
-    except Exception:  # noqa: BLE001
-        # The tree finds out what is wrong, and names the key. It also reads
-        # what pydantic alone does not, such as an int for a text field.
-        pass
+    # pydantic accepts an unknown key if the class has `extra="ignore"`. That is
+    # for a class inside a value, and not for a part of the config.
+    if has_only_known_keys(class_fields(cls), data):
+        try:
+            return cast("C", validate(cls, data))
+        except Exception:  # noqa: BLE001
+            # The tree finds out what is wrong, and names the key. It also reads
+            # what pydantic alone does not, such as an int for a text field.
+            pass
     root = node_from_json_tree(cls, data, source="the dict given to from_run_config()")
     return cast("C", build(root))

@@ -27,6 +27,7 @@ __all__ = [
     "Selection",
     "did_you_mean",
     "format_path",
+    "has_only_known_keys",
     "make_root",
     "next_step",
     "node_from_json_tree",
@@ -441,6 +442,31 @@ def _split_option(
 class _Rebuild:
     source: str
     errors: list[str]
+
+
+def has_only_known_keys(fields: Fields, tree: Mapping[Any, Any]) -> bool:
+    """Whether every key of a config class in `tree` is a field of the class.
+
+    What is inside a value is not looked at. For a group or a subconfig in a
+    form that is out of date or wrong, the answer is no.
+    """
+    for key, value in tree.items():
+        info = fields.get(key) if isinstance(key, str) else None
+        if info is None:
+            return False
+        if info.kind is Kind.VALUE or (value is None and info.optional):
+            continue
+        if not isinstance(value, Mapping):
+            return False
+        inner = dict(cast("Mapping[Any, Any]", value))
+        option = inner.pop(info.option_key, None) if info.kind is Kind.GROUP else None
+        if info.kind is Kind.GROUP and (
+            not isinstance(option, str) or option not in info.options
+        ):
+            return False
+        if not has_only_known_keys(info.fields_of(option), inner):
+            return False
+    return True
 
 
 def node_from_json_tree(cls: type, tree: Mapping[Any, Any], *, source: str) -> Node:

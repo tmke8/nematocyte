@@ -8,7 +8,7 @@ from typing import Any, cast
 from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
-from ._core import class_adapter
+from ._core import class_validator
 from ._errors import TAG_KEY, ConfigError
 from ._json_form import (
     Location,
@@ -460,12 +460,12 @@ def _default_problem(node: Node, info: FieldInfo) -> _Problem | None:
 def validate(cls: type, tree: Any) -> object:
     """Let pydantic build the instance of `cls` from a config in JSON form.
 
-    `tree` is what `Node.to_json_tree` gives and `config.json` holds. Every
-    unknown key is an error, also inside a value. The errors are those of
-    pydantic, and those of a constructor.
+    `tree` is what `Node.to_json_tree` gives and `config.json` holds. An
+    unknown key is an error, unless its class says something else. The errors
+    are those of pydantic, and those of a constructor.
     """
     text = json.dumps(for_pydantic(tree))
-    return class_adapter(cls).validate_json(text, strict=True, extra="forbid")
+    return class_validator(cls).validate_json(text, strict=True)
 
 
 def build(node: Node, *, skip: str | None = None) -> object:

@@ -16,6 +16,7 @@ from pydantic import (
     with_config,
 )
 from pydantic.alias_generators import to_camel
+from pydantic_core import SchemaValidator
 import pytest
 
 import nematocyte
@@ -400,6 +401,39 @@ def test_renamed_metadata_is_an_error(
         class_fields(Aliased)
 
 
+@pytest.fixture
+def unchecked_keys() -> Iterator[None]:
+    """Forget that pydantic's setting for unknown keys has been checked."""
+    _core._check_unknown_keys.cache_clear()
+    yield
+    _core._check_unknown_keys.cache_clear()
+
+
+@pytest.mark.usefixtures("unchecked_keys")
+def test_changed_setting_for_unknown_keys_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_core, "_forbid_unknown_keys", lambda schema: schema)
+    with pytest.raises(SchemaError, match="unknown keys of a dataclass"):
+        class_fields(Aliased)
+
+
+class _OldValidator:
+    """As if pydantic had no argument `_use_prebuilt`."""
+
+    def __new__(cls, schema: Any, config: Any = None) -> Any:
+        return SchemaValidator(schema, config)
+
+
+@pytest.mark.usefixtures("unchecked_keys")
+def test_missing_argument_for_unknown_keys_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_core, "SchemaValidator", _OldValidator)
+    with pytest.raises(SchemaError, match="no argument _use_prebuilt"):
+        class_fields(Aliased)
+
+
 # -- set_global(check_pydantic_format=False) ---------------------------------
 
 
@@ -424,6 +458,11 @@ def restored_globals() -> Iterator[None]:
     nematocyte.set_global(check_pydantic_format=True)
 
 
+def _no_prebuilt(monkeypatch: pytest.MonkeyPatch) -> None:
+    _core._check_unknown_keys.cache_clear()
+    monkeypatch.setattr(_core, "SchemaValidator", _OldValidator)
+
+
 def _local_class() -> type:
     # A new class each time, since what is read from a class is cached.
     return make_dataclass(
@@ -436,7 +475,7 @@ def _local_class() -> type:
 
 
 @pytest.mark.usefixtures("restored_globals")
-@pytest.mark.parametrize("change", [_new_key, _new_type, _renamed_doc])
+@pytest.mark.parametrize("change", [_new_key, _new_type, _renamed_doc, _no_prebuilt])
 def test_unknown_format_runs_without_the_check(
     change: Callable[[pytest.MonkeyPatch], None], monkeypatch: pytest.MonkeyPatch
 ) -> None:

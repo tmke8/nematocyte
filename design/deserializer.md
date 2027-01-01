@@ -94,9 +94,8 @@ With that, the whole tree goes to pydantic in one call:
 build(cls, node):
     data = node in JSON form, each node of a group as [option, fields],
            or with its option in `_option_` for a group of TypedDicts
-    instance = TypeAdapter(cls).validate_json(
-        json.dumps(data), strict=True, extra="forbid"
-    )
+    validator = the validator of cls, in which unknown keys are an error
+    instance = validator.validate_json(json.dumps(data), strict=True)
         # checks every value and runs every constructor and __post_init__
     on errors: map each location back to its node and field, skipping the
                tag of a group and the errors of options that are not selected,
@@ -160,8 +159,9 @@ validation behaviour we would own.
 ### Details of building
 
 - The whole tree is dumped as JSON and validated in one call to
-  `validate_json(text, strict=True)`, on the adapter of the root class,
-  without `extra`. pydantic runs every constructor, and with it every
+  `validate_json(text, strict=True)`, on a validator for the root class that
+  nematocyte makes from pydantic's core schema ([below](#unknown-keys)).
+  pydantic runs every constructor, and with it every
   `__post_init__`, as part of it. What strict mode accepts is in
   [Strict validation through JSON](#strict-validation-through-json).
 - Default values are validated by pydantic as well. Every value goes through
@@ -294,8 +294,8 @@ pair = core_schema.tuple_schema(
 return core_schema.no_info_after_validator_function(lambda pair: pair[1], pair)
 ```
 
-- **The class gets its own fields and nothing else.** So the call can forbid
-  unknown keys ([below](#unknown-keys)), and the class can have any pydantic
+- **The class gets its own fields and nothing else.** So unknown keys can be
+  an error ([below](#unknown-keys)), and the class can have any pydantic
   config.
 - **The function runs after the validation**, so everything in the tuple is
   still validated as JSON in strict mode. A function that runs before it, to
@@ -462,18 +462,37 @@ the rejection of the string `"1e-3"` does not matter in a config file.
   config file, an override, a key of `_defaults_` and the dict given to
   `from_run_config`, with the file or override and a suggestion
   ([composition.md](composition.md)). This covers every node of the tree.
-- pydantic is called with `extra="forbid"`, so a key inside a value, which
-  composition does not look into, is an error as well. A typo in an item of
-  `list[Point]` is reported with the field, the item and where the value was
-  set.
-- **This holds for every class, whatever it says for itself.** The setting of
-  the call takes precedence over the pydantic config of a class, so a class
-  inside a value cannot allow other keys with `extra="allow"`, and neither can
-  an open TypedDict (`extra_items`, or `closed=False`). It is a setting of the
-  whole call, so supporting open TypedDicts
-  ([#72](https://github.com/tmke8/nematocyte/issues/72)) means calling
-  pydantic without it if the config has one, or setting it for each class in
-  another way. The keys of the nodes are checked by composition in any case.
+- Composition does not look into a value, such as an item of `list[Point]`.
+  There, pydantic reports an unknown key, with the field, the item and where
+  the value was set.
+- **A class inside a value can say what happens to unknown keys.** What it
+  says for itself takes precedence over the default:
+
+  | The class has | An unknown key |
+  | --- | --- |
+  | Nothing, or `closed=False` | Is an error |
+  | `extra="forbid"`, or a TypedDict with `closed=True` | Is an error |
+  | A TypedDict with `extra_items=int` | Is kept, and has to be an int |
+  | `extra="allow"` or `extra="ignore"` | Does what it does in pydantic |
+
+  `extra` is the setting in the pydantic config of the class. pydantic gives
+  the config of a class to the dataclasses and TypedDicts inside it that have
+  no config of their own, so `extra` holds for them too.
+- **For a subconfig or an option of a group, this has no effect**: an unknown
+  key is always an error there, also in `from_run_config`, which compares the
+  keys with the classes before it calls pydantic. Open TypedDicts are planned
+  ([#72](https://github.com/tmke8/nematocyte/issues/72)).
+- **How the default is changed.** pydantic ignores an unknown key unless the
+  class says something, and has no setting to change only that
+  ([below](#forbidding-unknown-keys-in-the-call)). So nematocyte copies the
+  core schema of the root class, sets `extra_behavior` to `"forbid"` for each
+  class that says nothing, and makes the validator from the copy. It does so
+  with the argument `_use_prebuilt=False` of `SchemaValidator`; otherwise,
+  pydantic would use the validator that a `BaseModel` or a dataclass of
+  pydantic already has, and not the changed schema. Neither is documented by
+  pydantic, so nematocyte checks both when it reads the first config class, as
+  it checks the rest of the format
+  ([above](#reading-the-config-classes-from-pydantic)).
 - `_replace_` in an item of a list
   ([composition.md](composition.md#_replace_-true-replaces-instead-of-merging))
   is an unknown key too. Composition takes it out of the mappings of a value,
@@ -486,7 +505,8 @@ the rejection of the string `"1e-3"` does not matter in a config file.
 Between the switch to JSON and version 0.7, an unknown key inside a value was
 dropped without an error, unless its class had `extra="forbid"`. The option of
 a dataclass was then in the data under `_option_`, next to the fields, and the
-class had to ignore it.
+class had to ignore it. In version 0.7.0, it was an error for every class,
+whatever the class said.
 
 ### Reserved names
 
@@ -712,10 +732,22 @@ removes it. pydantic could then read `config.json` as it is, and forbid
 unknown keys. A prototype of this worked.
 
 **Rejected because** it takes about 100 lines that write pydantic's core
-schema, whose format is not stable, where nematocyte otherwise only reads it.
+schema, whose format is not stable. nematocyte changes only one setting in it
+([Unknown keys](#unknown-keys)).
 An annotation cannot do it, because pydantic asks for the schema of a
 recursive class before it is complete. And `TypeAdapter(Config)` without
 nematocyte would still ignore the key.
+
+### Forbidding unknown keys in the call
+
+`validate_json(..., extra="forbid")` makes an unknown key an error without any
+change to the core schema. Version 0.7.0 did this.
+
+**Rejected because** it applies to every class in the call, and takes
+precedence over what a class says for itself. So a `list[Opt]` could not hold
+other keys, even if `Opt` is a TypedDict with `extra_items`. Leaving the
+argument out only for a config with such a class would let typos in all its
+other values go unnoticed.
 
 ### Another form for the JSON that pydantic reads
 
