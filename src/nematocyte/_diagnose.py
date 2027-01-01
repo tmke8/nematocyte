@@ -25,7 +25,7 @@ from typing import (
 )
 from typing_extensions import TypedDict, is_typeddict
 
-from pydantic import Discriminator, PydanticUserError, Tag, TypeAdapter
+from pydantic import Discriminator, PydanticUserError, TypeAdapter
 
 from ._errors import GROUP_SPELLING, OPTION_KEY, TYPEDDICT_GROUP_SPELLING
 from ._types import is_config_class
@@ -136,15 +136,9 @@ type _Member = tuple[Any, list[Any]]
 
 def _group_cause(members: list[_Member], metadata: list[Any]) -> str | None:
     """What is wrong with the union of a group; `None` if it is something else."""
+    members = [(tp, own) for tp, own in members if tp is not type(None)]
     others = [tp for tp, _ in members if not is_config_class(tp)]
     dicts = [tp for tp, _ in members if is_typeddict(tp)]
-    spelling = TYPEDDICT_GROUP_SPELLING if dicts else GROUP_SPELLING
-    if type(None) in others:
-        return (
-            f"None is not allowed inside the union of a group. An optional group "
-            f"has None outside the union that carries the Discriminator: "
-            f"{spelling} | None."
-        )
     if others:
         return (
             f"a union with a dataclass or a TypedDict in it is a config group, and "
@@ -156,26 +150,23 @@ def _group_cause(members: list[_Member], metadata: list[Any]) -> str | None:
             "the options of a group are either all dataclasses or all TypedDicts, "
             "and this one has both."
         )
-    found = [m.discriminator for m in metadata if isinstance(m, Discriminator)]
-    # A callable has to be `nematocyte.pick`, which is checked if pydantic
-    # accepts the class.
-    if len(found) != 1 or isinstance(found[0], str) != bool(dicts):
+    if not dicts:
         return (
-            f"the union of a group needs exactly one Discriminator, as in {spelling}."
+            f"the union of a group of dataclasses has no Discriminator. Every "
+            f"option needs a nematocyte.Option, as in {GROUP_SPELLING}."
         )
-    if dicts:
-        unnamed = [tp for tp in dicts if OPTION_KEY not in get_type_hints(tp)]
-        what = f'key {OPTION_KEY}: Literal["..."]'
-    else:
-        unnamed = [
-            tp for tp, own in members if not any(isinstance(m, Tag) for m in own)
-        ]
-        what = "Tag"
+    found = [m.discriminator for m in metadata if isinstance(m, Discriminator)]
+    if len(found) != 1 or not isinstance(found[0], str):
+        return (
+            f"the union of a group of TypedDicts needs exactly one Discriminator, "
+            f"as in {TYPEDDICT_GROUP_SPELLING}."
+        )
+    unnamed = [tp for tp in dicts if OPTION_KEY not in get_type_hints(tp)]
     if unnamed:
         names = ", ".join(tp.__name__ for tp in unnamed)
         return (
-            f"no name is given for {names}. Every option of a group needs a {what}, "
-            f"as in {spelling}."
+            f"no name is given for {names}. Every option of a group needs a key "
+            f'{OPTION_KEY}: Literal["..."], as in {TYPEDDICT_GROUP_SPELLING}.'
         )
     return None
 

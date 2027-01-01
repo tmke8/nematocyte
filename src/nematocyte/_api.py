@@ -10,7 +10,7 @@ import sys
 from typing import Any, Protocol, cast
 from typing_extensions import TypeForm
 
-from ._build import build, build_with_json
+from ._build import build, build_with_json, validate
 from ._check import Job
 from ._cli import run_cli
 from ._compose import Composer
@@ -136,9 +136,9 @@ def compose_with_dict[C](
 
     The dict is what `nematocyte.run_config()` would return in a run with
     the same config: the resolved tree that the object was built from, with
-    the option of each group under ``_option_``, or in front of the fields for
-    a group of tuples, and the values of `InitVar` fields, as JSON values. The object and the dict come from one
-    composition, so a `${now:...}` has the same value in both.
+    the option of each group in it, and the values of `InitVar` fields, as JSON
+    values. The object and the dict come from one composition, so a
+    `${now:...}` has the same value in both.
 
     The arguments are those of `compose`.
 
@@ -177,11 +177,14 @@ def from_run_config[C](config_cls: TypeForm[C], data: Mapping[str, JSONValue]) -
 
     It reads what `config.json` holds, the resolved tree of the run.
 
-    The mapping of a group names its option under the key ``_option_``, and a
-    group of tuples is a list, ``["name", {...}]``. A key that is left out
-    takes the default in the class. Every value is checked as a value from a
-    config file is, but no interpolation is resolved and no config file is
+    The mapping of a group names its option, under the key ``_option_`` for
+    TypedDicts and ``_tag_`` for dataclasses and tuples. A key that is left
+    out takes the default in the class. Every value is checked as a value from
+    a config file is, but no interpolation is resolved and no config file is
     read.
+
+    A group of dataclasses can also name its option under ``_option_``, as in
+    a `config.json` that was saved before nematocyte 0.7.
 
     Args:
         config_cls: The root config class, a dataclass or a TypedDict.
@@ -192,5 +195,11 @@ def from_run_config[C](config_cls: TypeForm[C], data: Mapping[str, JSONValue]) -
     """
     cls = config_class(config_cls)
     validate_schema(cls)
+    try:
+        return cast("C", validate(cls, data))
+    except Exception:  # noqa: BLE001
+        # The tree finds out what is wrong, and names the key. It also reads
+        # what pydantic alone does not, such as an int for a text field.
+        pass
     root = node_from_json_tree(cls, data, source="the dict given to from_run_config()")
     return cast("C", build(root))

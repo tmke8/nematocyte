@@ -204,26 +204,37 @@ holds ([outputs.md](outputs.md#what-nematocyte-writes)), whether or not the
 file has been written yet. It is the resolved tree that the job's config
 object was built from, not a conversion of that object.
 
-The mapping of a group records its option under the key `_option_`, next to
-its fields:
+The mapping of a group records its option next to the fields, here under the
+key `_tag_`:
 
 ```python
 {
-    "model": {"_option_": "fcn", "num_hidden": 1, "activation": "gelu"},
+    "model": {"_tag_": "fcn", "num_hidden": 1, "activation": "gelu"},
     "opt": {"lr": 5e-05},
     "seed": 42,
 }
 ```
 
-- A group of tuples ([unions.md](unions.md#tuples-as-options)) is a list of
-  the option and its fields, without `_option_`:
-  `"norm": ["BN", {"momentum": 0.2}]`. That is what the config object holds.
+- The key depends on how the group is declared:
+
+  | Group of | In the dict | In the config object |
+  | --- | --- | --- |
+  | dataclasses | `{"_tag_": "fcn", "num_hidden": 1}` | `Fcn(num_hidden=1)`, which does not hold the name |
+  | TypedDicts with `_option_` | `{"_option_": "BN", "momentum": 0.2}` | The same dict |
+  | tuples | `{"_tag_": "BN", "momentum": 0.2}` | `("BN", {"momentum": 0.2})` |
+
+  So `_option_` in the dict always means that the key is in the config object
+  as well, and `_tag_` that it is not. Before version 0.7, a group of
+  dataclasses had `_option_` too.
+- A group is always a dict, so that tools can look up its option and its
+  fields by their keys: in W&B, a list cannot be filtered by them. A tuple
+  inside a value, such as an item of a list, is not a group, and is a list.
 - The name is that of the option, not of a named config of the group: after
   `model=single_linear_layer`, a file of the group built on `fcn`, it is
   `fcn`.
-- A plain subconfig such as `opt` gets no `_option_` key, and neither does
-  the root.
-- No config class can have a field called `_option_`
+- A plain subconfig such as `opt` gets no such key, and neither does the
+  root.
+- No config class can have a field with the name of one of these keys
   ([deserializer.md](deserializer.md#reserved-names)).
 - The root can be a dataclass or a TypedDict, and a TypedDict can hold
   subconfigs and groups. A TypedDict option holds its `_option_` as a key of
@@ -253,12 +264,53 @@ It holds only JSON values. A value that JSON does not have is converted:
 | Enum member | Its value |
 | `date`, `datetime`, `time` | Its ISO string, from `isoformat()` |
 | A dict key that is not a string | Its text |
-| A dataclass inside a list or a dict | A dict of its fields, without `_option_` |
+| A dataclass inside a list or a dict | A dict of its fields. In a default, the name of the option is not known; see [unions.md](unions.md#unions-of-dataclasses-inside-a-value) |
 
 The rule is that the dict holds what a config file would hold. For an enum
 that is the value, because pydantic reads enums by value
 ([deserializer.md](deserializer.md)). `hydra-qol` uses the name instead,
 because Hydra reads enums by name.
+
+### Reading a saved config with pydantic
+
+```python
+data = json.loads((run_dir / ".nematocyte" / "config.json").read_text())
+text = json.dumps(nematocyte.for_pydantic(data["model"]))
+model = TypeAdapter(Model).validate_json(text, strict=True)
+```
+
+`from_run_config` ([below](#reading-the-config-of-a-run-back)) is the way to
+read a whole config. `for_pydantic` is for a program that calls pydantic
+itself, to do what `from_run_config` does not:
+
+- **Reading a part of a config**, as above, where `Model` is the type of the
+  group, a union. `from_run_config` takes only a dataclass or a TypedDict.
+- **Ignoring unknown keys**, with `extra="ignore"` in the call of pydantic,
+  for a config that was saved when its class had other fields.
+  `from_run_config` makes every unknown key an error.
+
+pydantic does not read the option of a group where `config.json` has it
+([deserializer.md](deserializer.md#handing-over-the-option)). The function
+returns a copy in the form that pydantic reads.
+
+- It takes any JSON value, the whole config or a part of it, and does not need
+  the config classes. It is typed as `JSONValue`, both ways.
+- The form of the result is not specified, and can change in any release. It is
+  only to be given to pydantic, with classes that use the `Option` of the
+  same nematocyte.
+- pydantic has to read the result as JSON, with `validate_json`. In strict
+  mode, `validate_python` does not take a list for a tuple.
+- It is right for every config that nematocyte saved, because the key `_tag_`
+  is reserved, also inside a value such as a `dict[str, Any]`
+  ([deserializer.md](deserializer.md#reserved-names)).
+- In a `config.json` from before version 0.7, a group of dataclasses has the
+  key `_option_`, as a group of TypedDicts does. Without the classes, the two
+  cannot be told apart, so the function leaves the key as it is.
+  `from_run_config` reads such a file.
+
+The function is part of the library, and not a few lines to copy from here,
+because the form has to fit what `Option` tells pydantic. The classes import
+nematocyte for `Option` anyway.
 
 ### The overrides of the current job
 
@@ -311,16 +363,15 @@ example to log the config without the settings that do not change the
 result.
 
 - Each key in `exclude` is a dotted path: `"dm.num_workers"` leaves out the
-  value `num_workers` of `dm`, and `"device_settings"` the whole subconfig.
-  The `_option_` of a group can be left out as `"dm._option_"`. The path
-  is split at every dot, so a key that holds a dot cannot be named.
+  value `num_workers` of `dm`, and `"device_settings"` the whole subconfig. The
+  name of an option can be left out as `"dm._tag_"`. The path is split at
+  every dot, so a key that holds a dot cannot be named.
 - A key that is not there is a `ValueError`, so that a typo does not go
-  unnoticed. So is a path that runs into a value that is not a mapping;
-  lists are not indexed. A group of tuples is a list, so it can only be left
-  out as a whole. The error names each such key and the part of it
-  that is not there, all of them at once, and nothing is left out. The
-  options of a group have different fields, so a list of keys that names a
-  field of one option fits only configs with that option.
+  unnoticed. So is a path that runs into a value that is not a mapping; lists
+  are not indexed. The error names each such key and the part of it that is
+  not there, all of them at once, and nothing is left out. The options of a
+  group have different fields, so a list of keys that names a field of one
+  option fits only configs with that option.
 - Every key is checked against `config` as it was given, so a key and one
   inside it, such as `"dm"` and `"dm.num_workers"`, can be given together,
   and a key can be given twice.
@@ -354,12 +405,14 @@ that JSON holds as text can come back as text (see below).
   float | bool | None` is `nematocyte.JSONValue`. A mapping need not be a
   `dict`, so a `frozendict` or a `MappingProxyType` is accepted.
 - It takes the parsed data, not the path of the file.
-- The mapping of a group names its option under `_option_`, next to the
-  fields, as `run_config()` returns it. A mapping without `_option_`, or with a
-  name that is not an option of the group, is an error that names the key,
-  the class and the options. A group of tuples is a list of the option and
-  the mapping of its fields, and anything else is an error. In a plain subconfig or at the root,
-  `_option_` is an unknown key.
+- The mapping of a group names its option under `_tag_` or `_option_`,
+  next to the fields, as `run_config()` returns it. A mapping without the
+  key, or with a name that is not an option of the group, is an error that
+  names the key, the class and the options. In a plain subconfig or at the
+  root, each of the two is an unknown key.
+- For a group of dataclasses, `_option_` is accepted in the place of
+  `_tag_`, so that a `config.json` from before version 0.7 can still be
+  read.
 - A key that the mapping leaves out takes the default in the class, as it
   would without any config file: a value its class default, and a subconfig
   or a group the default of the field. A group that is left out and has no
@@ -473,8 +526,8 @@ and will be removed in 0.7 or later.
 
 ### Declaring a group
 
-`nematocyte.pick` is the `Discriminator` of a group of dataclasses, whose
-members are named with pydantic's `Tag`; see [unions.md](unions.md).
+`nematocyte.Option("fcn")`, in `Annotated[Fcn, Option("fcn")]`, names a
+dataclass as an option of a group; see [unions.md](unions.md).
 
 ### Validating config files
 

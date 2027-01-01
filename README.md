@@ -9,9 +9,8 @@ command-line overrides.
 from dataclasses import dataclass, field
 from typing import Annotated
 
-from pydantic import Discriminator, Tag
-
 import nematocyte
+from nematocyte import Option
 
 
 @dataclass(kw_only=True)
@@ -32,10 +31,9 @@ class Cnn:
 class Config:
     """Train a model."""
 
-    model: Annotated[
-        Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=Fcn, doc="The model architecture.")
+    model: Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")] = field(
+        default_factory=Fcn, doc="The model architecture."
+    )
     seed: int = field(default=42, doc="Random seed.")
 
 

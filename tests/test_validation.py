@@ -4,11 +4,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Any
 
-from pydantic import Discriminator, Tag
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, SchemaError
+from nematocyte import ConfigError, Option, SchemaError
 import nematocyte._validation as nematocyte_validation
 
 from .helpers import CONFIG_FILES, Config, write_files
@@ -174,10 +173,9 @@ class Large:
 
 @dataclass
 class Shared:
-    net: Annotated[
-        Annotated[Small, Tag("small")] | Annotated[Large, Tag("large")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=Small)
+    net: Annotated[Small, Option("small")] | Annotated[Large, Option("large")] = field(
+        default_factory=Small
+    )
 
 
 def test_named_config_for_a_field_of_several_options_fits_each(
@@ -675,10 +673,7 @@ def test_group_through_union_alias(tmp_path: Path) -> None:
 
     @dataclass
     class Root:
-        part: Annotated[
-            Annotated[A, Tag("a")] | Annotated[B, Tag("b")],
-            Discriminator(nematocyte.pick),
-        ]
+        part: Annotated[A, Option("a")] | Annotated[B, Option("b")]
 
     directory = write_files(
         tmp_path / "c",

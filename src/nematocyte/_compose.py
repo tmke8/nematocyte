@@ -9,7 +9,13 @@ import warnings
 
 from pydantic import ValidationError
 
-from ._errors import PACKAGE_DIR, TUPLE_GROUP_SPELLING, ConfigError, DroppedValueWarning
+from ._errors import (
+    GROUP_SPELLING,
+    PACKAGE_DIR,
+    TUPLE_GROUP_SPELLING,
+    ConfigError,
+    DroppedValueWarning,
+)
 from ._files import (
     SUFFIXES,
     ConfigFile,
@@ -321,6 +327,8 @@ class Composer:
             spelling = (
                 f"has None as a member of the union, as in {TUPLE_GROUP_SPELLING}"
                 if info.as_tuple
+                else f"has None as a member of the union, as in {GROUP_SPELLING}"
+                if info.option_kind == "dataclass"
                 else "has None outside the union of the group, as in "
                 "Annotated[..., Discriminator(...)]"
             )

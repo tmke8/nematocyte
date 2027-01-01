@@ -12,11 +12,11 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
 
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, SchemaError
+from nematocyte import ConfigError, Option, SchemaError
 
 from .helpers import Celeba, Cnn, Config, Fcn, LayerNorm, Opt, empty_config_dir
 
@@ -123,10 +123,7 @@ class Plain(TypedDict):
 class TypedConfig(TypedDict):
     seed: int
     optimizer: Annotated[Sgd | Adam, Discriminator("_option_")]
-    model: Annotated[
-        Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-        Discriminator(nematocyte.pick),
-    ]
+    model: Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
     plain: Plain
 
 
@@ -140,7 +137,7 @@ def test_typeddicts() -> None:
     # not there.
     assert saved["optimizer"] == {"_option_": "adam", "beta1": 0.9}
     assert next(iter(saved["optimizer"])) == "_option_"
-    assert next(iter(saved["model"])) == "_option_"
+    assert next(iter(saved["model"])) == "_tag_"
     assert "_option_" not in saved["plain"]
 
 
@@ -245,13 +242,13 @@ def test_compose_with_dict_gives_what_the_run_saves(
 def test_compose_with_dict_records_the_option_of_a_group() -> None:
     _, result = nematocyte.compose_with_dict(Config)
     assert result["model"] == {
-        "_option_": "fcn",
+        "_tag_": "fcn",
         "num_hidden": 1,
         "hidden_dim": None,
         "activation": "gelu",
         "dropout_prob": 0.0,
     }
-    # A plain subconfig gets no `_option_` key.
+    # A plain subconfig gets no key for an option.
     assert result["opt"] == {"lr": 5e-05, "weight_decay": 0.0, "optimizer_kwargs": None}
     assert result["seed"] == 42
     assert list(result) == ["dm", "model", "opt", "wandb", "seed", "gpu", "flag"]
@@ -262,11 +259,11 @@ def test_compose_with_dict_records_nested_groups(config_dir: Path) -> None:
         Config, config_dir, overrides=["model=my_cnn"]
     )
     assert as_dict["model"] == {
-        "_option_": "cnn",
+        "_tag_": "cnn",
         "kernel_size": 5,
         "stride": 1,
         "activation": "relu",
-        "norm": {"_option_": "layernorm", "eps": 1e-05},
+        "norm": {"_tag_": "layernorm", "eps": 1e-05},
     }
 
 
@@ -310,14 +307,14 @@ def test_compose_with_dict_leaves_out_the_settings() -> None:
 
 
 def test_left_out_keys_take_the_defaults_of_the_class() -> None:
-    config = nematocyte.from_run_config(Config, {"model": {"_option_": "cnn"}})
+    config = nematocyte.from_run_config(Config, {"model": {"_tag_": "cnn"}})
     assert config == Config(model=Cnn())
     assert nematocyte.from_run_config(Config, {}) == Config()
 
 
 def test_any_mapping_is_accepted() -> None:
     data = MappingProxyType(
-        {"seed": 3, "dm": MappingProxyType({"_option_": "celeba", "download": True})}
+        {"seed": 3, "dm": MappingProxyType({"_tag_": "celeba", "download": True})}
     )
     config = nematocyte.from_run_config(Config, data)
     assert config == Config(seed=3, dm=Celeba(download=True))
@@ -350,14 +347,14 @@ def test_group_without_option_key() -> None:
         nematocyte.from_run_config(Config, {"model": {"num_hidden": 2}})
     message = str(info.value)
     assert "model" in message
-    assert "'_option_'" in message
+    assert "'_tag_'" in message
     assert "Config" in message
     assert "fcn, cnn" in message
 
 
 def test_unknown_option() -> None:
     with pytest.raises(ConfigError) as info:
-        nematocyte.from_run_config(Config, {"model": {"_option_": "rnn"}})
+        nematocyte.from_run_config(Config, {"model": {"_tag_": "rnn"}})
     message = str(info.value)
     assert "model" in message
     assert "'rnn'" in message
@@ -395,7 +392,7 @@ def test_post_init_runs() -> None:
 
 def test_errors_are_collected() -> None:
     # The errors in the structure come first, and then those in the values.
-    data = {"seed": "x", "model": {"_option_": "rnn"}, "opt": {"lt": 1}, "wandb": 1}
+    data = {"seed": "x", "model": {"_tag_": "rnn"}, "opt": {"lt": 1}, "wandb": 1}
     with pytest.raises(ConfigError) as info:
         nematocyte.from_run_config(Config, data)
     message = str(info.value)
@@ -410,10 +407,7 @@ def test_errors_are_collected() -> None:
 
 @dataclass
 class NoDefault:
-    model: Annotated[
-        Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-        Discriminator(nematocyte.pick),
-    ]
+    model: Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
 
 
 def test_left_out_group_without_a_default() -> None:
@@ -424,7 +418,7 @@ def test_left_out_group_without_a_default() -> None:
     assert "NoDefault" in message
     assert "no default" in message
     assert nematocyte.from_run_config(
-        NoDefault, {"model": {"_option_": "cnn"}}
+        NoDefault, {"model": {"_tag_": "cnn"}}
     ) == NoDefault(model=Cnn())
 
 

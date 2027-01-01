@@ -188,47 +188,19 @@ and you can set `opt.optimizer_kwargs.eps=1e-6` on the command line.
 See [composition.md](design/composition.md#a-declared-key-is-merged-any-other-key-is-replaced)
 and [cli.md](design/cli.md).
 
-### Unknown keys inside a value are ignored
-
-A config class inside a value, such as an item of `items: list[Point]`, is
-not a node of the config, and a key that is not one of its fields is
-dropped, so that the field takes its default:
-
-| Written | Hydra | nematocyte |
-| --- | --- | --- |
-| `items=[{x:1,yy:2}]` | Error | `[Point(x=1, y=0)]` |
-
-To make it an error, opt in through the pydantic config of the class:
-
-```python
-from pydantic import ConfigDict, with_config
-
-
-@with_config(ConfigDict(extra="forbid"))
-@dataclass
-class Point:
-    x: int = 0
-    y: int = 0
-```
-
-A key that is not a field of a subconfig or an option of a group is always
-an error, with the file or override that set it. See
-[deserializer.md](design/deserializer.md#unknown-keys).
-
 ## Schema and config groups
 
 ### Groups are declared in the type of the field
 
 There is no `ConfigStore`. A group is a field whose type is a union of
-dataclasses, each named with pydantic's `Tag`:
+dataclasses, each named with an `Option`:
 
 ```python
 @dataclass(kw_only=True)
 class Config:
-    model: Annotated[
-        Annotated[FcnFactory, Tag("fcn")] | Annotated[CnnFactory, Tag("cnn")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=FcnFactory)
+    model: (
+        Annotated[FcnFactory, Option("fcn")] | Annotated[CnnFactory, Option("cnn")]
+    ) = field(default_factory=FcnFactory)
 ```
 
 - Every option is listed where the field is declared. Another module cannot
@@ -308,7 +280,7 @@ on:
 ```python
 @dataclass
 class Config:
-    ema: Annotated[EmaCfg, Tag("some")] | None = None
+    ema: Annotated[EmaCfg, Option("some")] | None = None
 ```
 
 `ema: EmaCfg | None` is an error that shows this spelling. The name is
@@ -890,8 +862,8 @@ is resolved when the config is composed; override the value in a test. See
 `.nematocyte/config.json`, `.nematocyte/overrides.json` and
 `.nematocyte/job.json`, in place of
 `.hydra/config.yaml`, `.hydra/overrides.yaml` and `.hydra/hydra.yaml`. The
-saved config is resolved, and records the option of each group, under
-`_option_` or, for a group of tuples, in front of the fields. It cannot be passed back as a primary config, but
+saved config is resolved, and records the option of each group. It cannot be
+passed back as a primary config, but
 `nematocyte.from_run_config(Config, data)` turns it back into the config
 object of the run, with the schema applied. Hydra's saved config only loads
 as plain dicts. See [outputs.md](design/outputs.md).
@@ -978,10 +950,9 @@ no counterpart. See [api.md](design/api.md).
 
 Inside a run, `nematocyte.run_config()` replaces
 `OmegaConf.to_container(cfg)`. It returns the job's resolved tree, as it is
-saved in `config.json`, with the option of each group under `_option_` (a
-group of tuples is a list, `["BN", {"momentum": 0.2}]`),
-enums as their values and paths as strings. Hydra's `compose` returns a
-`DictConfig`, which `OmegaConf.to_container` turns into dicts;
-`nematocyte.compose` returns the config object, and
-`nematocyte.compose_with_dict` returns the object together with the dict
-that `run_config()` would give. See [api.md](design/api.md).
+saved in `config.json`, with the option of each group under `_tag_`
+(`_option_` for TypedDicts), enums as their values and paths as strings.
+Hydra's `compose` returns a `DictConfig`, which `OmegaConf.to_container` turns
+into dicts; `nematocyte.compose` returns the config object, and
+`nematocyte.compose_with_dict` returns the object together with the dict that
+`run_config()` would give. See [api.md](design/api.md).

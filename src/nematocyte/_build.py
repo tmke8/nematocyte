@@ -9,11 +9,13 @@ from pydantic import ValidationError
 from pydantic_core import ErrorDetails
 
 from ._core import class_adapter
-from ._errors import ConfigError
+from ._errors import TAG_KEY, ConfigError
 from ._json_form import (
     Location,
     as_step,
+    find_key,
     first_difference,
+    for_pydantic,
     is_json_form,
     to_json_form,
     without_json_form,
@@ -29,7 +31,7 @@ from ._schema import (
 from ._settings import Settings
 from ._tree import Node, format_path, unknown_key_message
 
-__all__ = ["build", "build_settings", "build_with_json"]
+__all__ = ["build", "build_settings", "build_with_json", "validate"]
 
 
 def _value_fields(node: Node, skip: str | None) -> Iterator[tuple[Node, FieldInfo]]:
@@ -75,6 +77,28 @@ def _json_problems(root: Node, skip: str | None) -> list[str]:
     return errors
 
 
+def _reserved_key_problems(root: Node, skip: str | None) -> list[str]:
+    """The errors for values with a key that means something else to nematocyte.
+
+    `for_pydantic` would take the mapping for the option of a group.
+    A value can name the option of a dataclass if its type has an `Option`,
+    such as ``list[Model]``, where `Model` is the type of a group.
+    """
+    errors: list[str] = []
+    for node, info in _value_fields(root, skip):
+        value = node.value(info)
+        inside = find_key(value, TAG_KEY)
+        if inside is None or info.type.has_named_options():
+            continue
+        errors.append(
+            f"{_path_inside(node, info, inside)}: the key {TAG_KEY!r} is reserved "
+            f"for the option of a group, and cannot be used inside a value."
+            f"\n    Value: {value!r} ({_origin(node, info)})"
+            f"{_field_line(node, info)}"
+        )
+    return errors
+
+
 def _locate(node: Node, loc: Location) -> tuple[Node, FieldInfo | None, Location]:
     """The node and the field that an error of pydantic is about.
 
@@ -101,11 +125,12 @@ def _after_group(info: FieldInfo, loc: Location, index: int) -> int:
     """The index in `loc` of what is inside the subconfig or group `info`.
 
     `index` is that of the name of the field. After it, pydantic puts the
-    option if the union has a `Discriminator`. For a group of tuples, it puts
-    a description of the tuple that it tried, one for each union around it,
-    and then the index in the tuple: 0 for the name, and 1 for the fields.
+    option if the union has a `Discriminator`. For a group of dataclasses or
+    of tuples, it puts a description of the tuple that it tried, one for each
+    union around it, and then the index in the tuple: 0 for the name, and 1
+    for the fields.
     """
-    if not info.as_tuple:
+    if not info.is_pair:
         return index + (2 if info.tagged else 1)
     index += 1
     while index < len(loc) and isinstance(loc[index], str):
@@ -114,7 +139,7 @@ def _after_group(info: FieldInfo, loc: Location, index: int) -> int:
 
 
 def _tuples_on_the_way(node: Node, loc: Location) -> Iterator[Location]:
-    """The locations inside the tuples of groups that an error is in.
+    """The locations inside the pairs of groups that an error is in.
 
     Each goes up to the index in the tuple.
     """
@@ -126,7 +151,7 @@ def _tuples_on_the_way(node: Node, loc: Location) -> Iterator[Location]:
         if info is None or child is None:
             return
         index = _after_group(info, loc, index)
-        if info.as_tuple and index <= len(loc):
+        if info.is_pair and index <= len(loc):
             yield loc[:index]
         node = child
 
@@ -136,9 +161,9 @@ def _of_the_selected_options(
 ) -> list[ErrorDetails]:
     """The errors without those for the options that are not selected.
 
-    If the selected option of a group of tuples has an error, pydantic reports
-    the errors of every other option too. Those do not fit the name of the
-    option, which is an error at the index 0 of the tuple.
+    If the selected option of a group of dataclasses or of tuples has an error,
+    pydantic reports the errors of every other option too. Those do not fit the
+    name of the option, which is an error at the index 0 of the tuple.
     """
     others = {
         location[:-1]
@@ -167,20 +192,33 @@ def _path_inside(node: Node, info: FieldInfo, inside: Location) -> str:
     return text
 
 
-def _split_location(value: Any, error: ErrorDetails) -> tuple[Location, list[str]]:
+def _split_location(
+    value: Any, error: ErrorDetails
+) -> tuple[Location, list[str], bool]:
     """Tell the path into a value from the names of types, in an error of pydantic.
 
     In a union, pydantic puts the member that it tried into the location, as in
     `("list[int]", 1)`. A part that is not in the value is such a name, apart
     from a key or an item that is missing.
+
+    The last result is whether the error is that the mapping at the path has
+    the name of another option than the one that pydantic tried.
     """
     path: list[int | str] = []
     names: list[str] = []
     location = error["loc"]
+    in_option = False
     for index, part in enumerate(location):
         missing = error["type"] == "missing" and index == len(location) - 1
         if isinstance(value, Mapping):
             mapping = cast("Mapping[Any, Any]", value)
+            if TAG_KEY in mapping and not in_option:
+                # pydantic got a list of the option and the fields.
+                if part == 0:
+                    return tuple(path), [], True
+                in_option = part == 1
+                continue
+            in_option = False
             key = next((key for key in mapping if str(key) == str(part)), MISSING)
             if key is not MISSING:
                 path.append(as_step(key))
@@ -194,7 +232,7 @@ def _split_location(value: Any, error: ErrorDetails) -> tuple[Location, list[str
             path.append(part)
         else:
             names.append("a key" if part == "[key]" else str(part))
-    return tuple(path), names
+    return tuple(path), names, False
 
 
 def _origin(node: Node, info: FieldInfo) -> str:
@@ -232,9 +270,22 @@ def _value_error(node: Node, info: FieldInfo, details: list[ErrorDetails]) -> st
     lines: list[str] = []
     union = False
     hint = ""
-    for error in details:
-        inside, names = _split_location(value, error)
-        union = union or bool(names)
+    located = [(error, *_split_location(value, error)) for error in details]
+    for error, inside, names, other_option in located:
+        if other_option:
+            if any(
+                not other and where[: len(inside)] == inside
+                for _, where, _, other in located
+            ):
+                # Another option has the name, and the error is in its fields.
+                continue
+            inside = (*inside, TAG_KEY)
+        union = union or bool(names) or other_option
+        if error["type"] == "tuple_type" and info.type.has_named_options():
+            hint = (
+                f"\n    Where a value can be one of several dataclasses, its mapping "
+                f"names the option under the key {TAG_KEY!r}."
+            )
         tried = f" (as {', '.join(names)})" if names else ""
         lines.append(f"{_path_inside(node, info, inside)}: {error['msg']}{tried}")
         scalar = isinstance(value, (bool, int, float))
@@ -286,10 +337,15 @@ def _translate(node: Node, exc: ValidationError) -> tuple[list[str], set[_FieldK
                 by_field[key] = (found, info, [])
                 messages.append(key)
             by_field[key][2].append({**error, "loc": rest})
-    texts = [
-        message if isinstance(message, str) else _value_error(*by_field[message])
-        for message in messages
-    ]
+    texts: list[str] = []
+    for message in messages:
+        if isinstance(message, str):
+            texts.append(message)
+            continue
+        found, info, details = by_field[message]
+        # If a default has the name of a key with an alias, pydantic only says
+        # that it does not know the key.
+        texts.append(_default_error(found, info) or _value_error(found, info, details))
     return texts, set(by_field)
 
 
@@ -297,16 +353,23 @@ def _default_problems(
     root: Node, skip: str | None, failed: set[_FieldKey]
 ) -> list[str]:
     """The check that pydantic does not make, for every default it accepted."""
-    errors: list[str] = []
-    for node, info in _value_fields(root, skip):
-        if info.name in node.values or (id(node), info.name) in failed:
-            continue
-        found = _default_problem(node, info)
-        if found is not None:
-            inside, problem = found
-            path = _path_inside(node, info, inside)
-            errors.append(f"{path}: {problem}{_field_line(node, info)}")
-    return errors
+    return [
+        error
+        for node, info in _value_fields(root, skip)
+        if (id(node), info.name) not in failed
+        and (error := _default_error(node, info)) is not None
+    ]
+
+
+def _default_error(node: Node, info: FieldInfo) -> str | None:
+    """The error if the value of a field is a default that loses its type."""
+    if info.name in node.values:
+        return None
+    found = _default_problem(node, info)
+    if found is None:
+        return None
+    inside, problem = found
+    return f"{_path_inside(node, info, inside)}: {problem}{_field_line(node, info)}"
 
 
 type _Problem = tuple[Location, str]
@@ -394,6 +457,17 @@ def _default_problem(node: Node, info: FieldInfo) -> _Problem | None:
     )
 
 
+def validate(cls: type, tree: Any) -> object:
+    """Let pydantic build the instance of `cls` from a config in JSON form.
+
+    `tree` is what `Node.to_json_tree` gives and `config.json` holds. Every
+    unknown key is an error, also inside a value. The errors are those of
+    pydantic, and those of a constructor.
+    """
+    text = json.dumps(for_pydantic(tree))
+    return class_adapter(cls).validate_json(text, strict=True, extra="forbid")
+
+
 def build(node: Node, *, skip: str | None = None) -> object:
     """Build the instance for `node`, and for everything under it.
 
@@ -417,13 +491,10 @@ def build_settings(root: Node) -> Settings:
 def build_with_json(node: Node, *, skip: str | None = None) -> tuple[object, str]:
     """Build the instance for `node` as `build` does; return it and the JSON text.
 
-    The text is what pydantic validated, so validating it again with the
-    adapter of the node's class gives the same instance, without the tree.
+    The text is what `config.json` holds. `validate` gives the same instance
+    for it, without the tree.
     """
-    adapter = class_adapter(node.cls)
-    # The node of a group names its option under `_option_`, from which
-    # `nematocyte.pick` reads it, or in the first item of a tuple. A value or
-    # a subconfig that is missing is left out, and pydantic reports it.
+    # A value or a subconfig that is missing is left out, and pydantic reports it.
     data = node.to_json_tree()
     if skip is not None:
         data.pop(skip, None)
@@ -434,11 +505,13 @@ def build_with_json(node: Node, *, skip: str | None = None) -> tuple[object, str
         raise ConfigError(
             "Error in the configuration:\n" + "\n".join(problems)
         ) from None
+    if problems := _reserved_key_problems(node, skip):
+        raise ConfigError("Error in the configuration:\n" + "\n".join(problems))
     errors: list[str] = []
     failed: set[_FieldKey] = set()
     instance: object = None
     try:
-        instance = adapter.validate_json(text, strict=True)
+        instance = validate(node.cls, data)
     except ValidationError as exc:
         errors, failed = _translate(node, exc)
     except Exception as exc:

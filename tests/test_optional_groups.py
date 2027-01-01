@@ -11,11 +11,11 @@ import re
 from typing import Annotated, Any, Literal, NotRequired, Optional, TypedDict, cast
 import warnings
 
-from pydantic import Discriminator, Tag
+from pydantic import Discriminator
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, SchemaError
+from nematocyte import ConfigError, Option, SchemaError
 from nematocyte._schema import Kind, class_fields
 
 from .helpers import empty_config_dir, write_files
@@ -45,10 +45,7 @@ class Cnn:
     norm: Norm = field(default_factory=Norm)
 
 
-type Model = Annotated[
-    Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-    Discriminator(nematocyte.pick),
-]
+type Model = Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
 
 
 class BatchNorm(TypedDict):
@@ -78,7 +75,7 @@ class EmaCfg:
     inner: Inner = field(default_factory=Inner)
 
 
-type Ema = Annotated[EmaCfg, Tag("some")]
+type Ema = Annotated[EmaCfg, Option("some")]
 
 
 class InnerTd(TypedDict):
@@ -111,9 +108,7 @@ class B:
     y: int = 0
 
 
-type Group = Annotated[
-    Annotated[A, Tag("a")] | Annotated[B, Tag("b")], Discriminator(nematocyte.pick)
-]
+type Group = Annotated[A, Option("a")] | Annotated[B, Option("b")]
 
 
 @dataclass
@@ -192,12 +187,8 @@ def test_group_or_none_is_an_optional_group() -> None:
     class C:
         alias: Model | None = None
         inline: (
-            Annotated[
-                Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-                Discriminator(nematocyte.pick),
-            ]
-            | None
-        ) = None
+            Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
+        ) | None = None
         optional: Optional[Model] = None  # noqa: UP045
         typeddicts: NormGroup | None = None
 
@@ -206,7 +197,7 @@ def test_group_or_none_is_an_optional_group() -> None:
         info = fields[name]
         assert info.kind is Kind.GROUP
         assert info.optional
-        assert info.tagged
+        assert info.option_kind == "dataclass"
         assert info.options == {"fcn": Fcn, "cnn": Cnn}
     assert fields["typeddicts"].kind is Kind.GROUP
     assert fields["typeddicts"].optional
@@ -218,16 +209,19 @@ def test_without_none_it_is_not_optional(name: str) -> None:
     assert not class_fields(Config)[name].optional
 
 
-def test_none_inside_the_union_of_a_group_is_an_error() -> None:
+def test_none_as_a_member_of_the_union() -> None:
     @dataclass
     class C:
-        model: Annotated[
-            Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")] | None,
-            Discriminator(nematocyte.pick),
-        ] = None
+        model: Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")] | None = (
+            None
+        )
 
-    with pytest.raises(SchemaError, match=r"C\.model.*inside the union.*\] \| None"):
-        class_fields(C)
+    info = class_fields(C)["model"]
+    assert info.kind is Kind.GROUP
+    assert info.optional
+    assert info.options == {"fcn": Fcn, "cnn": Cnn}
+    assert nematocyte.compose(C) == C(None)
+    assert nematocyte.compose(C, overrides=["model=cnn"]) == C(Cnn())
 
 
 def test_none_inside_a_union_of_typeddicts_is_an_optional_group() -> None:
@@ -243,13 +237,13 @@ def test_none_inside_a_union_of_typeddicts_is_an_optional_group() -> None:
     assert nematocyte.compose(C).norm is None
 
 
-def test_optional_group_without_a_discriminator_is_an_error() -> None:
+def test_optional_group_of_typeddicts_without_a_discriminator_is_an_error() -> None:
     @dataclass
     class C:
-        model: Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")] | None = None
+        norm: BatchNorm | LayerNorm | None = None
 
     with pytest.raises(
-        SchemaError, match=r"C\.model.*Discriminator\(nematocyte\.pick\)\] \| None"
+        SchemaError, match=r"C\.norm.*Discriminator\(\"_option_\"\)\] \| None"
     ):
         class_fields(C)
 
@@ -262,15 +256,14 @@ class Kwargs(TypedDict):
     ("tp", "expected", "as_dict"),
     [
         (
-            Annotated[Fcn, Tag("only")] | None,
+            Annotated[Fcn, Option("only")] | None,
             Fcn(width=3),
-            {"_option_": "only", "width": 3, "norm": {"eps": 1e-5}},
+            {"_tag_": "only", "width": 3, "norm": {"eps": 1e-5}},
         ),
         (
-            Annotated[Annotated[Fcn, Tag("only")], Discriminator(nematocyte.pick)]
-            | None,
+            (Annotated[Fcn, Option("only")]) | None,
             Fcn(width=3),
-            {"_option_": "only", "width": 3, "norm": {"eps": 1e-5}},
+            {"_tag_": "only", "width": 3, "norm": {"eps": 1e-5}},
         ),
         (
             BatchNorm | None,
@@ -280,7 +273,7 @@ class Kwargs(TypedDict):
         (
             tuple[Literal["only"], Kwargs] | None,
             ("only", {"momentum": 3.0}),
-            ["only", {"momentum": 3}],
+            {"_tag_": "only", "momentum": 3},
         ),
     ],
 )
@@ -338,7 +331,7 @@ def test_a_dataclass_or_none_without_a_name_is_an_error(tp: Any, default: Any) -
     assert "C.ema" in message
     assert "EmaCfg | None" in message
     # The spelling that the error shows is that of `Config.ema`.
-    assert 'Annotated[EmaCfg, Tag("some")] | None' in message
+    assert 'Annotated[EmaCfg, Option("some")] | None' in message
 
 
 def test_a_typeddict_or_none_without_a_name_is_an_error() -> None:
@@ -367,7 +360,7 @@ def test_not_required_points_to_an_optional_group() -> None:
         class_fields(Td)
     message = str(excinfo.value)
     assert "Td.ema" in message
-    assert 'Annotated[EmaCfg, Tag("some")] | None' in message
+    assert 'Annotated[EmaCfg, Option("some")] | None' in message
     with pytest.raises(SchemaError, match=r"TdWithGroup\.model.*group.*X \| None"):
         class_fields(TdWithGroup)
 
@@ -390,14 +383,11 @@ class ReservedTd(TypedDict):
 @pytest.mark.parametrize(
     ("tp", "name"),
     [
-        (Annotated[A, Tag("_some_")] | None, "_some_"),
-        (Annotated[A, Tag("__x__")], "__x__"),
-        (Annotated[A, Tag("_")], "_"),
+        (Annotated[A, Option("_some_")] | None, "_some_"),
+        (Annotated[A, Option("__x__")], "__x__"),
+        (Annotated[A, Option("_")], "_"),
         (
-            Annotated[
-                Annotated[A, Tag("a")] | Annotated[B, Tag("_self_")],
-                Discriminator(nematocyte.pick),
-            ],
+            (Annotated[A, Option("a")] | Annotated[B, Option("_self_")]),
             "_self_",
         ),
         (tuple[Literal["_self_"], InnerTd] | None, "_self_"),
@@ -415,7 +405,7 @@ def test_an_option_name_with_underscores_around_it_is_reserved(
 
 @pytest.mark.parametrize("name", ["_some", "some_", "so_me"])
 def test_other_underscores_in_an_option_name_are_fine(name: str) -> None:
-    cls = make_dataclass("C", [("group", Annotated[A, Tag(name)] | None)])
+    cls = make_dataclass("C", [("group", Annotated[A, Option(name)] | None)])
     assert nematocyte.compose(cls, overrides=[f"group={name}"]) == cls(A())
 
 
@@ -605,7 +595,7 @@ def test_null_for_a_plain_subconfig_in_a_file_is_an_error(
     message = error_of(config_dir=config_dir, config_name="c")
     assert "c.yaml" in message
     assert "'plain' is a subconfig of Config" in message
-    assert 'Annotated[Plain, Tag("some")] | None' in message
+    assert 'Annotated[Plain, Option("some")] | None' in message
     assert "nothing under it is null too" in message
     assert "leave out the key" in message
 
@@ -638,13 +628,13 @@ def test_null_under_defaults_for_a_field_that_is_not_optional_is_an_error(
 def test_null_for_a_plain_subconfig_is_an_error() -> None:
     message = error_of("plain=null")
     assert "'plain=null'" in message
-    assert 'Annotated[Plain, Tag("some")] | None' in message
+    assert 'Annotated[Plain, Option("some")] | None' in message
 
 
 def test_null_for_a_group_is_an_error() -> None:
     message = error_of("group=null")
     assert "'group=null'" in message
-    assert "Discriminator(...)] | None" in message
+    assert 'Annotated[B, Option("b")] | None' in message
     assert "Options: a, b" in message
 
 
@@ -862,7 +852,7 @@ def test_config_starts_again_when_it_is_on(tmp_path: Path) -> None:
 
 @dataclass
 class OneOption:
-    group: Annotated[A, Tag("a")] = field(default_factory=lambda: A(x=5))
+    group: Annotated[A, Option("a")] = field(default_factory=lambda: A(x=5))
 
 
 @dataclass
@@ -1256,14 +1246,18 @@ def test_run_config_holds_null() -> None:
     _, data = nematocyte.compose_with_dict(Config)
     for key in ("model", "norm", "ema", "td"):
         assert data[key] is None
-    assert data["model_on"] == {"_option_": "cnn", "kernel": 5, "norm": {"eps": 1e-5}}
+    assert data["model_on"] == {
+        "_tag_": "cnn",
+        "kernel": 5,
+        "norm": {"eps": 1e-5},
+    }
     assert data["ema_on"] == {
-        "_option_": "some",
+        "_tag_": "some",
         "decay": 0.8,
         "every": 1,
         "inner": {"size": 1},
     }
-    assert data["td_on"] == ["some", {"decay": 0.8, "inner": {}}]
+    assert data["td_on"] == {"_tag_": "some", "decay": 0.8, "inner": {}}
 
 
 def test_from_run_config_reads_null(tmp_path: Path) -> None:

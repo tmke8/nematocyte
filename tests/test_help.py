@@ -5,11 +5,11 @@ from dataclasses import KW_ONLY, dataclass, field, make_dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Discriminator, SecretStr, Tag
+from pydantic import SecretStr
 import pytest
 from ruamel.yaml import YAML
 
-import nematocyte
+from nematocyte import Option
 from nematocyte._compose import Composer
 from nematocyte._help import format_cfg, format_help
 from nematocyte._overrides import parse_override
@@ -69,10 +69,9 @@ class Cnn:
 class Small:
     """Train a model on a dataset."""
 
-    model: Annotated[
-        Annotated[Fcn, Tag("fcn")] | Annotated[Cnn, Tag("cnn")],
-        Discriminator(nematocyte.pick),
-    ] = field(default_factory=Fcn, doc="The model architecture.")
+    model: Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")] = field(
+        default_factory=Fcn, doc="The model architecture."
+    )
     opt: Opt = field(default_factory=Opt)
     seed: int = field(default=42, doc="Random seed.")
     gpu: int = field(

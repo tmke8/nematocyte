@@ -13,14 +13,13 @@ from pydantic import (
     ConfigDict,
     Discriminator,
     Field,
-    Tag,
     with_config,
 )
 from pydantic.alias_generators import to_camel
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError, SchemaError, _core, _schema
+from nematocyte import ConfigError, Option, SchemaError, _core, _schema
 from nematocyte._core import CoreType
 from nematocyte._schema import class_fields, validate_schema
 
@@ -53,8 +52,7 @@ class Adam:
 class Root:
     sub_config: Annotated[Sgd, Field(alias="sub")] = field(default_factory=Sgd)
     the_optimizer: Annotated[
-        Annotated[Sgd, Tag("sgd")] | Annotated[Adam, Tag("adam")],
-        Discriminator(nematocyte.pick),
+        Annotated[Sgd, Option("sgd")] | Annotated[Adam, Option("adam")],
         Field(alias="opt"),
     ] = field(default_factory=Adam)
     typed: AliasedDict = field(default_factory=lambda: AliasedDict(learning_rate=0.3))
@@ -564,10 +562,7 @@ class HoldsInitVar:
         (DictHolder, "DictHolder.device"),
         (HoldsInitVar, "HoldsInitVar.device"),
         (
-            Annotated[
-                Annotated[Adam, Tag("adam")] | Annotated[Holder, Tag("holder")],
-                Discriminator(nematocyte.pick),
-            ],
+            (Annotated[Adam, Option("adam")] | Annotated[Holder, Option("holder")]),
             "Holder.device",
         ),
     ],
@@ -587,21 +582,26 @@ class Named(TypedDict):
     _option_: Literal["named"]
 
 
-_PICK = Discriminator(nematocyte.pick)
+_PICK = Discriminator(len)
 _KEY = Discriminator("_option_")
 
 
 @pytest.mark.parametrize(
     ("tp", "cause"),
     [
-        (Annotated[Annotated[Sgd, Tag("sgd")] | Adam, _PICK], "for Adam. .* Tag"),
-        (Annotated[Sgd | Adam, _PICK], "for Sgd, Adam. .* Tag"),
-        (Annotated[Sgd | Adam, _PICK] | None, "for Sgd, Adam. .* Tag"),
-        (InitVar[Annotated[Sgd | Adam, _PICK]], "for Sgd, Adam. .* Tag"),
+        (
+            Annotated[Annotated[Sgd, Option("sgd")] | Adam, _PICK],
+            "no Discriminator. .* Option",
+        ),
+        (Annotated[Sgd | Adam, _PICK], "no Discriminator. .* Option"),
+        (Annotated[Sgd | Adam, _PICK] | None, "no Discriminator. .* Option"),
+        (Annotated[Sgd | Adam | None, _PICK], "no Discriminator. .* Option"),
+        (InitVar[Annotated[Sgd | Adam, _PICK]], "no Discriminator. .* Option"),
+        (Annotated[Named | Unnamed, _PICK], "exactly one Discriminator"),
         (Annotated[Named | Unnamed, _KEY], "for Unnamed. .* key _option_"),
-        (Annotated[Annotated[Sgd, Tag("sgd")] | int, _PICK], "int is not"),
-        (Annotated[Annotated[Sgd, Tag("sgd")] | Named, _PICK], "has both"),
-        (Annotated[Sgd | Adam, _KEY], "exactly one Discriminator"),
+        (Annotated[Annotated[Sgd, Option("sgd")] | int, _PICK], "int is not"),
+        (Annotated[Annotated[Sgd, Option("sgd")] | Named, _PICK], "has both"),
+        (Annotated[Sgd | Adam, _KEY], "no Discriminator. .* Option"),
     ],
 )
 def test_error_for_a_malformed_group(tp: Any, cause: str) -> None:

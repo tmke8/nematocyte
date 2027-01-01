@@ -16,7 +16,7 @@ from .helpers import Config, empty_config_dir
 
 def sample() -> dict[str, JSONValue]:
     return {
-        "dm": {"_option_": "cmnist", "num_workers": 4, "val_prop": 0.2},
+        "dm": {"_tag_": "cmnist", "num_workers": 4, "val_prop": 0.2},
         "device_settings": {"gpu": 0, "precision": "16"},
         "tags": [{"name": "a"}, "b"],
         "seed": 42,
@@ -28,14 +28,14 @@ def test_leaves_out_a_value_and_a_whole_subconfig() -> None:
         sample(), exclude=("device_settings", "dm.num_workers")
     )
     assert result == {
-        "dm": {"_option_": "cmnist", "val_prop": 0.2},
+        "dm": {"_tag_": "cmnist", "val_prop": 0.2},
         "tags": [{"name": "a"}, "b"],
         "seed": 42,
     }
 
 
-def test_leaves_out_the_option_of_a_group() -> None:
-    result = nematocyte.filter_config(sample(), exclude=["dm._option_"])
+def test_leaves_out_the_tag_of_a_group() -> None:
+    result = nematocyte.filter_config(sample(), exclude=["dm._tag_"])
     assert result["dm"] == {"num_workers": 4, "val_prop": 0.2}
 
 
@@ -138,5 +138,5 @@ def test_on_a_composed_config() -> None:
     assert "lr" not in result["opt"]
     assert "activation" not in result["model"]
     assert "download" not in result["dm"]
-    assert result["dm"]["_option_"] == "celeba"
+    assert result["dm"]["_tag_"] == "celeba"
     assert result["seed"] == data["seed"]

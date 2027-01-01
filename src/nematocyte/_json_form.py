@@ -8,12 +8,16 @@ import math
 from pathlib import PurePath
 from typing import Any, cast
 
+from ._errors import TAG_KEY
 from ._schema import input_keys, is_dict_or_frozendict, is_exact_dict_or_frozendict
+from ._types import JSONValue
 
 __all__ = [
     "Location",
     "as_step",
+    "find_key",
     "first_difference",
+    "for_pydantic",
     "is_json_form",
     "to_json_form",
     "without_json_form",
@@ -65,6 +69,38 @@ def to_json_form(value: Any) -> Any:
     return result
 
 
+def for_pydantic(value: JSONValue) -> JSONValue:
+    """Turn a saved config, or a part of one, into the form that pydantic reads.
+
+    `config.json` and `run_config()` name the option of a group in a way that
+    pydantic does not read. `from_run_config` takes care of that for a whole
+    config. This function is for calling pydantic yourself, such as to read
+    only the group `model`, where `Model` is the type of that field::
+
+        data = json.loads(path.read_text())
+        text = json.dumps(nematocyte.for_pydantic(data["model"]))
+        model = TypeAdapter(Model).validate_json(text, strict=True)
+
+    What the result looks like can change in any release, so do not save it or
+    look into it. `value` is not changed.
+
+    A config that was saved before nematocyte 0.7 has another key for the
+    option of a group of dataclasses, which this function leaves as it is.
+    `from_run_config` reads it.
+    """
+    if isinstance(value, list):
+        return [for_pydantic(item) for item in value]
+    if not isinstance(value, Mapping):
+        return value
+    fields: dict[str, JSONValue] = {
+        key: for_pydantic(item) for key, item in value.items()
+    }
+    if TAG_KEY in fields:
+        # `Option` and a tuple both read a list of the option and the fields.
+        return [fields.pop(TAG_KEY), fields]
+    return fields
+
+
 _CONTAINERS = (list, tuple, set, frozenset)
 _DATES = (datetime.date, datetime.time)
 
@@ -87,6 +123,22 @@ def is_json_form(value: Any) -> bool:
     converted = isinstance(value, (enum.Enum, PurePath, *_DATES, *_CONTAINERS))
     instance = dataclasses.is_dataclass(value) and not isinstance(value, type)
     return not (converted or instance or is_dict_or_frozendict(value))
+
+
+def find_key(value: Any, name: str) -> Location | None:
+    """Where in a value in JSON form the first mapping with the key `name` is."""
+    items: Iterable[tuple[Any, Any]] = ()
+    if isinstance(value, dict):
+        if name in value:
+            return ()
+        items = cast("dict[Any, Any]", value).items()
+    elif isinstance(value, list):
+        items = enumerate(cast("list[Any]", value))
+    for key, item in items:
+        found = find_key(item, name)
+        if found is not None:
+            return (as_step(key), *found)
+    return None
 
 
 _JSON_SCALARS = (str, int, float, bool, type(None))

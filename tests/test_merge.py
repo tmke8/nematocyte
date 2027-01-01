@@ -447,23 +447,19 @@ class WithPoints:
     points: list[Point] = field(default_factory=lambda: [Point(1, 2)])
 
 
-@pytest.mark.parametrize(
-    ("config_cls", "expected"),
-    [
-        # A TypedDict node takes `_replace_`, but an item of a list is no node.
-        (WithPointDicts, WithPointDicts(points=[PointDict(x=9)])),
-        # A dataclass node rejects `_replace_`, but here it is ignored as well.
-        (WithPoints, WithPoints(points=[Point(x=9)])),
-    ],
-)
+# A TypedDict node takes `_replace_`, but an item of a list is no node.
+@pytest.mark.parametrize("config_cls", [WithPointDicts, WithPoints])
 def test_replace_in_an_item_of_a_list_is_an_unknown_key(
-    config_cls: type[object], expected: object
+    config_cls: type[object],
 ) -> None:
     files = {"presets/x.yaml": "points:\n  - {_replace_: true, x: 9}\n"}
     config_dir = write_files(Path.cwd() / "configs", files)
-    config = nematocyte.compose(config_cls, config_dir, overrides=["+presets/x"])
-    # pydantic ignores the unknown key of the class.
-    assert config == expected
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(config_cls, config_dir, overrides=["+presets/x"])
+    message = str(excinfo.value)
+    assert "points[0]._replace_: " in message
+    assert "x.yaml" in message
+    assert f"{config_cls.__name__}.points" in message
 
 
 def test_the_composed_value_is_saved_whole(

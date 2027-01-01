@@ -329,10 +329,10 @@ class Node:
     def to_json_tree(self) -> dict[str, Any]:
         """The fields of the node in JSON form, with the option of each group in it.
 
-        The option is under ``_option_`` in the mapping of the group, or, for
-        a group of tuples, in front of it, as in ``["name", {...}]``. A value
-        that is missing is left out. A value that JSON has no form for is
-        kept as it is.
+        The option is in the mapping of the group, under ``_option_`` for a
+        `TypedDict`, and under ``_tag_`` for a dataclass or a tuple. A value
+        that is missing is left out. A value that JSON has no form for is kept
+        as it is.
         """
         result: dict[str, Any] = {}
         for info in self.fields.values():
@@ -343,10 +343,8 @@ class Node:
             elif info.name in self.children:
                 child = self.children[info.name]
                 tree = child.to_json_tree()
-                if info.as_tuple:
-                    result[info.name] = [child.option, tree]
-                elif info.kind is Kind.GROUP:
-                    result[info.name] = {OPTION_KEY: child.option, **tree}
+                if info.kind is Kind.GROUP:
+                    result[info.name] = {info.option_key: child.option, **tree}
                 else:
                     result[info.name] = tree
             elif self.is_off(info):
@@ -390,7 +388,7 @@ def _fill_from_json_tree(
         # A subconfig or a group that the mapping leaves out takes the
         # default of the field, as it would without any config file.
         node.expand_field(info)
-        if info.name not in node.children:
+        if info.name not in node.children and not node.is_off(info):
             rebuild.errors.append(
                 f"{format_path((*path, info.name))}: the mapping has no key for "
                 f"this group of {node.describe()}, and the field has no default. "
@@ -405,37 +403,27 @@ def _split_option(
 
     The option of a subconfig is `None`.
     """
-    if info.as_tuple:
-        if (
-            not isinstance(value, (list, tuple))
-            or len(value) != 2
-            or not isinstance(value[1], Mapping)
-        ):
-            raise ConfigError(
-                f"this is a group of {node.describe()}, so its value has to be a "
-                f"list of the name of the option and the mapping of its fields, "
-                f'such as ["{next(iter(info.options))}", {{}}], not {value!r}. '
-                f"Options: {', '.join(info.options)}."
-            )
-        name, fields = cast("tuple[Any, Mapping[Any, Any]]", value)
-    else:
-        if not isinstance(value, Mapping):
-            what = "a group" if info.kind is Kind.GROUP else "a subconfig"
-            raise ConfigError(
-                f"this is {what} of {node.describe()}, so its value has to be a "
-                f"mapping of its fields, not {value!r}."
-            )
-        fields = cast("Mapping[Any, Any]", value)
-        if info.kind is Kind.CONFIG:
-            return None, fields
-        name = fields.get(OPTION_KEY)
-        if name is None:
-            raise ConfigError(
-                f"this is a group of {node.describe()}, so its mapping has to "
-                f"name the option under the key {OPTION_KEY!r}. "
-                f"Options: {', '.join(info.options)}."
-            )
-        fields = {key: item for key, item in fields.items() if key != OPTION_KEY}
+    if not isinstance(value, Mapping):
+        what = "a group" if info.kind is Kind.GROUP else "a subconfig"
+        raise ConfigError(
+            f"this is {what} of {node.describe()}, so its value has to be a "
+            f"mapping of its fields, not {value!r}."
+        )
+    fields = cast("Mapping[Any, Any]", value)
+    if info.kind is Kind.CONFIG:
+        return None, fields
+    key = info.option_key
+    if key not in fields and info.option_kind == "dataclass":
+        # A config that was saved before version 0.7 has `_option_`.
+        key = OPTION_KEY
+    name = fields.get(key)
+    if name is None:
+        raise ConfigError(
+            f"this is a group of {node.describe()}, so its mapping has to "
+            f"name the option under the key {info.option_key!r}. "
+            f"Options: {', '.join(info.options)}."
+        )
+    fields = {other: item for other, item in fields.items() if other != key}
     if not isinstance(name, str) or name not in info.options:
         raise ConfigError(
             f"{name!r} is not an option of this group of {node.describe()}. "
@@ -453,10 +441,10 @@ class _Rebuild:
 def node_from_json_tree(cls: type, tree: Mapping[Any, Any], *, source: str) -> Node:
     """Rebuild the tree from plain dicts, such as `Node.to_json_tree` gives.
 
-    The mapping of a group names its option under ``_option_``, and a group of
-    tuples is a list of the option and the mapping. A key that a mapping
-    leaves out takes the default in the class. `source` says where the
-    values were set, for error messages.
+    The mapping of a group names its option, under ``_option_`` for TypedDicts
+    and ``_tag_`` for dataclasses and tuples. A key that a mapping leaves out
+    takes the default in the class. `source` says where the values were set,
+    for error messages.
 
     An unknown key, a missing or unknown option, and a subconfig that is not
     a mapping are errors, which are collected and raised together.

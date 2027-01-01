@@ -16,8 +16,15 @@ from typing import Annotated, Any, Literal, NoReturn, TypedDict, cast
 import warnings
 
 import pydantic
-from pydantic import Discriminator, Field, SecretStr, Tag, TypeAdapter
-from pydantic_core import SchemaValidator
+from pydantic import (
+    Discriminator,
+    Field,
+    GetCoreSchemaHandler,
+    SecretStr,
+    Tag,
+    TypeAdapter,
+)
+from pydantic_core import CoreSchema, SchemaValidator, core_schema
 
 from ._diagnose import PYDANTIC_ERRORS, explain, read_type
 from ._errors import SchemaError
@@ -28,6 +35,7 @@ __all__ = [
     "CoreClass",
     "CoreField",
     "CoreType",
+    "Option",
     "class_adapter",
     "core_class",
 ]
@@ -128,6 +136,40 @@ _FUNCTIONS = frozenset({"function-after", "function-before", "function-wrap"})
 
 _TAG_KEY = "pydantic_internal_union_tag_key"
 _UPDATES_KEY = "pydantic_js_updates"
+_OPTION_NAME_KEY = "nematocyte_option"
+"""Where the schema that `Option` makes has the name, in its metadata."""
+
+
+def _without_name(pair: tuple[str, Any]) -> Any:
+    return pair[1]
+
+
+@dataclass(frozen=True)
+class Option:
+    """Names a dataclass as an option of a group::
+
+        model: Annotated[Fcn, Option("fcn")] | Annotated[Cnn, Option("cnn")]
+
+    The field holds a plain instance of the dataclass. In the JSON that
+    pydantic reads, the option is the list ``["fcn", {...}]``.
+    """
+
+    name: str
+
+    def __get_pydantic_core_schema__(
+        self, source: Any, handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
+        """A tuple of the name and the dataclass, of which only the latter is kept.
+
+        With `fail_fast`, pydantic does not look at the fields if the name is
+        that of another option, so no constructor of another option runs.
+        """
+        pair = core_schema.tuple_schema(
+            [core_schema.literal_schema([self.name]), handler(source)], fail_fast=True
+        )
+        return core_schema.no_info_after_validator_function(
+            _without_name, pair, metadata={_OPTION_NAME_KEY: self.name}
+        )
 
 
 def _unknown(what: str) -> NoReturn:
@@ -197,7 +239,12 @@ class CoreType:
     default: Any = field(default_factory=lambda: MISSING)
     default_factory: Any = None
     tag: str | None = None
-    """The `Tag` in the annotation, if there is one."""
+    """The `Tag` of pydantic in the annotation, if there is one."""
+    option: str | None = None
+    """The name in the `Option` in the annotation, if there is one.
+
+    `schema` is then that of the class, without the tuple around it.
+    """
     validated: bool = False
     """Whether there is a function around the schema, such as a validator."""
 
@@ -207,11 +254,14 @@ class CoreType:
         default: Any = MISSING
         factory: Any = None
         tag: str | None = None
+        option: str | None = None
         validated = False
         outer: _Schema | None = None
         while True:
             schema = _checked(schema)
-            tag = tag or _text_or_none(schema.get("metadata", {}), _TAG_KEY)
+            metadata = schema.get("metadata", {})
+            tag = tag or _text_or_none(metadata, _TAG_KEY)
+            name = _text_or_none(metadata, _OPTION_NAME_KEY)
             kind = schema["type"]
             if kind == "default":
                 if default is MISSING and factory is None:
@@ -229,12 +279,20 @@ class CoreType:
                 if ref not in definitions:
                     _unknown(f"there is no definition for {ref!r}")
                 schema = definitions[ref]
+            elif name is not None:
+                if option is not None:
+                    raise SchemaError(
+                        f"an option has one Option, not both {option!r} and {name!r}"
+                    )
+                option = name
+                schema = _get(_expect(_get(schema, "schema"), "tuple"), "items_schema")
+                schema = schema[1]
             elif kind in _FUNCTIONS:
                 validated = True
                 schema = _get(schema, "schema")
             else:
                 return CoreType(
-                    schema, outer, definitions, default, factory, tag, validated
+                    schema, outer, definitions, default, factory, tag, option, validated
                 )
 
     @property
@@ -283,7 +341,10 @@ class CoreType:
         return _get(self.schema, "expected")
 
     def members(self) -> list[CoreType]:
-        """The members of a union; any other type is one member."""
+        """The members of a union; any other type is one member.
+
+        A union in the union, from an alias, counts as its members.
+        """
         if self.kind == "tagged-union":
             choices = _get(self.schema, "choices").values()
         elif self.kind == "union":
@@ -294,7 +355,16 @@ class CoreType:
             ]
         else:
             return [self]
-        return [CoreType.read(choice, self.definitions) for choice in choices]
+        members = [CoreType.read(choice, self.definitions) for choice in choices]
+        return [
+            inner
+            for member in members
+            for inner in (
+                member.members()
+                if member.kind == "union" and member.option is None
+                else [member]
+            )
+        ]
 
     def tuple_options(self) -> list[tuple[str, CoreType]] | None:
         """The options of a group of tuples: each a name and a `TypedDict`.
@@ -334,6 +404,25 @@ class CoreType:
         A key that can also be given by its name is left out.
         """
         found: set[str] = set()
+        for part in self._parts():
+            if part.get("type") == "typed-dict" and not part.get("config", {}).get(
+                "validate_by_name"
+            ):
+                for name, field in _get(part, "fields").items():
+                    if field.get("validation_alias") is not None:
+                        found.add(name)
+        return found
+
+    def has_named_options(self) -> bool:
+        """Whether there is an `Option` in the type, such as in a list."""
+        return any(
+            isinstance(metadata := part.get("metadata"), Mapping)
+            and _OPTION_NAME_KEY in metadata
+            for part in self._parts()
+        )
+
+    def _parts(self) -> Iterator[Mapping[Any, Any]]:
+        """Every mapping in the schema of the type, with the definitions it uses."""
         seen: set[int] = set()
         todo: list[Any] = [self.outer]
         while todo:
@@ -343,17 +432,10 @@ class CoreType:
             if not isinstance(part, Mapping) or id(part) in seen:
                 continue
             seen.add(id(part))
+            yield part
             todo.extend(part.values())
-            kind = part.get("type")
-            if kind == "definition-ref":
+            if part.get("type") == "definition-ref":
                 todo.append(self.definitions[_get(part, "schema_ref")])
-            elif kind == "typed-dict" and not part.get("config", {}).get(
-                "validate_by_name"
-            ):
-                for name, field in _get(part, "fields").items():
-                    if field.get("validation_alias") is not None:
-                        found.add(name)
-        return found
 
     def text(self) -> str:
         """The type, the way `--help` shows it."""
@@ -482,13 +564,6 @@ class CoreClass:
             arguments = _get(arguments, "schema")
         return _expect(arguments, "dataclass-args")
 
-    @property
-    def extra(self) -> str | None:
-        """What the class does with an unknown key, if it says so."""
-        return _text_or_none(self._fields_schema, "extra_behavior") or _text_or_none(
-            self.config, "extra_fields_behavior"
-        )
-
     def fields(self) -> Iterator[CoreField]:
         """The fields that are in the input, in the order of the class."""
         fields = _get(self._fields_schema, "fields")
@@ -607,6 +682,9 @@ class _Probe:
     pairs: tuple[Literal["x"], _ProbeDict] | tuple[Literal["y"], _ProbeDict] = field(
         default=("x", {"key": 0})
     )
+    option: Annotated[_ProbeDict, Option("z")] = field(
+        default_factory=lambda: _ProbeDict(key=0)
+    )
 
 
 @functools.cache
@@ -616,7 +694,7 @@ def _check_format() -> None:
     A key that pydantic renames is an error where it is required, but an
     alias, a doc, a tag or a default would only seem not to be there.
     """
-    tagged, group, aliased, made, pairs = _core_class(_Probe).fields()
+    tagged, group, aliased, made, pairs, option = _core_class(_Probe).fields()
     (key,) = CoreClass.of(tagged.type).fields()
     options = pairs.type.tuple_options() or []
     found = {
@@ -630,6 +708,7 @@ def _check_format() -> None:
         "a default": aliased.type.default is None and key.type.default is MISSING,
         "a default_factory": made.type.default_factory is list,
         "the options of a union of tuples": [name for name, _ in options] == ["x", "y"],
+        "the name in an Option": option.type.option == "z",
         "None in a type": aliased.type.without_none() is not None,
     }
     if missing := [what for what, ok in found.items() if not ok]:
