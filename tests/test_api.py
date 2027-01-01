@@ -20,7 +20,6 @@ def test_public_names() -> None:
         "from_run_config",
         "run_config",
         "overrides",
-        "configure_logging",
         "set_global",
         "validate_configs",
         "Validator",

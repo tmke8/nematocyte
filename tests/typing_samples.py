@@ -278,11 +278,6 @@ assert_type(nematocyte.overrides(), list[str])
 nematocyte.compose(Config, "configs", overrides=nematocyte.overrides())
 assert_type(nematocyte.set_global(check_pydantic_format=False), None)
 nematocyte.set_global(check_format=False)  # pyright: ignore[reportCallIssue]  # mypy: ignore[call-arg]  # ty: ignore[missing-argument, unknown-argument]
-# Replaced by the option `logging`; the function is deprecated (PEP 702). ty
-# reports it, pyright with `reportDeprecated` and mypy with
-# `--enable-error-code deprecated`.
-assert_type(nematocyte.configure_logging(), None)  # ty: ignore[deprecated]
-assert_type(nematocyte.configure_logging(file=False), None)  # ty: ignore[deprecated]
 assert_type(
     nematocyte.validate_configs(Config, "configs"), list[nematocyte.ValidationResult]
 )

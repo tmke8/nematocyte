@@ -10,7 +10,6 @@ from typing import Literal, cast
 import pytest
 
 import nematocyte
-from nematocyte import ConfigError
 
 from .helpers import Config, empty_config_dir, write_files
 
@@ -489,59 +488,3 @@ def test_traceback_of_a_further_rank_is_in_the_same_run_log(
     assert text.count(FAILED) == 2
     assert "RuntimeError: boom in rank 0" in text
     assert "RuntimeError: boom in rank 1" in text
-
-
-# -- the deprecated function ---------------------------------------------------
-
-
-def test_configure_logging_is_deprecated(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    @nematocyte.main(Config, config_path=empty_config_dir())
-    def main(config: Config) -> None:
-        del config
-        with pytest.warns(DeprecationWarning, match=r"Options\(logging=") as record:
-            nematocyte.configure_logging()  # ty: ignore[deprecated]
-        # The warning is about the line of the call.
-        assert record[0].filename == __file__
-        logging.getLogger("train").info("progress")
-        raise RuntimeError("boom")
-
-    with pytest.raises(RuntimeError, match="boom"):
-        main([])
-    assert "[train][INFO] - progress" in capsys.readouterr().out
-    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
-    text = path.read_text()
-    assert "[train][INFO] - progress" in text
-    assert "RuntimeError: boom" in text
-
-
-def test_configure_logging_replaces_the_setup_of_the_option(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    @nematocyte.main(
-        Config,
-        config_path=empty_config_dir(),
-        options=nematocyte.Options(logging={"stdout", "file"}),
-    )
-    def main(config: Config) -> None:
-        del config
-        with pytest.warns(DeprecationWarning):
-            nematocyte.configure_logging(file=False)  # ty: ignore[deprecated]
-        logging.getLogger("train").info("progress")
-        raise RuntimeError("boom")
-
-    with pytest.raises(RuntimeError, match="boom"):
-        main([])
-    assert capsys.readouterr().out.count("progress") == 1
-    # The file was opened for the option; after the call, nothing goes there.
-    (path,) = tmp_path.glob("outputs/*/*/0/run.log")
-    assert path.read_text() == ""
-
-
-def test_configure_logging_outside_a_run_is_an_error() -> None:
-    with (
-        pytest.warns(DeprecationWarning),
-        pytest.raises(ConfigError, match=r"nematocyte\.configure_logging"),
-    ):
-        nematocyte.configure_logging()  # ty: ignore[deprecated]

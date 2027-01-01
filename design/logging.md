@@ -150,20 +150,15 @@ The level is not part of the config object that the function receives, which
 holds only the program's own config. It is passed to each job next to the
 config, also to a job on SLURM.
 
-### `configure_logging()` is deprecated
+### The setup is an option, not a function to call
 
-Up to version 0.6.0, the decorated function called
+Up to version 0.6, the decorated function called
 `nematocyte.configure_logging()` for the setup of `{"stdout", "file"}`, or
-`nematocyte.configure_logging(file=False)` for that of `{"stdout"}`. With the
-option, the setup is there from the start of the function, so the traceback
-of a job is in `run.log` wherever the function fails, and no job of a
-multirun can be left with the setup of the job before it.
-
-The function is deprecated since 0.6.1, with a `DeprecationWarning` that
-names the option, and will be removed in 0.7 or later. Until then it works
-as before: only while the decorated function is running, and an error
-outside a run. If the option is set too, the call replaces its setup for the
-rest of the job.
+`nematocyte.configure_logging(file=False)` for that of `{"stdout"}`. It was
+deprecated in 0.6.1 and removed in 0.7. With the option, the setup is there
+from the start of the function, so the traceback of a job is in `run.log`
+wherever the function fails, and no job of a multirun can be left with the
+setup of the job before it.
 
 ### The traceback of a failed job goes to `run.log`
 

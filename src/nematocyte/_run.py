@@ -11,7 +11,6 @@ import sys
 import tempfile
 from typing import Any, Literal, cast
 import warnings
-from warnings import deprecated
 
 from pydantic import ValidationError
 
@@ -37,7 +36,6 @@ __all__ = [
     "attached_job",
     "check_job",
     "check_stand_in",
-    "configure_logging",
     "job",
     "overrides",
     "resolve_settings",
@@ -414,7 +412,6 @@ def _set_up_logging(context: _Context, *, stdout: bool, file: bool) -> None:
     handlers: list[logging.Handler] = []
     if stdout:
         handlers.append(logging.StreamHandler(sys.stdout))
-    context.log_file = None
     if file:
         context.log_file = logging.FileHandler(
             context.directory / LOG_FILE, encoding="utf-8"
@@ -426,32 +423,6 @@ def _set_up_logging(context: _Context, *, stdout: bool, file: bool) -> None:
         handlers=handlers,
         force=True,
     )
-
-
-@deprecated(
-    "nematocyte.configure_logging() is replaced by an option of "
-    '@nematocyte.main: options=nematocyte.Options(logging={"stdout", "file"}), '
-    'or logging={"stdout"} for file=False.'
-)
-def configure_logging(*, file: bool = True) -> None:
-    """Set up `logging` for the current job, with the level of `run.log`.
-
-    Deprecated: the option `logging` of `nematocyte.Options` does this before
-    the function is called. If that is set too, this call replaces its setup.
-
-    The root logger gets the level, and a handler that writes to standard
-    output. With `file`, a second handler writes to `run.log` in the
-    directory of the job. Any earlier setup of
-    the root logger is replaced, so that each job of a multirun gets its own.
-    If the function raises an exception later, its traceback is written to
-    `run.log` too. Outside a run this is an error.
-
-    Args:
-        file: Whether to write the messages to `run.log` as well. On SLURM
-            the file can be left out, since submitit keeps the output of
-            each job.
-    """
-    _set_up_logging(_context("configure_logging"), stdout=True, file=file)
 
 
 def _config_object(

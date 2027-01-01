@@ -14,7 +14,6 @@ from ._filter import filter_config as filter_config
 from ._globals import set_global as set_global
 from ._json_form import for_pydantic as for_pydantic
 from ._options import Options as Options
-from ._run import configure_logging as configure_logging  # ty: ignore[deprecated]
 from ._run import job as job
 from ._run import overrides as overrides
 from ._run import run_config as run_config

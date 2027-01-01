@@ -522,10 +522,6 @@ def main(config: Config) -> None: ...
 `job()["log_level"]` is that level as a level of `logging`, for a program
 that sets up `logging` itself. See [logging.md](logging.md).
 
-`nematocyte.configure_logging(*, file=True)`, which the function calls
-itself, is the older way to get the same setup. It is deprecated since 0.6.1
-and will be removed in 0.7 or later.
-
 ### Declaring a group
 
 `nematocyte.Option("fcn")`, in `Annotated[Fcn, Option("fcn")]`, names a
