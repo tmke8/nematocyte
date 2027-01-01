@@ -6,6 +6,10 @@ type or a key that is not known is a `SchemaError`, and never skipped. What
 could go missing without a trace, since it is optional, is covered by
 `_check_format`, which reads a class whose fields are known. A program can
 turn off both with `set_global(check_pydantic_format=False)`.
+
+`class_validator` makes the validator for a config, from a copy of the core
+schema in which unknown keys are an error. `_check_unknown_keys` checks that
+this works.
 """
 
 from collections.abc import Iterator, Mapping
@@ -17,12 +21,16 @@ import warnings
 
 import pydantic
 from pydantic import (
+    BaseModel,
+    ConfigDict,
     Discriminator,
     Field,
     GetCoreSchemaHandler,
     SecretStr,
     Tag,
     TypeAdapter,
+    ValidationError,
+    with_config,
 )
 from pydantic_core import CoreSchema, SchemaValidator, core_schema
 
@@ -37,6 +45,7 @@ __all__ = [
     "CoreType",
     "Option",
     "class_adapter",
+    "class_validator",
     "core_class",
 ]
 
@@ -642,6 +651,72 @@ def class_adapter(cls: type) -> TypeAdapter[Any]:
         raise SchemaError(explain(cls, exc)) from exc
 
 
+_WITH_CONFIG = frozenset({"dataclass", "model", "typed-dict"})
+"""The schemas of classes, which can have a pydantic config."""
+
+_NOT_SCHEMAS = frozenset(
+    {"metadata", "serialization", "default", "expected", "members", "config"}
+)
+"""The keys of a schema whose values can look like a schema, but are not one."""
+
+
+def _forbid_unknown_keys(part: Any, *, silent: bool = True) -> Any:
+    """A copy of a schema in which unknown keys are an error by default.
+
+    They stay as they are in a class that says what happens to them, with
+    `extra` in its pydantic config, or a TypedDict with `closed` or
+    `extra_items`. `silent` is whether the class around `part` says nothing.
+
+    Unlike the rest of this module, it goes through every type of schema, also
+    those that are only values to nematocyte, since a class can be in any.
+    """
+    if isinstance(part, (list, tuple)):
+        items = (_forbid_unknown_keys(item, silent=silent) for item in part)
+        return tuple(items) if isinstance(part, tuple) else list(items)
+    if not isinstance(part, dict):
+        return part
+    schema = cast("dict[str, Any]", part)
+    kind = schema.get("type")
+    if not isinstance(kind, str):
+        # A dict of schemas, such as the fields of a class by their names.
+        return {
+            name: _forbid_unknown_keys(item, silent=silent)
+            for name, item in schema.items()
+        }
+    if kind in _WITH_CONFIG:
+        silent = "extra_fields_behavior" not in (schema.get("config") or {})
+    result = {
+        key: item if key in _NOT_SCHEMAS else _forbid_unknown_keys(item, silent=silent)
+        for key, item in schema.items()
+    }
+    # pydantic writes "ignore" for a TypedDict that says nothing.
+    if silent and (
+        (kind in ("dataclass-args", "model-fields") and "extra_behavior" not in schema)
+        or (kind == "typed-dict" and schema.get("extra_behavior") in (None, "ignore"))
+    ):
+        result["extra_behavior"] = "forbid"
+    return result
+
+
+@functools.cache
+def class_validator(cls: type) -> SchemaValidator:
+    """The validator for a whole config class, with everything under it.
+
+    An unknown key is an error, unless its class says something else. The
+    argument `extra` of pydantic cannot do this: it applies to every class in
+    the call, and takes precedence over what a class says.
+    """
+    schema = _forbid_unknown_keys(class_adapter(cls).core_schema)
+    try:
+        # A `BaseModel` or a dataclass of pydantic has a validator of its own,
+        # which pydantic would use instead of the changed schema.
+        return SchemaValidator(schema, _use_prebuilt=False)
+    except TypeError:
+        if global_settings().check_pydantic_format:
+            _unknown("SchemaValidator has no argument _use_prebuilt")
+        return SchemaValidator(schema)
+
+
 def _core_class(cls: type) -> CoreClass:
     schema = _checked(class_adapter(cls).core_schema)
     definitions: dict[str, _Schema] = {}
@@ -662,6 +737,7 @@ def core_class(cls: type) -> CoreClass:
     """Read the core schema that pydantic makes for a dataclass or a `TypedDict`."""
     if global_settings().check_pydantic_format:
         _check_format()
+        _check_unknown_keys()
     return _core_class(cls)
 
 
@@ -685,6 +761,39 @@ class _Probe:
     option: Annotated[_ProbeDict, Option("z")] = field(
         default_factory=lambda: _ProbeDict(key=0)
     )
+
+
+@functools.cache
+def _check_unknown_keys() -> None:
+    """Check that `class_validator` finds an unknown key in each kind of class."""
+
+    class Model(BaseModel):
+        pass
+
+    @with_config(ConfigDict(extra="ignore"))
+    @dataclass
+    class Silenced:
+        pass
+
+    @dataclass
+    class Probe:
+        typeddict: _ProbeDict | None = None
+        model: Model | None = None
+        silenced: Silenced | None = None
+
+    validator = class_validator(Probe)
+    data = {"typeddict": {"k": 1}, "model": {}, "silenced": {"unknown": 1}}
+    validator.validate_python(data)
+    for name, value in (
+        ("dataclass", {"unknown": 1}),
+        ("TypedDict", {"typeddict": {"k": 1, "unknown": 1}}),
+        ("BaseModel", {"model": {"unknown": 1}}),
+    ):
+        try:
+            validator.validate_python(value)
+        except ValidationError:
+            continue
+        _unknown(f"it does not have the setting for unknown keys of a {name}")
 
 
 @functools.cache

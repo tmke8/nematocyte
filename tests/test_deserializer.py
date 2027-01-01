@@ -16,9 +16,17 @@ import enum
 import math
 from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple, NotRequired, TypedDict
-from typing_extensions import sentinel
+import typing_extensions as te
 
-from pydantic import AfterValidator, ConfigDict, Field, ImportString, with_config
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ImportString,
+    with_config,
+)
+import pydantic.dataclasses
 import pytest
 
 import nematocyte
@@ -449,15 +457,30 @@ class ItemDict(TypedDict):
     x: NotRequired[int]
 
 
-@with_config(ConfigDict(extra="allow"))
-@dataclass
-class OpenItem:
+class NotClosedItem(te.TypedDict, closed=False):
+    x: NotRequired[int]
+
+
+@pydantic.dataclasses.dataclass
+class PydanticItem:
     x: int = 0
 
 
-@pytest.mark.parametrize("item", [Item, ItemDict, OpenItem])
+class ModelItem(BaseModel):
+    x: int = 0
+
+
+# A config that says nothing about unknown keys.
+@with_config(ConfigDict(frozen=True))
+@dataclass
+class ConfiguredItem:
+    x: int = 0
+
+
+@pytest.mark.parametrize(
+    "item", [Item, ItemDict, NotClosedItem, PydanticItem, ModelItem, ConfiguredItem]
+)
 def test_unknown_key_in_a_value_is_an_error(item: Any) -> None:
-    # The call to pydantic forbids it, whatever the class says for itself.
     root = make_dataclass("Root", [("items", list[item], field(default_factory=list))])
     nematocyte.compose(root, overrides=["items=[{x:1}]"])
     with pytest.raises(ConfigError) as excinfo:
@@ -466,6 +489,129 @@ def test_unknown_key_in_a_value_is_an_error(item: Any) -> None:
     assert "\nitems[1].y: " in message
     assert "Root.items" in message
     assert "the override 'items=[{x:1},{y:1}]'" in message
+
+
+class ExtraInts(te.TypedDict, extra_items=int):
+    x: int
+
+
+@with_config(ConfigDict(extra="allow"))
+class AllowDict(TypedDict):
+    x: int
+
+
+@with_config(ConfigDict(extra="ignore"))
+class IgnoreDict(TypedDict):
+    x: int
+
+
+class AllowModel(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    x: int = 0
+    item: Item | None = None
+    model: ModelItem | None = None
+
+
+@with_config(ConfigDict(extra="ignore"))
+@dataclass
+class IgnoreItem:
+    x: int = 0
+
+
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        (ExtraInts, {"x": 1, "y": 2}),
+        (AllowDict, {"x": 1, "y": 2}),
+        (IgnoreDict, {"x": 1}),
+        (AllowModel, AllowModel.model_validate({"x": 1, "y": 2})),
+        (IgnoreItem, IgnoreItem(x=1)),
+    ],
+)
+def test_a_class_in_a_value_says_what_happens_to_unknown_keys(
+    item: Any, expected: object
+) -> None:
+    # The silent class next to it still forbids them.
+    root = make_dataclass("Root", [("items", list[item]), ("others", list[Item])])
+    config, data = nematocyte.compose_with_dict(
+        root, overrides=["items=[{x:1,y:2}]", "others=[]"]
+    )
+    assert config.items == [expected]
+    assert nematocyte.from_run_config(root, data) == config
+    with pytest.raises(ConfigError, match=r"others\[0\]\.y: "):
+        nematocyte.compose(root, overrides=["items=[{x:1,y:2}]", "others=[{y:2}]"])
+
+
+class ClosedItem(te.TypedDict, closed=True):
+    x: int
+
+
+@pytest.mark.parametrize(("item", "value"), [(ExtraInts, "a"), (ClosedItem, 2)])
+def test_extra_items_are_checked(item: Any, value: object) -> None:
+    root = make_dataclass("Root", [("items", list[item])])
+    with pytest.raises(ConfigError, match=r"items\[0\]\.y: "):
+        nematocyte.compose(root, overrides=[f"items=[{{x:1,y:{value}}}]"])
+
+
+def test_a_class_without_a_config_takes_over_that_of_the_class_around_it() -> None:
+    # This is a rule of pydantic, for dataclasses and TypedDicts only.
+    root = make_dataclass("Root", [("items", list[AllowModel])])
+    config = nematocyte.compose(root, overrides=["items=[{item:{x:1,y:2}}]"])
+    assert config.items == [AllowModel(item=Item(x=1))]
+    with pytest.raises(ConfigError, match=r"items\[0\]\.model\.y: "):
+        nematocyte.compose(root, overrides=["items=[{model:{x:1,y:2}}]"])
+
+
+class Recursive(TypedDict):
+    child: NotRequired[Recursive]
+
+
+# Names that the keys of a core schema have too.
+class Names(TypedDict):
+    type: NotRequired[Item]
+    config: NotRequired[Item]
+    default: NotRequired[Item]
+    metadata: NotRequired[Item]
+    either: NotRequired[Item | int | dict[str, ItemDict]]
+    pair: NotRequired[tuple[int, Item]]
+    recursive: NotRequired[Recursive]
+
+
+@pytest.mark.parametrize(
+    ("value", "where"),
+    [
+        ("{type:{y:1}}", "names[0].type.y"),
+        ("{config:{y:1}}", "names[0].config.y"),
+        ("{default:{y:1}}", "names[0].default.y"),
+        ("{metadata:{y:1}}", "names[0].metadata.y"),
+        ("{either:{a:{y:1}}}", "names[0].either.a.y"),
+        ("{pair:[1,{y:1}]}", "names[0].pair[1].y"),
+        ("{recursive:{child:{child:{y:1}}}}", "names[0].recursive.child.child.y"),
+    ],
+)
+def test_unknown_key_is_found_wherever_the_class_is(value: str, where: str) -> None:
+    root = make_dataclass("Root", [("names", list[Names])])
+    with pytest.raises(ConfigError) as excinfo:
+        nematocyte.compose(root, overrides=[f"names=[{value}]"])
+    assert f"{where}: " in str(excinfo.value)
+
+
+@pytest.mark.parametrize("cls", [IgnoreItem, IgnoreDict, AllowDict, ExtraInts])
+def test_what_a_subconfig_says_about_unknown_keys_has_no_effect(cls: type) -> None:
+    root = make_dataclass(
+        "Root",
+        [("sub", cls), ("group", tuple[Literal["a"], ItemDict] | None, None)],
+    )
+    for data, where in (
+        ({"sub": {"x": 1, "y": 2}}, "sub.y"),
+        ({"sub": {"x": 1}, "group": {"_tag_": "a", "y": 2}}, "group.y"),
+        ({"sub": {"x": 1}, "y": 2}, "y"),
+    ):
+        with pytest.raises(ConfigError, match=f"{where}: 'y' is not a field"):
+            nematocyte.from_run_config(root, data)
+    with pytest.raises(ConfigError, match="'y' is not a field"):
+        nematocyte.compose(root, overrides=["sub.x=1", "sub.y=2"])
 
 
 @with_config(ConfigDict(extra="forbid"))
@@ -788,8 +934,8 @@ class Device:
     """A class that pydantic does not know, like `torch.device`."""
 
 
-BN = sentinel("BN")
-LN = sentinel("LN")
+BN = te.sentinel("BN")
+LN = te.sentinel("LN")
 
 
 @dataclass
